@@ -1,0 +1,48 @@
+# Root-level package-lock (kein package.json im Root)
+/package-lock.json
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Environment files
+.env
+Backend/.env
+
+# SQLite databases
+*.db
+
+# Log files
+*.log
+*.log.[0-9]*
+
+# Node/Vite build artifacts
+kantine-web/node_modules/
+kantine-web/dist/
+kantine-web/.vite/
+
+# Frontend build output (generiert von vite build)
+Backend/frontend/assets/
+
+# Hochgeladene Laufzeit-Dateien
+Backend/product-images/
+Backend/branding/
+
+# Laufzeit-Konfiguration (Nutzerdaten, nicht in Git)
+Backend/settings.json
+Backend/sessions.json
+Backend/.kiosk_secret
+Backend/admin-recovery.txt
+
+# IDE and OS files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# graphify Knowledge-Graph (lokal generiert) samt lokaler Claude-Konfiguration dafür
+graphify-out/
+/CLAUDE.md
+.claude/settings.json

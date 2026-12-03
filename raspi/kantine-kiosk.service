@@ -1,0 +1,30 @@
+[Unit]
+Description=VereinsKantine Kiosk Service
+After=network-online.target graphical.target
+Wants=network-online.target graphical.target
+
+[Service]
+Type=simple
+User=kantine
+Group=kantine
+WorkingDirectory=/home/kantine/vereinskantine
+
+# Backend starten (Skripte liegen in raspi/)
+ExecStart=/bin/bash /home/kantine/vereinskantine/raspi/start-kantine.sh
+
+# Kiosk-Browser starten nachdem das Backend hochgefahren ist
+# start-kantine.sh wartet selbst auf Bereitschaft; run-kiosk.sh wartet nochmal 10 s
+ExecStartPost=/bin/bash -c 'DISPLAY=:0 XAUTHORITY=/home/kantine/.Xauthority /home/kantine/vereinskantine/raspi/run-kiosk.sh &'
+
+# Restart-Richtlinien
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kantine
+
+[Install]
+WantedBy=graphical.target
