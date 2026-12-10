@@ -90,17 +90,7 @@ Weitere Kassengeräte aktivierst du einmalig mit dem Kassen-Token aus **Einstell
 
 Das System ist für das lokale Netz gedacht und spricht unverschlüsseltes HTTP. Gib den Port nicht ins Internet frei.
 
-**Updates** spielst du selbst ein. Sichere vorher die Datenbank (Einstellungen → Datenbank-Backup).
-
-```bash
-cd vereinskantine
-git checkout -- Backend/frontend   # gebaute Dateien zurücksetzen
-git pull
-.venv/bin/pip install -r requirements.txt
-cd kantine-web && npm ci && npm run build
-cd ..
-sudo systemctl restart kantine-kiosk
-```
+**Updates** installierst du unter **Einstellungen → System → Updates**, per Knopfdruck oder täglich automatisch (standardmäßig aus). Der Pi lädt dazu das neueste [Release](https://github.com/msoehl/vereinskantine/releases) von GitHub, sichert vorher die Datenbank und stellt den alten Stand wieder her, falls die neue Version nicht startet. Das Protokoll liegt in `logs/autoupdate.log`.
 
 **Dienst verwalten**
 
@@ -194,7 +184,7 @@ Das Backend ist in FastAPI mit SQLite geschrieben, das Frontend in React mit Vit
 Backend/        API, Datenmodell, Integrationen
   frontend/     gebautes Web-Frontend
 kantine-web/    Frontend-Quellcode
-raspi/          Installation, Start, Kiosk
+raspi/          Installation, Start, Kiosk, Updates
 docs/           Screenshots
 ```
 

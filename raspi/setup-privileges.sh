@@ -64,7 +64,8 @@ TMP=$(mktemp)
 cat > "$TMP" <<EOF
 # VereinsKantine – erzeugt von raspi/setup-privileges.sh
 Cmnd_Alias KANTINE_CMDS = \\
-  $SYSTEMCTL restart $SERVICE_NAME, $SYSTEMCTL restart $SERVICE_NAME.service
+  $SYSTEMCTL restart $SERVICE_NAME, $SYSTEMCTL restart $SERVICE_NAME.service, \\
+  $SYSTEMCTL start --no-block kantine-autoupdate.service
 $APP_USER ALL=(root) NOPASSWD: KANTINE_CMDS
 EOF
 if visudo -cf "$TMP" >/dev/null; then

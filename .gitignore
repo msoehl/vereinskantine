@@ -36,6 +36,12 @@ Backend/settings.json
 Backend/sessions.json
 Backend/.kiosk_secret
 Backend/admin-recovery.txt
+Backend/.update-requested
+
+# Updater (Version, Sicherungen)
+/VERSION
+/backups/
+/logs/
 
 # IDE and OS files
 .vscode/

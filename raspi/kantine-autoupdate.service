@@ -1,0 +1,15 @@
+[Unit]
+Description=VereinsKantine Auto-Update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=kantine
+Group=kantine
+WorkingDirectory=/home/kantine/vereinskantine
+ExecStart=/bin/bash /home/kantine/vereinskantine/raspi/auto-update.sh
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kantine-autoupdate

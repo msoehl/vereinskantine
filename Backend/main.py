@@ -61,15 +61,22 @@ for _ln in ("kantine", "uvicorn", "uvicorn.access", "uvicorn.error"):
     _l.addHandler(_log_handler)
 logger = logging.getLogger("kantine")
 
-# ── Version (Git-Commit-Hash) ────────────────────────────────────────────────
+# ── Version (Release-Tag, sonst Git-Commit-Hash) ─────────────────────────────
+# VERSION wird vom Updater geschrieben und hat Vorrang: der Git-Stand bleibt nach einem Update alt
 try:
-    APP_VERSION = subprocess.check_output(
-        ["git", "rev-parse", "--short", "HEAD"],
-        cwd=os.path.dirname(__file__),
-        stderr=subprocess.DEVNULL,
-    ).decode().strip()
-except Exception:
-    APP_VERSION = "unbekannt"
+    with open(os.path.join(os.path.dirname(__file__), "..", "VERSION"), encoding="utf-8") as _vf:
+        APP_VERSION = _vf.read().strip()
+except OSError:
+    try:
+        APP_VERSION = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=os.path.dirname(__file__),
+            stderr=subprocess.DEVNULL,
+        ).decode().strip()
+    except Exception:
+        APP_VERSION = "unbekannt"
+
+_GITHUB_REPO = "msoehl/vereinskantine"
 
 # ── Laufzeit-State ───────────────────────────────────────────────────────────
 # Laufzeit über die monotone Uhr messen: Der Pi hat keine Hardware-Uhr und startet mit der
@@ -270,6 +277,7 @@ DEFAULT_SETTINGS: dict = {
     "balance_enabled": False,
     "min_balance": 0,
     "screensaver_icon": "🍺",
+    "auto_update_enabled": False,
 }
 
 
@@ -931,6 +939,54 @@ def restart_backend(_: str = Depends(_require_administrator)):
     threading.Thread(target=_restart, daemon=True).start()
     return {"status": "restarting"}
 
+@app.get("/admin/check-update")
+def check_update(_: str = Depends(_require_administrator)):
+    """Vergleicht die laufende Version mit dem neuesten GitHub-Release."""
+    try:
+        res = requests.get(
+            f"https://api.github.com/repos/{_GITHUB_REPO}/releases/latest",
+            headers={"Accept": "application/vnd.github+json"},
+            timeout=8,
+        )
+        if res.status_code == 404:
+            return {"current": APP_VERSION, "latest": None, "update_available": False,
+                    "error": "Noch kein Release veröffentlicht."}
+        res.raise_for_status()
+        latest = res.json()["tag_name"]
+    except Exception as e:
+        logger.warning(f"Update-Prüfung fehlgeschlagen: {e}")
+        return {"current": APP_VERSION, "latest": None, "update_available": False,
+                "error": "GitHub ist nicht erreichbar."}
+    return {"current": APP_VERSION, "latest": latest, "update_available": latest != APP_VERSION}
+
+
+@app.post("/admin/trigger-update")
+def trigger_update(_: str = Depends(_require_administrator)):
+    """Startet kantine-autoupdate.service. Als eigener Dienst überlebt das Script den Neustart des Backends."""
+    if sys.platform == "win32":
+        raise HTTPException(status_code=400, detail="Updates sind nur auf Linux/Raspberry Pi verfügbar.")
+    request_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".update-requested")
+    with open(request_file, "w", encoding="utf-8"):
+        pass
+    # Sitzungen vorab sichern – falls der Dienst beim Neustart hart beendet wird
+    _save_sessions()
+    try:
+        subprocess.run(
+            ["sudo", "-n", "systemctl", "start", "--no-block", "kantine-autoupdate.service"],
+            check=True, capture_output=True, timeout=15,
+        )
+    except Exception as e:
+        logger.warning(f"trigger-update fehlgeschlagen: {e}")
+        try:
+            os.remove(request_file)
+        except OSError:
+            pass
+        raise HTTPException(
+            status_code=500,
+            detail="Update-Dienst konnte nicht gestartet werden. Führe raspi/install-rpi.sh erneut aus.",
+        )
+    return {"status": "started"}
+
 @app.post("/admin/restart-kiosk")
 def restart_kiosk(_: str = Depends(_require_administrator)):
     if sys.platform == "win32":
@@ -1064,7 +1120,7 @@ _EDITABLE_SETTINGS = {
     "lock_enabled", "lock_pin", "lock_active_high", "stock_enabled", "balance_enabled",
     "leaderboard_enabled", "min_balance", "screensaver_icon",
     "sumup_enabled", "sumup_terminal_enabled", "sumup_checkout_enabled", "guest_cash_enabled",
-    "guest_member_price_enabled",
+    "guest_member_price_enabled", "auto_update_enabled",
 }
 
 

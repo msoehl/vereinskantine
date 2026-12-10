@@ -1,0 +1,12 @@
+[Unit]
+Description=VereinsKantine tägliche Update-Prüfung
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+# Zusätzlich 5 Minuten nach dem Systemstart
+OnBootSec=5min
+# Nachholen, falls der Pi zur geplanten Zeit ausgeschaltet war
+Persistent=true
+
+[Install]
+WantedBy=timers.target

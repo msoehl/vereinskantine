@@ -46,14 +46,19 @@ pip install -r "$PROJECT_ROOT/requirements.txt" -q
 echo "🔧 Permissions setzen..."
 chmod +x "$PROJECT_ROOT/raspi/start-kantine.sh"
 chmod +x "$PROJECT_ROOT/raspi/run-kiosk.sh"
+chmod +x "$PROJECT_ROOT/raspi/auto-update.sh"
 chmod +x "$PROJECT_ROOT/raspi/setup-privileges.sh"
 
 # 5. Systemd Services installieren
 echo "⚙️  Systemd Services installieren..."
 sed "s|/home/kantine/vereinskantine|$PROJECT_ROOT|g; s|User=kantine|User=$CURRENT_USER|g; s|Group=kantine|Group=$CURRENT_USER|g; s|/home/kantine/.Xauthority|$CURRENT_HOME/.Xauthority|g" \
   "$PROJECT_ROOT/raspi/kantine-kiosk.service" | sudo tee /etc/systemd/system/kantine-kiosk.service > /dev/null
+sed "s|/home/kantine/vereinskantine|$PROJECT_ROOT|g; s|User=kantine|User=$CURRENT_USER|g; s|Group=kantine|Group=$CURRENT_USER|g" \
+  "$PROJECT_ROOT/raspi/kantine-autoupdate.service" | sudo tee /etc/systemd/system/kantine-autoupdate.service > /dev/null
+sudo cp "$PROJECT_ROOT/raspi/kantine-autoupdate.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable kantine-kiosk.service
+sudo systemctl enable --now kantine-autoupdate.timer
 sudo systemctl start  kantine-kiosk.service
 
 # 6. Eingeschränkte root-Rechte (sudoers, apt-Helper)

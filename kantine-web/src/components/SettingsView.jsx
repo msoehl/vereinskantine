@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import ToggleSwitch from "./ToggleSwitch";
+import UpdateSection from "./UpdateSection";
 import { Button } from "./ui/button";
 import { Modal, ModalBody } from "./ui/modal";
 import { PageHeader } from "./ui/page-header";
@@ -934,6 +935,9 @@ export default function SettingsView({
         </Button>
         {backupMsg && <p role="alert" className="text-sm text-red-500 mt-2 mb-0">{backupMsg}</p>}
       </SectionCard>
+
+      {/* ── Updates ── */}
+      <UpdateSection />
 
       {/* ── Protokoll ── */}
       <SectionCard title="Protokoll" description="Hier siehst du Käufe, Änderungen an Benutzern und Importe.">
