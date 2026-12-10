@@ -71,7 +71,7 @@ Kassensystem für Vereinsheime und Kantinen, gebaut für den Raspberry Pi. Mitgl
 
 ## Installation auf dem Raspberry Pi
 
-**Voraussetzungen:** Raspberry Pi mit Raspberry Pi OS (Desktop), Internetverbindung, Git sowie Node.js 20 oder neuer mit npm.
+**Voraussetzungen:** Raspberry Pi mit Raspberry Pi OS (Desktop), Internetverbindung, Git sowie Node.js 24 oder neuer mit npm.
 
 ```bash
 git clone https://github.com/msoehl/vereinskantine.git
@@ -160,7 +160,7 @@ Für Vereine, die Vereinsflieger als Vereinsverwaltung nutzen: Mitglieder und Ar
 
 ## Entwicklung
 
-Benötigt Python 3.10 oder neuer und Node.js 20 oder neuer.
+Benötigt Python 3.10 oder neuer und Node.js 24 oder neuer.
 
 ```bash
 # Backend
