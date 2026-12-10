@@ -393,6 +393,14 @@ export default function KasseView() {
   const [kasseTokenError, setKasseTokenError] = useState("");
   const tokenRecoveringRef = useRef(false);
 
+  /* Alle persönlichen Fenster schließen – sonst sieht der Nächste z. B. den Verlauf des Vorgängers */
+  const closeUserOverlays = () => {
+    clearInterval(topupPollRef.current);
+    setTopupOverlay(false); setTopupCheckoutId(null); setTopupQrImage(null); setTopupAmount(""); setTopupStatus(null);
+    setShowHistory(false); setShowForOther(false); setShowPinChange(false);
+    setLoginViaRfid(false); setUserFavorites([]); setBudgetStatus(null);
+  };
+
   const resetInactivity = useCallback(() => {
     if (inactivityTimer.current)   clearTimeout(inactivityTimer.current);
     if (countdownInterval.current) clearInterval(countdownInterval.current);
@@ -402,6 +410,7 @@ export default function KasseView() {
       setLoginState(prev => {
         if (prev === LS.DONE) {
           setCurrentUser(null); setCart({}); setPinUser(null); setGuestSponsor(null);
+          closeUserOverlays();
           setRfidMsg("Bitte RFID-Karte scannen");
           fetch("/lock/close", { method: "POST", headers: kasseHeaders() }).catch(() => {});
           return LS.RFID;
@@ -677,6 +686,9 @@ export default function KasseView() {
         clearTimeout(rfidResetTimer.current);
         const code = rfidBuffer.current.trim();
         rfidBuffer.current = "";
+        // Das Enter am Ende eines Scans darf nicht den zuletzt angetippten Knopf auslösen
+        // (sonst landet dessen Produkt ein zweites Mal im Warenkorb)
+        if (code.length >= 4) e.preventDefault();
         if (!code || !rfidHandler.current) return;
         const now = Date.now();
         if (code === lastScannedCode.current && now - lastScannedAt.current < SCAN_COOLDOWN_MS) return;
@@ -807,7 +819,7 @@ export default function KasseView() {
     } else {
       setHandler(null);
     }
-  }, [loginState, users, products]);
+  }, [loginState, users, products, currentUser, guestSponsor, freigetraenke]);
 
   /* ── SumUp polling ────────────────────────────────────────────────── */
   useEffect(() => {
@@ -878,11 +890,9 @@ export default function KasseView() {
     lockManuallyOpenRef.current = false;
     setLockManuallyOpen(false);
     setCurrentUser(null); setCart({}); setPinUser(null); setGuestSponsor(null);
-    setLoginViaRfid(false); setShowPinChange(false);
+    closeUserOverlays();
     setLoginState(LS.RFID); setRfidMsg("Bitte RFID-Karte scannen");
     setTxStatus(null); setTxData(null); setTxMessage("");
-    setUserFavorites([]);
-    setBudgetStatus(null);
     fetch("/lock/close", { method: "POST", headers: kasseHeaders() }).catch(() => {});
   }, []); // alle Deps sind stabile Refs oder React-State-Setter
 
@@ -1669,7 +1679,7 @@ export default function KasseView() {
               display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8,
               background: "rgba(59,130,246,0.10)",
             }}>
-              <span style={{ color: T.link, fontSize: L.compactH ? 13 : 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ color: T.link, fontSize: L.compactH ? 13 : 15, fontWeight: 600, lineHeight: 1.25, minWidth: 0, overflowWrap: "anywhere" }}>
                 Mitgliederpreis – freigegeben von {guestSponsor.username}
               </span>
               <button
@@ -1924,13 +1934,16 @@ export default function KasseView() {
             const amt = parseFloat(topupAmount);
             if (!amt || amt < 1) return;
             setTopupStatus("loading");
-            const r = await fetch("/sumup/topup/create", {
-              method: "POST",
-              headers: { ...kasseHeaders(), "Content-Type": "application/json" },
-              body: JSON.stringify({ amount: amt, user_id: currentUser.id }),
-            });
-            if (!r.ok) { setTopupStatus("error"); return; }
-            const d = await r.json();
+            let d;
+            try {
+              const r = await fetch("/sumup/topup/create", {
+                method: "POST",
+                headers: { ...kasseHeaders(), "Content-Type": "application/json" },
+                body: JSON.stringify({ amount: amt, user_id: currentUser.id }),
+              });
+              if (!r.ok) { setTopupStatus("error"); return; }
+              d = await r.json();
+            } catch { setTopupStatus("error"); return; }
             setTopupCheckoutId(d.checkout_id);
             setTopupQrImage(d.qr_image);
             setTopupStatus(null);
@@ -2208,7 +2221,7 @@ function TxFeedbackOverlay({ status, message, total, userName, items, onRetry, o
                   flex: 1, height: 52, borderRadius: 12,
                   background: "linear-gradient(135deg,#ef4444,#dc2626)",
                   border: "none", color: "#fff",
-                  fontWeight: 700, fontSize: 15, cursor: "pointer",
+                  fontWeight: 700, fontSize: 15, cursor: "pointer", lineHeight: 1.2,
                   boxShadow: "0 4px 16px rgba(239,68,68,0.3)",
                 }}
               >
@@ -2433,7 +2446,7 @@ function LeaderboardStrip({ T, entries, period, onPeriod }) {
 }
 
 function fullScreenStyle(S, T) {
-  return { ...S.overlay, background: T.bg, flexDirection: "column", padding: "20px 16px 16px" };
+  return { ...S.overlay, background: T.bg, flexDirection: "column", padding: 16 };
 }
 
 function LoginOverlay({ S, T, L, message, rfidEnabled, guestEnabled, clubName, onManual, onGuest,
@@ -2604,17 +2617,23 @@ function ManualSelectOverlay({ S, T, L, users, onSelect, onBack, showBack = true
 /* ═══════════════════════════════════════════════════════════════════════
    PIN OVERLAY
 ═══════════════════════════════════════════════════════════════════════ */
+// Unterhalb dieser Höhe (z. B. 7"-Display mit 1024×600) rückt der PIN-Dialog zusammen
+const PIN_SHORT_H = 700;
+
 function numpadStyle(T, L) {
   const vh = window.innerHeight;
+  // Abgezogen wird alles um das Tastenfeld herum (Titel, Punkte, Zurück-Knopf, Ränder)
   const btnH = L?.compact
-    ? Math.max(44, Math.min(96, Math.floor((vh - 180) / 4.5)))   // hochkant am Tablet nicht in die Länge ziehen
-    : Math.max(44, Math.min(58, (vh * 0.85 - 200) / 5));
+    ? Math.max(44, Math.min(96, Math.floor((vh - 260) / 4.5)))   // hochkant am Tablet nicht in die Länge ziehen
+    : Math.max(44, Math.min(58, (vh * 0.9 - (vh < PIN_SHORT_H ? 250 : 360)) / 4));
   const fontSize = L?.compact
     ? Math.max(20, Math.min(32, btnH * 0.45))
     : Math.max(16, Math.min(22, btnH * 0.38));
   const gap = L?.compact ? 8 : 10;
   const btnStyle = {
     height: btnH, fontSize, fontWeight: 700,
+    // das globale Button-Padding würde die Ziffern in niedrigen Tasten nach unten schieben
+    padding: 0, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center",
     background: T.btnBg, border: `1px solid ${T.modalBorder}`,
     borderRadius: 12, color: T.t1, cursor: "pointer", minWidth: 0,
   };
@@ -2622,7 +2641,7 @@ function numpadStyle(T, L) {
     btn: btnStyle,
     del: { ...btnStyle, color: "#ef4444", fontSize: Math.max(18, fontSize * 0.9) },
     grid: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)",
-            gap, width: "100%", marginBottom: gap },
+            gap, width: L?.compact ? "min(240px, calc(100vw - 32px))" : "100%", marginBottom: gap },
   };
 }
 
@@ -2698,9 +2717,10 @@ function PinOverlay({ S, T, L, user, kasseToken, onSuccess, onBack }) {
   const NP = numpadStyle(T, L);
   const dotSize = L?.compact ? 16 : 18;
   const compact = L?.compact;
+  const short = window.innerHeight < PIN_SHORT_H;
 
   const pinDots = (
-    <div style={{ display: "flex", gap: compact ? 12 : 14, marginBottom: compact ? 12 : 28 }}>
+    <div style={{ display: "flex", gap: compact ? 12 : 14, marginBottom: compact || short ? 12 : 28 }}>
       {Array.from({ length: PIN_LEN }).map((_, i) => (
         <div key={i} style={{
           width: dotSize, height: dotSize, borderRadius: "50%",
@@ -2725,7 +2745,7 @@ function PinOverlay({ S, T, L, user, kasseToken, onSuccess, onBack }) {
 
   if (compact) {
     return (
-      <div style={{ ...S.overlay, background: T.bg, flexDirection: "column", justifyContent: window.innerHeight > 700 ? "center" : "space-between", gap: window.innerHeight > 700 ? 40 : 0, padding: "20px 16px 16px" }}>
+      <div style={{ ...S.overlay, background: T.bg, flexDirection: "column", justifyContent: "center", gap: window.innerHeight > 700 ? 40 : 8, padding: "12px 16px" }}>
         <div style={{ textAlign: "center" }}>
           <LockKeyhole size={24} color={T.t3} aria-hidden="true" style={{ display: "block", margin: "0 auto 4px" }} />
           <h2 style={{ margin: "0 0 2px", fontSize: L.fontLg, fontWeight: 800, color: T.t1 }}>{title}</h2>
@@ -2742,10 +2762,10 @@ function PinOverlay({ S, T, L, user, kasseToken, onSuccess, onBack }) {
 
   return (
     <div style={S.overlay}>
-      <div style={{ ...S.card, width: 340 }}>
-        <LockKeyhole size={40} color={T.t3} aria-hidden="true" style={{ marginBottom: 8, flexShrink: 0 }} />
+      <div style={{ ...S.card, width: 340, ...(short && { padding: "16px 28px", maxHeight: "96vh", overflowY: "auto" }) }}>
+        {!short && <LockKeyhole size={40} color={T.t3} aria-hidden="true" style={{ marginBottom: 8, flexShrink: 0 }} />}
         <h2 style={{ margin: "0 0 4px", fontSize: 20, fontWeight: 700, color: T.t1 }}>{title}</h2>
-        <p style={{ margin: "0 0 24px", fontSize: 14, color: error ? "#ef4444" : T.t4, textAlign: "center" }}>
+        <p style={{ margin: short ? "0 0 12px" : "0 0 24px", fontSize: 14, color: error ? "#ef4444" : T.t4, textAlign: "center" }}>
           {error || subtitle}
         </p>
         {pinDots}
@@ -2816,9 +2836,10 @@ function PinChangeOverlay({ S, T, L, user, kasseToken, onSuccess, onBack }) {
   const NP = numpadStyle(T, L);
   const compact = L?.compact;
   const dotSize = compact ? 16 : 18;
+  const short = window.innerHeight < PIN_SHORT_H;
 
   const pinDots = (
-    <div style={{ display: "flex", gap: compact ? 12 : 14, marginBottom: compact ? 12 : 28 }}>
+    <div style={{ display: "flex", gap: compact ? 12 : 14, marginBottom: compact || short ? 12 : 28 }}>
       {Array.from({ length: PIN_LEN }).map((_, i) => (
         <div key={i} style={{
           width: dotSize, height: dotSize, borderRadius: "50%",
@@ -2863,7 +2884,7 @@ function PinChangeOverlay({ S, T, L, user, kasseToken, onSuccess, onBack }) {
 
   if (compact) {
     return (
-      <div style={{ ...S.overlay, background: T.bg, flexDirection: "column", justifyContent: window.innerHeight > 700 ? "center" : "space-between", gap: window.innerHeight > 700 ? 40 : 0, padding: "20px 16px 16px" }}>
+      <div style={{ ...S.overlay, background: T.bg, flexDirection: "column", justifyContent: "center", gap: window.innerHeight > 700 ? 40 : 8, padding: "12px 16px" }}>
         <div style={{ textAlign: "center" }}>
           <KeyRound size={24} color={T.t3} aria-hidden="true" style={{ display: "block", margin: "0 auto 4px" }} />
           <h2 style={{ margin: "0 0 2px", fontSize: L.fontLg, fontWeight: 800, color: T.t1 }}>{title}</h2>
@@ -2887,10 +2908,10 @@ function PinChangeOverlay({ S, T, L, user, kasseToken, onSuccess, onBack }) {
 
   return (
     <div style={S.overlay}>
-      <div style={{ ...S.card, width: 340 }}>
-        <KeyRound size={40} color={T.t3} aria-hidden="true" style={{ marginBottom: 8, flexShrink: 0 }} />
+      <div style={{ ...S.card, width: 340, ...(short && { padding: "16px 28px", maxHeight: "96vh", overflowY: "auto" }) }}>
+        {!short && <KeyRound size={40} color={T.t3} aria-hidden="true" style={{ marginBottom: 8, flexShrink: 0 }} />}
         <h2 style={{ margin: "0 0 4px", fontSize: 20, fontWeight: 700, color: T.t1 }}>{title}</h2>
-        <p style={{ margin: "0 0 24px", fontSize: 14, color: error ? "#ef4444" : T.t4, textAlign: "center" }}>
+        <p style={{ margin: short ? "0 0 12px" : "0 0 24px", fontSize: 14, color: error ? "#ef4444" : T.t4, textAlign: "center" }}>
           {error || subtitle}
         </p>
         {pinDots}
@@ -2960,22 +2981,23 @@ function GuestRfidOverlay({ S, T, L, title = "Gastverkauf autorisieren", message
 ═══════════════════════════════════════════════════════════════════════ */
 function SumupSelectOverlay({ S, T, L, total, terminalEnabled, checkoutEnabled, cashEnabled, error, onMemberAuth, onTerminal, onQr, onCancel }) {
   const compact = L?.compact;
+  const tiny = window.innerHeight < 440; // drei Zahlungsarten müssen ohne Scrollen passen
   const optBtn = (onClick, border, bg, color, Icon, title, sub) => (
-    <button onClick={onClick} style={{ padding: compact ? "14px 16px" : "12px 16px", borderRadius: 12, border, background: bg, color, cursor: "pointer", textAlign: "left", width: "100%" }}>
+    <button onClick={onClick} style={{ padding: tiny ? "8px 16px" : compact ? "14px 16px" : "12px 16px", borderRadius: 12, border, background: bg, color, cursor: "pointer", textAlign: "left", width: "100%" }}>
       <div style={{ fontWeight: 700, fontSize: compact ? L.fontMd : 16, display: "flex", alignItems: "center", gap: 8 }}><Icon size={20} aria-hidden="true" />{title}</div>
       <div style={{ fontSize: compact ? L.fontSm - 1 : 12, opacity: 0.75, marginTop: 2 }}>{sub}</div>
     </button>
   );
-  const containerStyle = compact ? { ...fullScreenStyle(S, T), justifyContent: "center", gap: 12 } : S.overlay;
+  const containerStyle = compact ? { ...fullScreenStyle(S, T), justifyContent: "center", gap: tiny ? 6 : 12 } : S.overlay;
   const content = (
     <>
-      <CreditCard size={36} color={T.t3} aria-hidden="true" style={{ alignSelf: "center", flexShrink: 0 }} />
+      {!tiny && <CreditCard size={36} color={T.t3} aria-hidden="true" style={{ alignSelf: "center", flexShrink: 0 }} />}
       <div style={{ fontSize: compact ? L.fontLg : 20, fontWeight: 700, color: T.t1, textAlign: "center" }}>Zahlungsart wählen</div>
       <div style={{ fontSize: compact ? 22 : 26, fontWeight: 800, color: "#22c55e", textAlign: "center" }}>
         {formatEuro(total)}
       </div>
       {error && <div style={{ color: "#ef4444", fontSize: compact ? L.fontSm : 14, textAlign: "center" }}>{error}</div>}
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: tiny ? 6 : 10, width: "100%", flexShrink: 0 }}>
         {terminalEnabled && optBtn(onTerminal, "2px solid #3b82f6", "rgba(59,130,246,0.12)", T.link, CreditCard, "Kartenzahlung – Terminal", "Karte oder Smartphone ans SumUp-Lesegerät halten")}
         {checkoutEnabled && optBtn(onQr, "2px solid #8b5cf6", "rgba(139,92,246,0.12)", T.t1, Smartphone, "Kartenzahlung – QR-Code", "Gast zahlt per Smartphone über SumUp-Link")}
         {cashEnabled && optBtn(onMemberAuth, `1px solid ${T.modalBorder}`, T.btnBg, T.t2, Banknote, "Barzahlung", "Mitglied bestätigt per RFID oder PIN, dass Gast bar bezahlt hat")}
@@ -3016,14 +3038,14 @@ function SumupTerminalOverlay({ S, T, L, total, loading, error, onCancel }) {
 
 function TopupOverlay({ S, T, L, user, amount, onAmountChange, qrImage, status, onStart, onClose }) {
   const compact  = L?.compact;
-  const qrSize   = compact ? Math.min(window.innerWidth - 64, window.innerHeight - 220) : 200;
-  const containerStyle = compact ? { ...fullScreenStyle(S, T), alignItems: "center", justifyContent: "center", gap: 16 } : S.overlay;
+  const qrSize   = compact ? Math.max(120, Math.min(window.innerWidth - 64, window.innerHeight - 310)) : 200;
+  const containerStyle = compact ? { ...fullScreenStyle(S, T), alignItems: "center", justifyContent: "center", gap: window.innerHeight < 440 ? 8 : 16 } : S.overlay;
   const AMOUNTS  = [5, 10, 20, 50];
   const showForm = !qrImage && status !== "paid";
   const content  = (
     <>
       <div style={{ fontSize: compact ? L?.fontLg : 20, fontWeight: 700, color: T.t1 }}>Guthaben aufladen</div>
-      <div style={{ fontSize: compact ? L?.fontSm : 13, color: T.t3 }}>{user?.full_name}</div>
+      <div style={{ fontSize: compact ? L?.fontSm : 13, color: T.t3 }}>{user?.username}</div>
       {status === "paid" ? (
         <>
           <CircleCheck size={48} color={T.ok} aria-hidden="true" />
@@ -3094,7 +3116,7 @@ function TopupOverlay({ S, T, L, user, amount, onAmountChange, qrImage, status, 
 
 function SumupQrOverlay({ S, T, L, total, qrImage, error, onCancel }) {
   const compact = L?.compact;
-  const qrSize = compact ? Math.min(window.innerWidth - 64, window.innerHeight - 220) : 200;
+  const qrSize = compact ? Math.max(120, Math.min(window.innerWidth - 64, window.innerHeight - 310)) : 200;
   const containerStyle = compact ? { ...fullScreenStyle(S, T), alignItems: "center", justifyContent: "center", gap: 12 } : S.overlay;
   const content = (
     <>

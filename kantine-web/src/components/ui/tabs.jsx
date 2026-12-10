@@ -7,7 +7,7 @@ export function Tabs({ label, tabs, value, onChange, idPrefix }) {
           id={idPrefix ? `${idPrefix}-tab-${id}` : `tab-${id}`}
           aria-controls={idPrefix ? undefined : `panel-${id}`}
           onClick={() => onChange(id)}
-          className={`px-4 py-2 rounded-none bg-transparent whitespace-nowrap border-0 border-b-2 ${value === id
+          className={`px-2 text-[13px] sm:px-4 sm:text-sm py-2 rounded-none bg-transparent whitespace-nowrap border-0 border-b-2 ${value === id
             ? "border-blue-600 text-slate-900 dark:text-slate-50 font-semibold"
             : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"}`}>
           {text}

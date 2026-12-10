@@ -340,7 +340,7 @@ export default function TransactionsView({
 
         {/* Tabelle */}
         <div className="overflow-x-auto">
-          <table className="table-cards w-full" style={{ margin: 0 }}>
+          <table className="table-cards cards-compact cards-tx w-full" style={{ margin: 0 }}>
             <thead>
               <tr>
                 <th className="th-modern" style={{ width: 24 }}></th>
@@ -370,13 +370,13 @@ export default function TransactionsView({
                 const typeDef = TX_TYPES[type];
                 return (
                   <tr key={t.id} onClick={() => setSelectedTx(t)} tabIndex={0} onKeyDown={e => { if (e.key === "Enter") setSelectedTx(t); }} style={{ cursor: "pointer" }} title="Details anzeigen">
-                    <td data-label="" style={{ textAlign: "center" }}>
+                    <td data-label="" className="c-dot" style={{ textAlign: "center" }}>
                       <span title={typeDef.label} style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: typeDef.color, cursor: "help" }} />
                     </td>
-                    <td data-label="Zeitpunkt" style={{ whiteSpace: "nowrap", color: "#94a3b8", fontSize: 13 }}>{formatTimestamp(t.timestamp)}</td>
-                    <td data-label="Benutzer" style={{ fontWeight: 500 }}>{getUsernameById(t.user_id)}</td>
-                    <td data-label="Artikel" style={{ color: "#94a3b8", fontSize: 13 }}>{productSummary}</td>
-                    <td data-label="Summe" style={{ textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>{formatEuro(t.total)}</td>
+                    <td data-label="Zeitpunkt" className="c-time" style={{ whiteSpace: "nowrap", color: "#94a3b8", fontSize: 13 }}>{formatTimestamp(t.timestamp)}</td>
+                    <td data-label="Benutzer" className="c-title" style={{ fontWeight: 500 }}>{getUsernameById(t.user_id)}</td>
+                    <td data-label="Artikel" className="c-items" style={{ color: "#94a3b8", fontSize: 13 }}>{productSummary}</td>
+                    <td data-label="Summe" className="c-end" style={{ textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>{formatEuro(t.total)}</td>
                   </tr>
                 );
               })}

@@ -1,7 +1,14 @@
-from pydantic import BaseModel, model_validator, field_validator
+from pydantic import BaseModel, ConfigDict, model_validator, field_validator
 from typing import List, Any
 from datetime import datetime
 from typing import Optional
+
+
+class InputModel(BaseModel):
+    """Basis für Eingaben: NaN und Infinity ablehnen. Sie umgehen jeden Preis- und
+    Betragsvergleich und lassen sich danach nicht mehr als JSON ausliefern."""
+    model_config = ConfigDict(allow_inf_nan=False)
+
 
 class ProductOut(BaseModel):
     id: int
@@ -22,7 +29,7 @@ class ProductOut(BaseModel):
     class Config:
         from_attributes = True
 
-class ProductCreate(BaseModel):
+class ProductCreate(InputModel):
     name: str
     price: float
     category: str
@@ -51,7 +58,7 @@ class ProductCreate(BaseModel):
         return v
 
 
-class ProductUpdate(BaseModel):
+class ProductUpdate(InputModel):
     name: str
     price: float
     category: str
@@ -80,13 +87,13 @@ class ProductUpdate(BaseModel):
         return v
 
 
-class TransactionItem(BaseModel):
+class TransactionItem(InputModel):
     product_id: int
     product_name: str
     price: float
     amount: int = 1
 
-class TransactionIn(BaseModel):
+class TransactionIn(InputModel):
     user_id: int
     total: float
     items: List[TransactionItem]
@@ -108,7 +115,7 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
-class UserCreate(BaseModel):
+class UserCreate(InputModel):
     username: str
     rfid: Optional[str] = None
     password: Optional[str] = None
@@ -119,7 +126,7 @@ class UserCreate(BaseModel):
     monthly_budget_limit: Optional[float] = None
     max_overdraft: Optional[float] = None
 
-class UserUpdate(BaseModel):
+class UserUpdate(InputModel):
     username: str
     rfid: Optional[str] = None
     password: Optional[str] = None
@@ -198,10 +205,10 @@ class CategoryOut(BaseModel):
     class Config:
         from_attributes = True
 
-class BalanceUpdate(BaseModel):
+class BalanceUpdate(InputModel):
     amount: float
 
-class SumupCheckoutIn(BaseModel):
+class SumupCheckoutIn(InputModel):
     amount: float
     type: str        # "terminal" | "web"
     description: str = "Kantinenkauf"

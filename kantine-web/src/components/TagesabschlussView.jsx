@@ -84,7 +84,7 @@ export default function TagesabschlussView() {
             </Button>
           </>} />
 
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {error && (
             <div
               style={{
@@ -166,7 +166,7 @@ export default function TagesabschlussView() {
                     Mehrwertsteuer
                   </p>
                   <div className="overflow-x-auto">
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                    <table className="modal-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                       <thead>
                         <tr>
                           {["MwSt-Satz", "Netto", "MwSt-Betrag", "Brutto"].map((h, i) => (
@@ -193,7 +193,7 @@ export default function TagesabschlussView() {
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(min(320px, 100%), 1fr))",
                   gap: 20,
                 }}
               >
@@ -213,7 +213,7 @@ export default function TagesabschlussView() {
                     <p style={{ color: "#64748b", fontSize: 13 }}>Keine Daten</p>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                      <table className="modal-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                         <thead>
                           <tr>
                             {["Produkt", "Anzahl", "Umsatz"].map((h, i) => (
@@ -288,7 +288,7 @@ export default function TagesabschlussView() {
                     <p style={{ color: "#64748b", fontSize: 13 }}>Keine Daten</p>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                      <table className="modal-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                         <thead>
                           <tr>
                             {["Kategorie", "Anzahl", "Umsatz"].map((h, i) => (

@@ -314,7 +314,7 @@ export default function UsersView({
 
         <div className={`collapsible-form${showAddForm ? " open" : ""}`}>
           <div className="collapsible-form-inner">
-            <form className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200 dark:border-slate-800" onSubmit={handleSubmit(onSubmit)}>
+            <form className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200 dark:border-slate-800" onSubmit={handleSubmit(onSubmit)}>
               <div>
                 <FieldLabel>Benutzername</FieldLabel>
                 <input {...register("username")} style={{ width: "100%", margin: 0 }} />
@@ -344,7 +344,7 @@ export default function UsersView({
 
         {/* ── Tabelle ── */}
         {users.length > 0 && (
-          <div className="flex items-center gap-2 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2 px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800">
             <input
               type="text"
               placeholder="Suche nach Name, RFID, Mitgliedsnummer oder Rolle …"
@@ -361,7 +361,7 @@ export default function UsersView({
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="table-cards w-full" style={{ margin: 0 }}>
+          <table className="table-cards cards-compact w-full" style={{ margin: 0 }}>
             <thead>
               <tr>
                 <th className="th-modern">Name</th>
@@ -396,7 +396,7 @@ export default function UsersView({
               )}
               {paginated.map(u => (
                 <tr key={u.id}>
-                  <td data-label="Name">
+                  <td data-label="Name" className="c-title">
                     <div className="font-medium text-sm">{u.username}</div>
                     {u.rfid && <div className="text-xs text-slate-400 font-mono mt-0.5">{u.rfid}</div>}
                   </td>
@@ -417,10 +417,10 @@ export default function UsersView({
                       )}
                     </td>
                   )}
-                  <td data-label="PIN" className="text-sm text-slate-500 dark:text-slate-400">
+                  <td data-label="PIN" className={`text-sm text-slate-500 dark:text-slate-400 ${u.kassen_pin_set ? "" : "c-empty"}`}>
                     {u.kassen_pin_set ? "Festgelegt" : "–"}
                   </td>
-                  <td>
+                  <td className="c-end">
                     <div className="flex items-center justify-end gap-1">
                       <IconButton icon={Pencil} label={`${u.username} bearbeiten`} onClick={() => startEditUser(u)} />
                       {balanceEnabled && u.username !== "Gästeverkauf" && u.pos_enabled && (

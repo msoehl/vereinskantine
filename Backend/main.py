@@ -1,7 +1,9 @@
 from fastapi import FastAPI, HTTPException, Depends, Request, BackgroundTasks, Header, UploadFile, File, WebSocket, WebSocketDisconnect
 from contextlib import asynccontextmanager
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 from database import get_db, engine, SessionLocal
@@ -519,6 +521,14 @@ class _BodyTooLarge(Exception):
 app.add_middleware(BodySizeLimitMiddleware)
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_: Request, exc: RequestValidationError):
+    """Wie der FastAPI-Standard, aber ohne die abgelehnte Eingabe zurückzuschicken:
+    NaN darin ließe sich nicht als JSON ausgeben (500 statt 422)."""
+    errors = [{k: e[k] for k in ("type", "loc", "msg") if k in e} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
 # ── Datenbank-Snapshot (für Backup-Download) ──────────────────────────
 
 def _sqlite_snapshot(db_path: str) -> str:
@@ -788,8 +798,8 @@ def get_alerts(db: Session = Depends(get_db), _: str = Depends(_require_admin)):
 
 @app.post("/heartbeat")
 def post_heartbeat(data: dict, request: Request, _: None = Depends(_require_kasse_or_admin)):
-    name = (data.get("name", "KantinenUI") or "KantinenUI")[:64]
-    ip   = (data.get("ip") or (request.client.host if request.client else "unbekannt"))[:45]
+    name = str(data.get("name") or "KantinenUI")[:64]
+    ip   = str(data.get("ip") or (request.client.host if request.client else "unbekannt"))[:45]
     heartbeat_store[name] = {
         "name": name,
         "ip": ip,
@@ -809,7 +819,7 @@ def get_heartbeats(db: Session = Depends(get_db), _: str = Depends(_require_admi
 
 @app.patch("/heartbeat/{name}")
 def rename_terminal(name: str, data: dict, db: Session = Depends(get_db), _: str = Depends(_require_administrator)):
-    display_name = data.get("display_name", "").strip()
+    display_name = str(data.get("display_name") or "").strip()[:64]
     if not display_name:
         raise HTTPException(status_code=400, detail="Name darf nicht leer sein")
     row = db.get(models.TerminalName, name)
@@ -1130,6 +1140,18 @@ def update_settings(setting: dict, db: Session = Depends(get_db), _: str = Depen
     if ignored:
         logger.warning(f"POST /settings: nicht änderbare Schlüssel ignoriert: {sorted(ignored)}")
     setting = {k: v for k, v in setting.items() if k in _EDITABLE_SETTINGS}
+    # Zahlenwerte vor dem Speichern prüfen – ein ungültiger Wert ließe jedes weitere Speichern scheitern
+    try:
+        if "lock_pin" in setting:
+            setting["lock_pin"] = int(setting["lock_pin"])
+            if not 0 <= setting["lock_pin"] <= 27:
+                raise ValueError
+        if "min_balance" in setting:
+            setting["min_balance"] = float(setting["min_balance"])
+            if not math.isfinite(setting["min_balance"]):
+                raise ValueError
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Ungültiger Wert für GPIO-Pin (0–27) oder Mindestguthaben")
     existing = _read_settings()
     existing.pop("demo_mode", None)  # wird bei jedem Lesen neu gesetzt, nicht speichern
     # Beide speichern ihre Mitgliedsnummer in users.ext_memberid → nur eins gleichzeitig.
@@ -1558,7 +1580,10 @@ async def import_users_from_csv(
     except UnicodeDecodeError:
         text = content.decode("latin-1")
 
-    reader = csv.DictReader(io.StringIO(text))
+    # Trennzeichen aus der Kopfzeile ablesen: deutsches Excel exportiert mit Semikolon
+    header = text.split("\n", 1)[0]
+    delimiter = max(",;\t", key=header.count)
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
     if reader.fieldnames is None:
         raise HTTPException(status_code=400, detail="CSV-Datei leer oder ohne Kopfzeile")
 
@@ -1588,6 +1613,7 @@ async def import_users_from_csv(
             rfid = None
 
         db.add(models.User(username=username, rfid=rfid or None, password=None, ext_memberid=memberid))
+        db.flush()  # sonst sieht die Prüfung oben Doppelte innerhalb derselben Datei nicht
         created_users.append(username)
 
     db.commit()
@@ -2437,6 +2463,10 @@ def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session
     return db_user
 
 
+# Passt zu den Protokolleinträgen aus update_balance() und _settle_topup()
+_BALANCE_LOG_RE = re.compile(r"^Guthaben (aufgeladen|abgebucht): \+?(\d+(?:\.\d+)?) €")
+
+
 @app.get("/users/{user_id}/kontoauszug")
 def get_kontoauszug(
     user_id: int,
@@ -2453,6 +2483,7 @@ def get_kontoauszug(
     if month:
         try:
             year, mon = int(month[:4]), int(month[5:7])
+            datetime(year, mon, 1)  # lehnt z. B. Monat 13 ab
         except Exception:
             raise HTTPException(status_code=400, detail="Ungültiges Format. Erwartet: YYYY-MM")
     else:
@@ -2474,27 +2505,33 @@ def get_kontoauszug(
         .all()
     )
 
-    rows = []
-    running = float(db_user.balance or 0.0)
-    # Rückwärts berechnetes Guthaben: aktuelles Guthaben plus alle späteren Käufe
-    later_txns = (
-        db.query(Transaction)
+    # Guthaben rückwärts berechnen: vom aktuellen Stand alle späteren Änderungen abziehen.
+    # Änderungen sind Käufe sowie Aufladungen/Abbuchungen (nur im Aktivitätsprotokoll erfasst).
+    changes = [
+        (t.timestamp, -t.total) for t in db.query(Transaction)
         .filter(Transaction.user_id == user_id,
-                Transaction.timestamp > month_end,
+                Transaction.timestamp >= month_start,
                 Transaction.total > 0)
         .all()
-    )
-    balance_at_end = running + sum(t.total for t in later_txns)
-    balance_cursor = balance_at_end
+    ]
+    for entry in db.query(ActivityLog).filter(ActivityLog.entity_type == "user",
+                                              ActivityLog.entity_id == user_id,
+                                              ActivityLog.timestamp >= month_start).all():
+        found = _BALANCE_LOG_RE.match(entry.description or "")
+        if found:
+            amount = float(found.group(2))
+            changes.append((entry.timestamp, amount if found.group(1) == "aufgeladen" else -amount))
 
-    for t in reversed(txns):
-        balance_before = round(balance_cursor + (t.total or 0.0), 2)
-        balance_after  = round(balance_cursor, 2)
+    rows = []
+    current = float(db_user.balance or 0.0)
+    for t in txns:
+        balance_after  = round(current - sum(delta for ts, delta in changes if ts > t.timestamp), 2)
+        balance_before = round(balance_after + (t.total or 0.0), 2)
         items_str = ", ".join(
             f"{i.product_name} x{i.amount}" for i in
             db.query(TransactionItem).filter(TransactionItem.transaction_id == t.id).all()
         )
-        rows.insert(0, {
+        rows.append({
             "id": t.id,
             "timestamp": t.timestamp.isoformat(),
             "total": t.total,
@@ -2503,7 +2540,6 @@ def get_kontoauszug(
             "balance_before": balance_before,
             "balance_after": balance_after,
         })
-        balance_cursor = balance_before
 
     total_spent = round(sum(t["total"] for t in rows if t["total"] > 0), 2)
     return {
@@ -2536,6 +2572,7 @@ def export_kontoauszug(
     if month:
         try:
             year, mon = int(month[:4]), int(month[5:7])
+            datetime(year, mon, 1)  # lehnt z. B. Monat 13 ab
         except Exception:
             raise HTTPException(status_code=400, detail="Ungültiges Format. Erwartet: YYYY-MM")
     else:
@@ -2925,7 +2962,7 @@ def sumup_topup_create(body: dict, db: Session = Depends(get_db), _: str = Depen
 
     amount_eur = round(float(body.get("amount", 0)), 2)
     user_id    = int(body.get("user_id", 0))
-    if amount_eur < 1 or amount_eur > 500:
+    if not math.isfinite(amount_eur) or amount_eur < 1 or amount_eur > 500:
         raise HTTPException(status_code=400, detail="Betrag muss zwischen 1 € und 500 € liegen")
     user = db.get(models.User, user_id)
     if not user or not user.pos_enabled or user.username == "Gästeverkauf":

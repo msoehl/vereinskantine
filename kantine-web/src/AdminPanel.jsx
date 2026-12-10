@@ -1045,7 +1045,7 @@ const addProduct = async (payload) => {
 
           {/* Mobile Dropdown */}
           {mobileMenuOpen && (
-            <div style={{ borderTop: "1px solid #1e293b", paddingBottom: 12, paddingTop: 8 }}>
+            <div style={{ borderTop: "1px solid #1e293b", paddingBottom: 12, paddingTop: 8, maxHeight: "calc(100dvh - 96px)", overflowY: "auto" }}>
               {NAV_ITEMS.map(item => (
                 <NavBtn key={item.id} active={view === item.id} onClick={() => navigate(item.id)} mobile>
                   <span className="flex items-center gap-3"><item.icon size={18} aria-hidden="true" />{item.label}</span>
@@ -1060,7 +1060,7 @@ const addProduct = async (payload) => {
       </header>}
 
       {/* Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
 
       {view === "dashboard" && <DashboardView />}
 

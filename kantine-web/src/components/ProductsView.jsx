@@ -360,7 +360,7 @@ export default function ProductsView({
 
         <div className={`collapsible-form${showAddForm ? " open" : ""}`}>
           <div className="collapsible-form-inner">
-            <form className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-b border-slate-200 dark:border-slate-800" onSubmit={handleAddSubmit(onSubmit)}>
+            <form className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 border-b border-slate-200 dark:border-slate-800" onSubmit={handleAddSubmit(onSubmit)}>
               <div>
                 <FieldLabel>Produktname</FieldLabel>
                 <input {...registerAdd("name")} style={{ width: "100%", margin: 0 }} />
@@ -475,7 +475,7 @@ export default function ProductsView({
             const uncategorized = localProducts.filter(p => !catOrder.includes(p.category));
             if (uncategorized.length > 0) grouped.push({ catName: null, prods: uncategorized });
             return (
-              <table className="table-cards w-full" style={{ minWidth: 400, margin: 0 }}>
+              <table className="table-cards cards-compact w-full" style={{ minWidth: 400, margin: 0 }}>
                 <thead>
                   <tr>
                     <th className="th-modern" style={{ width: 28 }}></th>
@@ -489,7 +489,7 @@ export default function ProductsView({
                 <tbody>
                   {grouped.map(({ catName, prods }) => (
                     <React.Fragment key={catName ?? "__none__"}>
-                      <tr>
+                      <tr className="c-group">
                         <td colSpan={stockEnabled ? 6 : 5} style={{
                           background: catMeta[catName]?.color ?? "#64748b",
                           color: "#fff",
@@ -517,13 +517,13 @@ export default function ProductsView({
                             transition: "background 0.1s",
                           }}
                         >
-                          <td data-label="" style={{ textAlign: "center", color: "#94a3b8", fontSize: 16, userSelect: "none", padding: "8px 4px" }}><GripVertical size={16} aria-hidden="true" /></td>
-                          <td data-label="" style={{ textAlign: "center", padding: 6 }}>
+                          <td data-label="" className="c-drag" style={{ textAlign: "center", color: "#94a3b8", fontSize: 16, userSelect: "none", padding: "8px 4px" }}><GripVertical size={16} aria-hidden="true" /></td>
+                          <td data-label="" className={prod.image_url ? "c-img" : "c-empty"} style={{ textAlign: "center", padding: 6 }}>
                             {prod.image_url
                               ? <img src={prod.image_url} alt="" style={{ width: 36, height: 36, objectFit: "cover", borderRadius: 6 }} />
                               : <span style={{ color: "#cbd5e1" }}>—</span>}
                           </td>
-                          <td data-label="Name">
+                          <td data-label="Name" className="c-title">
                             <div className="font-medium text-sm">{prod.name}</div>
                             <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-2">
                               {prod.is_freedrink && <Badge variant="success" className="text-xs">Freigetränk</Badge>}
@@ -542,7 +542,7 @@ export default function ProductsView({
                               {prod.stock != null ? prod.stock : "–"}
                             </td>
                           )}
-                          <td>
+                          <td className="c-end">
                             <div className="flex items-center justify-end gap-1">
                               <IconButton icon={Pencil} label={`${prod.name} bearbeiten`} onClick={() => startEditProduct(prod)} />
                               <IconButton icon={Trash2} danger label={`${prod.name} löschen`} onClick={() => askDelete(prod)} />

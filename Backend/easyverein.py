@@ -85,6 +85,7 @@ def import_users_from_ev(db: Session) -> List[str]:
                 ext_memberid=ev_memberid,
             )
             db.add(user)
+            db.flush()  # gleichnamige Mitglieder sonst doppelt → IntegrityError beim Commit
             created_users.append(username)
 
         db.commit()

@@ -357,6 +357,7 @@ def import_users_from_vereinsflieger(db: Session) -> List[str]:
             ext_memberid=m.get("memberid"),
         )
         db.add(user)
+        db.flush()  # gleichnamige Mitglieder sonst doppelt → IntegrityError beim Commit
         created_users.append(username)
     db.commit()
     return created_users
@@ -429,6 +430,7 @@ def sync_articles_from_vereinsflieger(db: Session) -> int:
                     vereinsflieger_articleid=art.get("articleid"),
                 )
             )
+            db.flush()  # doppelte Bezeichnung in der Liste → beim zweiten Mal aktualisieren
         synced_count += 1
     db.commit()
     return synced_count

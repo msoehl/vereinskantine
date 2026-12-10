@@ -108,7 +108,7 @@ export default function CategoriesView() {
     <PageHeader title="Kategorien" description="Kategorien erscheinen an der Kasse als Reiter. Die Reihenfolge änderst du am Computer, indem du eine Zeile mit der Maus ziehst." />
     <Card className="mb-6">
 
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="flex items-end gap-3 flex-wrap mb-2">
           <div className="flex-1" style={{ minWidth: 200 }}>
             <FieldLabel>Name</FieldLabel>
@@ -135,7 +135,7 @@ export default function CategoriesView() {
         {error && <p className="text-red-500 text-sm mb-3">{error}</p>}
 
         <div className="overflow-x-auto">
-          <table className="table-cards w-full" style={{ margin: 0 }}>
+          <table className="table-cards cards-compact w-full" style={{ margin: 0 }}>
             <thead>
               <tr>
                 <th className="th-modern" style={{ width: 32 }}></th>
@@ -172,11 +172,11 @@ export default function CategoriesView() {
                     transition: "background 0.1s",
                   }}
                 >
-                  <td data-label="" style={{ textAlign: "center", color: "#94a3b8", fontSize: 16, userSelect: "none" }}><GripVertical size={16} aria-hidden="true" /></td>
+                  <td data-label="" className="c-drag" style={{ textAlign: "center", color: "#94a3b8", fontSize: 16, userSelect: "none" }}><GripVertical size={16} aria-hidden="true" /></td>
 
                   {editIdx === i ? (
                     <>
-                      <td data-label="Name" colSpan={2}>
+                      <td data-label="Name" className="c-title" colSpan={2}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                           <input
                             value={editName}
@@ -195,7 +195,7 @@ export default function CategoriesView() {
                           {editError && <span style={{ color: "#f87171", fontSize: 12 }}>{editError}</span>}
                         </div>
                       </td>
-                      <td>
+                      <td className="c-end">
                         <div style={{ display: "flex", gap: 6 }}>
                           <Button size="xs" onClick={() => saveEdit(cat.name)}>Speichern</Button>
                           <Button variant="secondary" size="xs" onClick={cancelEdit}>Abbrechen</Button>
@@ -204,8 +204,8 @@ export default function CategoriesView() {
                     </>
                   ) : (
                     <>
-                      <td data-label="Name" className="font-semibold text-sm">{cat.name}</td>
-                      <td data-label="Vorschau">
+                      <td data-label="Name" className="c-empty font-semibold text-sm">{cat.name}</td>
+                      <td data-label="Vorschau" className="c-title">
                         <span style={{
                           display: "inline-block",
                           padding: "3px 12px",
@@ -218,7 +218,7 @@ export default function CategoriesView() {
                           {cat.name}
                         </span>
                       </td>
-                      <td>
+                      <td className="c-end">
                         <div className="flex justify-end gap-1">
                           <IconButton icon={Pencil} label={`${cat.name} bearbeiten`} onClick={() => startEdit(cat, i)} />
                           <IconButton icon={Trash2} danger label={`${cat.name} löschen`} onClick={() => deleteCategory(cat.name)} />

@@ -13,7 +13,7 @@ export function Card({ className, ...props }) {
 }
 
 export function CardHeader({ className, ...props }) {
-  return <div className={cn("flex flex-col space-y-1.5 p-6", className)} {...props} />;
+  return <div className={cn("flex flex-col space-y-1.5 p-6 max-sm:px-4", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }) {
@@ -26,5 +26,5 @@ export function CardTitle({ className, ...props }) {
 }
 
 export function CardContent({ className, ...props }) {
-  return <div className={cn("p-6 pt-0", className)} {...props} />;
+  return <div className={cn("p-6 pt-0 max-sm:px-4", className)} {...props} />;
 }

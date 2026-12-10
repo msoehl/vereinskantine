@@ -445,10 +445,10 @@ export default function SettingsView({
       hint: "Mein Profil → API-Zugang → App-Key (32 Zeichen)" },
     { key: "VEREINSFLIEGER_CID",      label: "Vereins-ID",       placeholder: "z. B. 10001",                             type: "text",
       hint: "Vereinsflieger → Administration → Vereinsdaten" },
-    { key: "VEREINSFLIEGER_ACC",      label: "Sachkonto",        placeholder: "Administration → Finanzen → Sachkonten", type: "text",
-      hint: "Kontonummer des Artikelkontos für Kantinenbuchungen" },
-    { key: "VEREINSFLIEGER_SPHERE",   label: "Geschäftsbereich", placeholder: "Administration → Finanzen → Geschäftsbereiche", type: "text",
-      hint: "Mein Profil → API-Zugang → Sphere-ID (meist 1)" },
+    { key: "VEREINSFLIEGER_ACC",      label: "Sachkonto",        placeholder: "Kontonummer",                            type: "text",
+      hint: "Artikelkonto für Kantinenbuchungen (Administration → Finanzen → Sachkonten)" },
+    { key: "VEREINSFLIEGER_SPHERE",   label: "Geschäftsbereich", placeholder: "z. B. 1",                                type: "text",
+      hint: "Sphere-ID, meist 1 (Administration → Finanzen → Geschäftsbereiche)" },
   ];
 
   // ── SumUp ──
@@ -532,7 +532,7 @@ export default function SettingsView({
       <div role="tabpanel" id="panel-allgemein" aria-labelledby="tab-allgemein" hidden={tab !== "allgemein"}>
       {/* ── Allgemein ── */}
       <SectionCard title="Allgemein">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))", gap: 24 }}>
           {/* Vereinsname + Kassen-Token gestapelt links */}
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <div>
@@ -608,7 +608,7 @@ export default function SettingsView({
       <div role="tabpanel" id="panel-kasse" aria-labelledby="tab-kasse" hidden={tab !== "kasse"}>
       {/* ── Funktionen ── */}
       <SectionCard title="Funktionen" description="Schalte ein, was dein Verein braucht.">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "8px 24px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: "8px 24px" }}>
           <ToggleSwitch checked={rfidEnabled} onChange={() => toggleSetting("rfid_enabled", rfidEnabled)}>
             Anmeldung per RFID-Karte (ausgeschaltet: nur PIN)
           </ToggleSwitch>
@@ -689,8 +689,8 @@ export default function SettingsView({
                 </select>
               </div>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <Button type="button" size="sm" onClick={handleSaveLock}>Einstellungen speichern</Button>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:flex-wrap">
+              <Button type="button" size="sm" className="col-span-2" onClick={handleSaveLock}>Einstellungen speichern</Button>
               {lockEnabled && (
                 <>
                   <Button type="button" variant="success" size="sm" onClick={() => testLock("open")}>Test öffnen</Button>

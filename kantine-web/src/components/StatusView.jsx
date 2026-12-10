@@ -172,7 +172,7 @@ export default function StatusView() {
 
       <Card>
 
-        <div className="p-6 grid gap-3 grid-cols-2 md:grid-cols-4 xl:grid-cols-7">
+        <div className="p-4 sm:p-6 grid gap-3 grid-cols-2 md:grid-cols-4 xl:grid-cols-7">
           {statCards.map(card => (
             <div key={card.label} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3">
               <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" style={{ minHeight: "2.4em" }}>
@@ -189,7 +189,7 @@ export default function StatusView() {
       {/* ── Verwaltung ── */}
       <Card>
         <SectionHeader title="Verwaltung" />
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {backendOnline === false ? (
             <div className="space-y-3">
               <p className="m-0 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm font-semibold text-amber-800 dark:text-amber-200">
@@ -216,7 +216,7 @@ export default function StatusView() {
       {/* ── Kassen-Terminal ── */}
       <Card>
         <SectionHeader title="Kassen-Terminal" />
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {kioskRestartMsg && (
             <p className="text-sm mb-3 font-medium" style={{ color: kioskRestartMsg.startsWith("Fehler") || kioskRestartMsg.startsWith("Verbindung") ? "#ef4444" : "#2563eb" }}>
               {kioskRestartMsg}
