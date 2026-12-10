@@ -1,0 +1,476 @@
+"""Gutscheine: Verkauf am Terminal (bar oder SumUp), PDF/PNG, Mailversand, Einlösen.
+
+Ein Gutschein ist Geld wert, deshalb gilt:
+- Barverkauf nur, wenn sich ein Mitglied mit Chip oder PIN ausweist (oder ein Admin angemeldet ist).
+- Bei SumUp stehen Art, Betrag und Angaben schon beim Anlegen der Zahlung fest; der Gutschein
+  entsteht auf dem Server, sobald SumUp „bezahlt“ meldet, und genau einmal.
+- Ein Kassen-Token darf nur den Gutschein abrufen, den es gerade selbst verkauft hat.
+"""
+import io
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
+from datetime import timedelta
+from typing import Optional
+
+from fastapi import BackgroundTasks, Depends, File, Header, HTTPException, UploadFile
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+import mailer
+import models
+import schemas
+from database import SessionLocal, get_db
+from models import get_local_now
+from textutil import clean_text, int_id, number
+
+logger = logging.getLogger(__name__)
+
+TEMPLATES_DIR = "voucher-templates"
+_TEMPLATE_NAME = re.compile(r"[0-9a-f]{16}\.png")
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne I, O, 0, 1
+_EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
+_DEFAULT_LAYOUT = {"x": 50.0, "y": 30.0, "w": 45.0, "qr_x": 0.0, "qr_y": 0.0, "qr_size": 0.0}
+_GRANT_SECONDS = 15 * 60
+
+DEFAULT_SETTINGS = {
+    "voucher_enabled": False,
+    "voucher_types": [],
+}
+EDITABLE_SETTINGS = set(DEFAULT_SETTINGS)
+
+# voucher_id → [(Schlüssel, gültig bis)]: Abrufrecht für das Terminal, das gerade verkauft hat
+_grants: dict[int, list] = {}
+_grant_lock = threading.Lock()
+_settle_lock = threading.Lock()
+
+
+def _grant(voucher_id: int) -> str:
+    key = secrets.token_urlsafe(16)
+    now = time.time()
+    with _grant_lock:
+        for vid in list(_grants):
+            _grants[vid] = [g for g in _grants[vid] if g[1] > now]
+            if not _grants[vid]:
+                del _grants[vid]
+        _grants.setdefault(voucher_id, []).append((key, now + _GRANT_SECONDS))
+    return key
+
+
+def _has_grant(voucher_id: int, key: str) -> bool:
+    now = time.time()
+    with _grant_lock:
+        return any(until > now and secrets.compare_digest(k.encode(), key.encode())
+                   for k, until in _grants.get(voucher_id, []))
+
+
+def clean_voucher_type(t) -> Optional[dict]:
+    """Gutscheinart prüfen und bereinigen (Name, Preis, Zusatzfelder, Vorlage, Layout); None wenn unbrauchbar."""
+    if not isinstance(t, dict):
+        return None
+    name = clean_text(t.get("name"), 60)
+    price = number(t.get("price"))
+    if not name or price is None or not 0.01 <= round(price, 2) <= 10000:
+        return None
+    raw_fields = t.get("fields") if isinstance(t.get("fields"), list) else []
+    fields = list(dict.fromkeys(f for f in (clean_text(f, 40) for f in raw_fields) if f))[:6]
+    template = str(t.get("template") or "")
+    if not _TEMPLATE_NAME.fullmatch(template):
+        template = ""
+    layout = dict(_DEFAULT_LAYOUT)
+    given = t.get("layout") if isinstance(t.get("layout"), dict) else {}
+    for key in layout:
+        value = number(given.get(key))
+        if value is not None:
+            # Die Tabelle braucht eine Mindestbreite, sonst lässt sie sich nicht zeichnen
+            low = 10.0 if key == "w" else 0.0
+            layout[key] = min(max(value, low), 60.0 if key == "qr_size" else 100.0)
+    return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout}
+
+
+def validate_settings(setting: dict) -> None:
+    if "voucher_enabled" in setting:
+        setting["voucher_enabled"] = bool(setting["voucher_enabled"])
+    if "voucher_types" in setting:
+        raw = setting["voucher_types"]
+        if not isinstance(raw, list) or len(raw) > 20:
+            raise HTTPException(status_code=400, detail="Ungültige Liste der Gutscheinarten")
+        types, names = [], set()
+        for t in raw:
+            cleaned = clean_voucher_type(t)
+            if not cleaned:
+                raise HTTPException(status_code=400, detail="Jede Gutscheinart braucht einen Namen und einen Preis über 0 €")
+            if cleaned["name"].lower() in names:
+                raise HTTPException(status_code=400, detail=f"Gutscheinart doppelt: {cleaned['name']}")
+            names.add(cleaned["name"].lower())
+            types.append(cleaned)
+        setting["voucher_types"] = types
+
+
+def _out(v: models.Voucher) -> dict:
+    try:
+        extra = json.loads(v.extra) if v.extra else []
+    except ValueError:
+        extra = []
+    return {"id": v.id, "code": v.code, "payment_method": v.payment_method, "sold_by": v.sold_by or "",
+            "product_name": v.product_name, "value": v.value, "buyer_name": v.buyer_name,
+            "recipient_name": v.recipient_name or "", "guest_name": v.guest_name or "", "street": v.street or "",
+            "phone": v.phone or "", "email": v.email or "", "extra": extra,
+            "recipient_email": v.recipient_email or "", "mail_status": v.mail_status or "",
+            "mail_error": v.mail_error or "", "created_at": v.created_at, "redeemed_at": v.redeemed_at}
+
+
+def _recipients(v: models.Voucher) -> list:
+    seen, out = set(), []
+    for addr in (v.email, v.recipient_email):
+        if addr and addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append(addr)
+    return out
+
+
+def register(app, ctx) -> None:
+    os.makedirs(TEMPLATES_DIR, exist_ok=True)
+
+    def require_enabled() -> None:
+        if not ctx.read_settings().get("voucher_enabled"):
+            raise HTTPException(status_code=404, detail="Gutscheine sind nicht aktiviert")
+
+    def voucher_type(name) -> dict:
+        name = clean_text(name, 60)
+        for t in ctx.read_settings().get("voucher_types", []):
+            cfg = clean_voucher_type(t)
+            if cfg and cfg["name"] == name:
+                return cfg
+        raise HTTPException(status_code=400, detail="Unbekannte Gutscheinart")
+
+    def template_for(cfg: Optional[dict]) -> Optional[dict]:
+        """Hochgeladene Vorlage ({path, layout}) oder None für das Standard-Design."""
+        if not cfg or not cfg["template"]:
+            return None
+        path = os.path.join(TEMPLATES_DIR, cfg["template"])
+        return {"path": path, "layout": cfg["layout"]} if os.path.exists(path) else None
+
+    def render(v: models.Voucher, fmt: str) -> bytes:
+        import voucher_render
+        try:
+            cfg = voucher_type(v.product_name)
+        except HTTPException:  # Art wurde inzwischen gelöscht oder umbenannt
+            cfg = None
+        club = str(ctx.read_settings().get("club_name") or "")
+        fn = voucher_render.render_png if fmt == "png" else voucher_render.render_pdf
+        return fn(_out(v), club, template_for(cfg))
+
+    def send_mail(voucher_id: int) -> None:
+        """Schickt das PDF an Käufer und Beschenkten und merkt sich das Ergebnis. Ein Mailfehler
+        lässt den Verkauf unberührt."""
+        db = SessionLocal()
+        try:
+            v = db.get(models.Voucher, voucher_id)
+            if not v or not _recipients(v):
+                return
+            club = str(ctx.read_settings().get("club_name") or "")
+            try:
+                mailer.send_voucher(_recipients(v), _out(v), render(v, "pdf"), club)
+                v.mail_status, v.mail_error = "sent", None
+            except Exception as e:
+                logger.error(f"Gutschein-Mail {v.code} fehlgeschlagen: {e}")
+                v.mail_status, v.mail_error = "failed", str(e)[:200]
+            db.commit()
+        finally:
+            db.close()
+
+    def read_form(body: dict) -> dict:
+        """Angaben vom Terminal prüfen. Art und Preis kommen aus den Einstellungen, nie vom Client."""
+        vt = voucher_type(body.get("voucher_type"))
+        form = {"product_name": vt["name"], "value": vt["price"]}
+        for key, limit in (("buyer_name", 120), ("recipient_name", 120), ("guest_name", 120), ("street", 120),
+                           ("phone", 50), ("email", 200), ("recipient_email", 200)):
+            form[key] = clean_text(body.get(key), limit) or None
+        if not form["buyer_name"]:
+            raise HTTPException(status_code=400, detail="Name des Käufers fehlt")
+        if form["email"] and not _EMAIL.fullmatch(form["email"]):
+            raise HTTPException(status_code=400, detail="Ungültige E-Mail-Adresse")
+        if form["recipient_email"] and not _EMAIL.fullmatch(form["recipient_email"]):
+            raise HTTPException(status_code=400, detail="Ungültige E-Mail-Adresse des Empfängers")
+        given = body.get("extra") if isinstance(body.get("extra"), dict) else {}
+        extra = []
+        for label in vt["fields"]:
+            value = clean_text(given.get(label), 60)
+            if not value:
+                raise HTTPException(status_code=400, detail=f"Angabe fehlt: {label}")
+            extra.append({"label": label, "value": value})
+        form["extra"] = json.dumps(extra, ensure_ascii=False) if extra else None
+        return form
+
+    def new_voucher(db: Session, form: dict, method: str, checkout_id: Optional[str], sold_by: Optional[str]):
+        for _ in range(10):
+            code = "GS-" + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
+            if not db.query(models.Voucher).filter(models.Voucher.code == code).first():
+                break
+        else:
+            raise HTTPException(status_code=500, detail="Gutscheincode konnte nicht erzeugt werden")
+        v = models.Voucher(code=code, payment_method=method, checkout_id=checkout_id, sold_by=sold_by,
+                           created_at=get_local_now(), **form)
+        db.add(v)
+        db.flush()
+        return v
+
+    def log_sale(db: Session, v: models.Voucher) -> None:
+        how = "bar" if v.payment_method == "cash" else "SumUp"
+        ctx.log_activity(db, "add", "voucher", v.id, v.code,
+                         f"Gutschein {v.code} ({v.product_name}, {v.value:.2f} €, {how}) für {v.buyer_name}", v.sold_by)
+
+    # ── Verkauf ──
+
+    @app.post("/vouchers")
+    def sell_for_cash(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                      authorization: Optional[str] = Header(default=None),
+                      _: None = Depends(ctx.require_kasse_or_admin)):
+        """Barverkauf. Am Terminal muss ein Mitglied den Empfang des Geldes bestätigen."""
+        require_enabled()
+        form = read_form(body)
+        session = ctx.get_session(authorization)
+        if session:
+            sold_by = session["username"]
+        else:
+            member = ctx.verify_member(db, body.get("seller_user_id"), body.get("seller_pin"), body.get("seller_rfid"))
+            sold_by = member.username
+        v = new_voucher(db, form, "cash", None, sold_by)
+        db.commit()
+        db.refresh(v)
+        log_sale(db, v)
+        if mailer.is_configured() and _recipients(v):
+            background_tasks.add_task(send_mail, v.id)
+        return {**_out(v), "render_key": _grant(v.id)}
+
+    @app.post("/vouchers/checkout")
+    def create_checkout(body: dict, db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        """Startet die SumUp-Zahlung für genau diesen Gutschein."""
+        require_enabled()
+        form = read_form(body)
+        ptype = "terminal" if body.get("type") == "terminal" else "web"
+        checkout = ctx.sumup_create(schemas.SumupCheckoutIn(
+            amount=form["value"], type=ptype, description=f"Gutschein: {form['product_name']}"[:100]))
+        cid = checkout.get("checkout_id")
+        if not cid:
+            raise HTTPException(status_code=502, detail="SumUp hat keine Checkout-ID geliefert")
+        db.add(models.PendingVoucher(checkout_id=cid, method=f"sumup_{ptype}", created_at=get_local_now(),
+                                     data=json.dumps(form, ensure_ascii=False)))
+        db.commit()
+        return checkout
+
+    def settle(db: Session, checkout_id: str) -> Optional[models.Voucher]:
+        """Erzeugt den Gutschein zu einer bezahlten Zahlung – genau einmal, auch bei parallelen Abfragen."""
+        with _settle_lock:
+            db.expire_all()
+            pending = db.get(models.PendingVoucher, checkout_id)
+            if not pending:
+                return None
+            if pending.voucher_id:
+                return db.get(models.Voucher, pending.voucher_id)
+            v = new_voucher(db, json.loads(pending.data), pending.method, checkout_id, None)
+            pending.voucher_id = v.id
+            db.commit()
+            db.refresh(v)
+        log_sale(db, v)
+        if mailer.is_configured() and _recipients(v):
+            threading.Thread(target=send_mail, args=(v.id,), daemon=True).start()
+        return v
+
+    def check_payment(db: Session, pending: models.PendingVoucher) -> str:
+        cid = pending.checkout_id
+        ptype = "terminal" if pending.method == "sumup_terminal" else "web"
+        status = ctx.sumup_status(cid, ptype)
+        if status == "PAID":
+            settle(db, cid)
+        elif status in ("FAILED", "EXPIRED"):
+            db.query(models.PendingVoucher).filter(
+                models.PendingVoucher.checkout_id == cid,
+                models.PendingVoucher.voucher_id.is_(None),
+            ).delete(synchronize_session=False)
+            db.commit()
+        return status
+
+    @app.get("/vouchers/checkout/{checkout_id}/status")
+    def checkout_status(checkout_id: str, db: Session = Depends(get_db),
+                        _: None = Depends(ctx.require_kasse_or_admin)):
+        """PENDING | PAID | FAILED | EXPIRED; bei PAID mit dem fertigen Gutschein."""
+        pending = db.get(models.PendingVoucher, checkout_id)
+        if not pending:
+            raise HTTPException(status_code=404, detail="Unbekannte Zahlung")
+        if not pending.voucher_id:
+            status = check_payment(db, pending)
+            if status != "PAID":
+                return {"status": status}
+        else:
+            # Abrufrecht nur kurz nach der Zahlung erneut ausgeben
+            age = get_local_now().replace(tzinfo=None) - pending.created_at.replace(tzinfo=None)
+            if age > timedelta(seconds=_GRANT_SECONDS):
+                return {"status": "PAID"}
+        v = settle(db, checkout_id)
+        if not v:
+            return {"status": "PAID"}
+        return {"status": "PAID", "voucher": {**_out(v), "render_key": _grant(v.id)}}
+
+    def reconcile_loop() -> None:
+        """Bezahlte Gutscheine entstehen auch, wenn das Terminal nicht mehr nachfragt."""
+        while True:
+            time.sleep(120)
+            if ctx.demo_mode or not os.getenv("SUMUP_API_KEY"):
+                continue
+            db = SessionLocal()
+            try:
+                cutoff = get_local_now().replace(tzinfo=None) - timedelta(hours=24)
+                rows = db.query(models.PendingVoucher).filter(
+                    models.PendingVoucher.voucher_id.is_(None),
+                    models.PendingVoucher.created_at >= cutoff).all()
+                for cid in [p.checkout_id for p in rows]:
+                    try:
+                        pending = db.get(models.PendingVoucher, cid)
+                        if pending:
+                            check_payment(db, pending)
+                    except Exception as e:
+                        db.rollback()
+                        logger.debug(f"SumUp-Abgleich für Gutschein-Zahlung {cid} fehlgeschlagen: {e}")
+            except Exception as e:
+                logger.warning(f"SumUp-Abgleich der Gutscheine fehlgeschlagen: {e}")
+            finally:
+                db.close()
+
+    threading.Thread(target=reconcile_loop, daemon=True, name="voucher-reconcile").start()
+
+    # ── Verwalten ──
+
+    def get_voucher(db: Session, voucher_id: int) -> models.Voucher:
+        v = db.get(models.Voucher, voucher_id) if int_id(voucher_id) else None
+        if not v:
+            raise HTTPException(status_code=404, detail="Gutschein nicht gefunden")
+        return v
+
+    @app.get("/vouchers")
+    def list_vouchers(db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
+        return [_out(v) for v in db.query(models.Voucher).order_by(models.Voucher.id.desc()).limit(1000).all()]
+
+    @app.get("/vouchers/mail-status")
+    def mail_status(_: str = Depends(ctx.require_admin)):
+        return {"configured": mailer.is_configured()}
+
+    @app.get("/vouchers/{voucher_id}/render")
+    def render_voucher(voucher_id: int, format: str = "pdf", key: str = "", db: Session = Depends(get_db),
+                       authorization: Optional[str] = Header(default=None),
+                       _: None = Depends(ctx.require_kasse_or_admin)):
+        """Gutschein als PDF (Standard) oder PNG mit QR-Code des Gutscheincodes."""
+        if not ctx.get_session(authorization) and not (key and _has_grant(voucher_id, key)):
+            raise HTTPException(status_code=403, detail="Kein Zugriff auf diesen Gutschein")
+        v = get_voucher(db, voucher_id)
+        if format == "png":
+            return Response(render(v, "png"), media_type="image/png", headers={"Cache-Control": "no-store"})
+        return Response(render(v, "pdf"), media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{v.code}.pdf"', "Cache-Control": "no-store"})
+
+    @app.post("/vouchers/{voucher_id}/redeem")
+    def redeem(voucher_id: int, db: Session = Depends(get_db), user: str = Depends(ctx.require_admin)):
+        v = get_voucher(db, voucher_id)
+        # Bedingtes UPDATE: zwei gleichzeitige Einlösungen können nicht beide gewinnen
+        claimed = db.query(models.Voucher).filter(
+            models.Voucher.id == v.id, models.Voucher.redeemed_at.is_(None)
+        ).update({"redeemed_at": get_local_now()}, synchronize_session=False)
+        db.commit()
+        if not claimed:
+            raise HTTPException(status_code=400, detail="Gutschein wurde bereits eingelöst")
+        db.refresh(v)
+        ctx.log_activity(db, "edit", "voucher", v.id, v.code, f"Gutschein {v.code} eingelöst", user)
+        return _out(v)
+
+    @app.delete("/vouchers/{voucher_id}")
+    def delete_voucher(voucher_id: int, db: Session = Depends(get_db), user: str = Depends(ctx.require_administrator)):
+        v = get_voucher(db, voucher_id)
+        code, value = v.code, v.value
+        db.delete(v)
+        db.commit()
+        ctx.log_activity(db, "delete", "voucher", voucher_id, code, f"Gutschein {code} ({value:.2f} €) gelöscht", user)
+        return {"message": "Gutschein gelöscht"}
+
+    @app.post("/vouchers/{voucher_id}/send-mail")
+    def send_mail_again(voucher_id: int, body: dict, db: Session = Depends(get_db),
+                        _: str = Depends(ctx.require_admin)):
+        """Erneut senden, optional an eine andere Adresse (ersetzt die Käufer-Adresse)."""
+        v = get_voucher(db, voucher_id)
+        if not mailer.is_configured():
+            raise HTTPException(status_code=400, detail="Der Mailversand ist nicht eingerichtet")
+        to = clean_text(body.get("to"), 200)
+        if to:
+            if not _EMAIL.fullmatch(to):
+                raise HTTPException(status_code=400, detail="Ungültige E-Mail-Adresse")
+            v.email = to
+            db.commit()
+        if not _recipients(v):
+            raise HTTPException(status_code=400, detail="Beim Gutschein ist keine E-Mail-Adresse hinterlegt")
+        send_mail(v.id)
+        db.refresh(v)
+        if v.mail_status != "sent":
+            raise HTTPException(status_code=502, detail=f"Versand fehlgeschlagen: {v.mail_error}")
+        return _out(v)
+
+    @app.post("/admin/smtp/test")
+    def smtp_test(body: dict, _: str = Depends(ctx.require_administrator)):
+        to = clean_text(body.get("to"), 200)
+        if not _EMAIL.fullmatch(to):
+            raise HTTPException(status_code=400, detail="Bitte eine gültige Empfängeradresse angeben")
+        if not mailer.is_configured():
+            raise HTTPException(status_code=400, detail="SMTP-Server und Absender fehlen")
+        try:
+            mailer.send_test(to, str(ctx.read_settings().get("club_name") or ""))
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Versand fehlgeschlagen: {e}")
+        return {"ok": True}
+
+    # ── Vorlagen ──
+
+    @app.post("/voucher-templates")
+    def upload_template(file: UploadFile = File(...), _: str = Depends(ctx.require_administrator)):
+        """Hintergrundbild für eine Gutscheinart. Wird als PNG (max. 3000 px breit) abgelegt;
+        der Dateiname kommt vom Server."""
+        from PIL import Image
+        contents = file.file.read()
+        if len(contents) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Datei zu groß (max. 25 MB).")
+        try:
+            img = Image.open(io.BytesIO(contents))
+            if img.width * img.height > 40_000_000:  # vor dem Dekodieren, sonst reicht der Speicher des Pi nicht
+                raise HTTPException(status_code=400, detail="Bild zu groß (max. 40 Megapixel).")
+            if img.mode in ("RGBA", "LA", "P"):
+                rgba = img.convert("RGBA")
+                img = Image.new("RGB", rgba.size, (255, 255, 255))
+                img.paste(rgba, mask=rgba.split()[-1])
+            else:
+                img = img.convert("RGB")
+            if img.width > 3000:
+                img = img.resize((3000, max(1, round(img.height * 3000 / img.width))), Image.LANCZOS)
+            if img.width < 600 or img.height < 300:
+                raise HTTPException(status_code=400, detail="Bild zu klein (mindestens 600 × 300 Pixel).")
+            name = secrets.token_hex(8) + ".png"
+            img.save(os.path.join(TEMPLATES_DIR, name), format="PNG")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="Das Bild konnte nicht gelesen werden. Erlaubt sind PNG und JPG.")
+        return {"template": name}
+
+    @app.post("/voucher-templates/preview")
+    def preview_template(body: dict, _: str = Depends(ctx.require_administrator)):
+        """Vorschau mit Beispieldaten; die Gutscheinart muss noch nicht gespeichert sein."""
+        import voucher_render
+        cfg = clean_voucher_type(body)
+        if not cfg:
+            raise HTTPException(status_code=400, detail="Bitte Name und Preis der Gutscheinart eintragen")
+        sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": cfg["price"],
+                  "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "",
+                  "created_at": get_local_now(), "extra": [{"label": f, "value": "…"} for f in cfg["fields"]]}
+        png = voucher_render.render_png(sample, str(ctx.read_settings().get("club_name") or ""), template_for(cfg))
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

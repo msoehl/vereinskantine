@@ -101,7 +101,7 @@ src.backup(dst); dst.close(); src.close()
   tar -czf "$CODE_BACKUP" -C "$PROJECT_ROOT" \
     --exclude=./.git --exclude=./.venv --exclude=./kantine-web --exclude=./backups --exclude=./logs \
     --exclude='./Backend/kantine.db*' --exclude='./Backend/*.log*' \
-    --exclude=./Backend/product-images . || [ $? -eq 1 ]
+    --exclude=./Backend/product-images --exclude=./Backend/voucher-templates . || [ $? -eq 1 ]
   NEW_VERSION_STARTED=0
 
   rollback() {
@@ -141,6 +141,7 @@ src.backup(dst); dst.close(); src.close()
   tar -xzf "$TMP_PKG" -C "$PROJECT_ROOT" --strip-components=1 \
     --exclude='*/Backend/kantine.db*' --exclude='*/Backend/settings.json' --exclude='*/Backend/.env' \
     --exclude='*/Backend/product-images' --exclude='*/Backend/branding' \
+    --exclude='*/Backend/voucher-templates' \
     --exclude='*/Backend/.kiosk_secret' --exclude='*/Backend/admin-recovery.txt' \
     || rollback
 

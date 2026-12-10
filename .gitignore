@@ -29,6 +29,7 @@ Backend/frontend/assets/
 
 # Hochgeladene Laufzeit-Dateien
 Backend/product-images/
+Backend/voucher-templates/
 Backend/branding/
 
 # Laufzeit-Konfiguration (Nutzerdaten, nicht in Git)

@@ -1,0 +1,359 @@
+import { useEffect, useState } from "react";
+import { Check, FileDown, Gift, Mail, Trash2 } from "lucide-react";
+import { useAuth } from "../AuthContext";
+import { PageHeader } from "./ui/page-header";
+import { SectionCard } from "./ui/section-card";
+import { Tabs } from "./ui/tabs";
+import { Button } from "./ui/button";
+import { Badge } from "./ui/badge";
+import { IconButton } from "./ui/icon-button";
+import { FieldLabel } from "./ui/field";
+import { Modal, ModalBody, ModalFooter } from "./ui/modal";
+import { useConfirm } from "./ui/confirm";
+import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
+
+const PAGE_SIZE = 15;
+const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0 };
+const LAYOUT_LABELS = [
+  ["x", "Tabelle von links"], ["y", "Tabelle von oben"], ["w", "Tabellenbreite"],
+  ["qr_x", "QR-Code von links"], ["qr_y", "QR-Code von oben"], ["qr_size", "QR-Code Größe (0 = aus)"],
+];
+
+const euro = (v) => `${Number(v || 0).toFixed(2).replace(".", ",")} €`;
+const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
+const num = (v) => Number(String(v).replace(",", "."));
+
+export default function GutscheineView({ isAdministrator, showToast }) {
+  const [tab, setTab] = useState("list");
+  const tabs = [["list", "Verkaufte"]];
+  if (isAdministrator) tabs.push(["types", "Gutscheinarten"], ["mail", "E-Mail-Versand"]);
+
+  return (
+    <>
+      <PageHeader title="Gutscheine" description="Gutscheine werden am Terminal verkauft."
+        actions={<a href="/gutschein" target="_blank" rel="noreferrer" className="text-sm text-blue-600 dark:text-blue-400 underline">Verkaufs-Terminal öffnen</a>} />
+      {tabs.length > 1 && <Tabs label="Bereiche der Gutscheine" tabs={tabs} value={tab} onChange={setTab} idPrefix="voucher" />}
+      {tab === "list" && <VoucherList isAdministrator={isAdministrator} showToast={showToast} />}
+      {tab === "types" && <VoucherTypes showToast={showToast} />}
+      {tab === "mail" && <MailSettings showToast={showToast} />}
+    </>
+  );
+}
+
+/* ── Verkaufte Gutscheine ───────────────────────────────────────────── */
+
+function VoucherList({ isAdministrator, showToast }) {
+  const authFetch = useAuth();
+  const confirm = useConfirm();
+  const [vouchers, setVouchers] = useState(null);
+  const [mailReady, setMailReady] = useState(false);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [mail, setMail] = useState(null); // { voucher, to, busy, error }
+
+  const load = async () => {
+    const res = await authFetch("/vouchers");
+    if (res.ok) setVouchers(await res.json());
+    else showToast(await apiError(res, "Gutscheine konnten nicht geladen werden."), "error");
+  };
+  useEffect(() => {
+    load();
+    authFetch("/vouchers/mail-status").then((r) => (r.ok ? r.json() : null)).then((d) => setMailReady(!!d?.configured)).catch(() => {});
+  }, []);
+
+  const query = search.trim().toLowerCase();
+  const rows = (vouchers || []).filter((v) => !query
+    || [v.code, v.buyer_name, v.recipient_name, v.guest_name, v.product_name].some((s) => s.toLowerCase().includes(query)));
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const open = (vouchers || []).filter((v) => !v.redeemed_at);
+
+  const download = async (v) => {
+    const res = await authFetch(`/vouchers/${v.id}/render?format=pdf`);
+    if (!res.ok) { showToast(await apiError(res, "Das PDF konnte nicht erzeugt werden."), "error"); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `Gutschein-${v.code}.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const redeem = async (v) => {
+    if (!(await confirm({
+      title: `Gutschein ${v.code} einlösen?`,
+      message: `${v.product_name}, ${euro(v.value)}, Käufer: ${v.buyer_name}. Das lässt sich nicht rückgängig machen.`,
+      confirmLabel: "Einlösen",
+    }))) return;
+    const res = await authFetch(`/vouchers/${v.id}/redeem`, { method: "POST" });
+    if (res.ok) showToast("Gutschein eingelöst.");
+    else showToast(await apiError(res, "Einlösen fehlgeschlagen."), "error");
+    load();
+  };
+
+  const remove = async (v) => {
+    if (!(await confirm({
+      title: `Gutschein ${v.code} löschen?`,
+      message: `${euro(v.value)}, Käufer: ${v.buyer_name}. Der Gutschein ist danach ungültig.`,
+      confirmLabel: "Gutschein löschen", danger: true,
+    }))) return;
+    const res = await authFetch(`/vouchers/${v.id}`, { method: "DELETE" });
+    if (!res.ok) showToast(await apiError(res, "Löschen fehlgeschlagen."), "error");
+    load();
+  };
+
+  const send = async (e) => {
+    e.preventDefault();
+    setMail((m) => ({ ...m, busy: true, error: "" }));
+    const res = await authFetch(`/vouchers/${mail.voucher.id}/send-mail`, { method: "POST", body: JSON.stringify({ to: mail.to.trim() }) });
+    if (res.ok) { setMail(null); showToast("Gutschein gesendet."); load(); }
+    else {
+      const error = await apiError(res, "Versand fehlgeschlagen.");
+      setMail((m) => ({ ...m, busy: false, error }));
+      load();
+    }
+  };
+
+  return (
+    <SectionCard title="Verkaufte Gutscheine" bodyClassName=""
+      description={`${open.length} offen · ${euro(open.reduce((s, v) => s + v.value, 0))} noch einzulösen`}
+      actions={<input type="search" aria-label="Gutscheine suchen" placeholder="Code oder Name suchen" style={{ margin: 0, width: 220, maxWidth: "100%" }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />}>
+      <div className="overflow-x-auto">
+        <table className="table-cards w-full" style={{ margin: 0 }}>
+          <thead>
+            <tr>{["Code", "Verkauft", "Gutschein", "Wert", "Käufer", "Zahlung", "Status", ""].map((h, i) => <th key={i} className="th-modern">{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {vouchers && rows.length === 0 && <EmptyRow colSpan={8} icon={Gift} title={query ? "Nichts gefunden" : "Noch keine Gutscheine verkauft"} />}
+            {rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE).map((v) => (
+              <tr key={v.id}>
+                <td data-label="Code" className="font-semibold text-sm whitespace-nowrap">{v.code}</td>
+                <td data-label="Verkauft" className="text-sm">{day(v.created_at)}</td>
+                <td data-label="Gutschein" className="text-sm">
+                  <div className="min-w-0 max-sm:text-right">
+                    <div>{v.product_name}</div>
+                    {v.extra.length > 0 && <div className="text-xs text-slate-500">{v.extra.map((e) => `${e.label}: ${e.value}`).join(" · ")}</div>}
+                  </div>
+                </td>
+                <td data-label="Wert" className="text-sm font-semibold whitespace-nowrap">{euro(v.value)}</td>
+                <td data-label="Käufer" className="text-sm">
+                  <div className="min-w-0 max-sm:text-right">
+                    <div>{v.buyer_name}</div>
+                    {(v.recipient_name || v.guest_name) && <div className="text-xs text-slate-500">für {[v.recipient_name, v.guest_name].filter(Boolean).join(", ")}</div>}
+                    {(v.street || v.phone || v.email) && <div className="text-xs text-slate-500 break-words">{[v.street, v.phone, v.email].filter(Boolean).join(" · ")}</div>}
+                  </div>
+                </td>
+                <td data-label="Zahlung" className="text-sm">
+                  <div className="min-w-0 max-sm:text-right">
+                    <div>{v.payment_method === "cash" ? "bar" : "Karte"}</div>
+                    {v.sold_by && <div className="text-xs text-slate-500">bei {v.sold_by}</div>}
+                  </div>
+                </td>
+                <td data-label="Status">
+                  <div className="min-w-0 max-sm:text-right">
+                    {v.redeemed_at ? <Badge>eingelöst {day(v.redeemed_at)}</Badge> : <Badge variant="success">offen</Badge>}
+                    {v.mail_status === "sent" && <Badge variant="blue" className="ml-1">gemailt</Badge>}
+                    {v.mail_status === "failed" && <Badge variant="destructive" className="ml-1" title={v.mail_error}>Mail-Fehler</Badge>}
+                  </div>
+                </td>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  {!v.redeemed_at && <IconButton icon={Check} label={`${v.code} einlösen`} onClick={() => redeem(v)} />}
+                  <IconButton icon={FileDown} label={`PDF von ${v.code} herunterladen`} onClick={() => download(v)} />
+                  {mailReady && <IconButton icon={Mail} label={`${v.code} per E-Mail senden`} onClick={() => setMail({ voucher: v, to: v.email || v.recipient_email, busy: false, error: "" })} />}
+                  {isAdministrator && <IconButton icon={Trash2} label={`${v.code} löschen`} danger onClick={() => remove(v)} />}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={current} pages={pages} count={rows.length} onChange={setPage} />
+
+      {mail && (
+        <Modal title={`${mail.voucher.code} per E-Mail senden`} onClose={() => setMail(null)} width={440}>
+          <form onSubmit={send} noValidate>
+            <ModalBody>
+              <FieldLabel>E-Mail-Adresse</FieldLabel>
+              <input type="email" aria-label="E-Mail-Adresse" style={{ width: "100%", margin: 0 }} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} />
+              {mail.error && <p role="alert" className="text-sm text-red-500 mt-2 mb-0">{mail.error}</p>}
+            </ModalBody>
+            <ModalFooter>
+              <Button type="button" variant="secondary" onClick={() => setMail(null)}>Abbrechen</Button>
+              <Button type="submit" disabled={mail.busy || !mail.to.trim()}>{mail.busy ? "Sende…" : "Senden"}</Button>
+            </ModalFooter>
+          </form>
+        </Modal>
+      )}
+    </SectionCard>
+  );
+}
+
+/* ── Gutscheinarten ─────────────────────────────────────────────────── */
+
+// Formularwerte → das Format, das der Server speichert
+const toPayload = (t) => ({
+  name: t.name.trim(),
+  price: num(t.price) || 0,
+  fields: t.fields.split(",").map((f) => f.trim()).filter(Boolean),
+  template: t.template,
+  layout: Object.fromEntries(Object.entries(t.layout).map(([k, v]) => [k, num(v) || 0])),
+});
+const toForm = (t) => ({
+  name: t.name || "", price: t.price ? String(t.price).replace(".", ",") : "",
+  fields: (t.fields || []).join(", "), template: t.template || "", layout: { ...LAYOUT, ...(t.layout || {}) },
+});
+
+function VoucherTypes({ showToast }) {
+  const authFetch = useAuth();
+  const [types, setTypes] = useState(null);
+  const [preview, setPreview] = useState(null); // { name, url }
+
+  useEffect(() => {
+    fetch("/settings").then((r) => r.json()).then((c) => setTypes((c.voucher_types || []).map(toForm))).catch(() => {});
+  }, []);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+
+  if (!types) return null;
+
+  const change = (i, patch) => setTypes((list) => list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+
+  const save = async () => {
+    const res = await authFetch("/settings", { method: "POST", body: JSON.stringify({ voucher_types: types.map(toPayload) }) });
+    if (res.ok) showToast("Gutscheinarten gespeichert.");
+    else showToast(await apiError(res, "Speichern fehlgeschlagen."), "error");
+  };
+
+  const upload = async (i, input) => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    const res = await authFetch("/voucher-templates", { method: "POST", body });
+    if (!res.ok) { showToast(await apiError(res, "Upload fehlgeschlagen."), "error"); return; }
+    change(i, { template: (await res.json()).template });
+    showToast("Vorlage hochgeladen. Zum Übernehmen noch speichern.");
+  };
+
+  const show = async (t) => {
+    const res = await authFetch("/voucher-templates/preview", { method: "POST", body: JSON.stringify(toPayload(t)) });
+    if (!res.ok) { showToast(await apiError(res, "Vorschau nicht möglich."), "error"); return; }
+    setPreview({ name: t.name, url: URL.createObjectURL(await res.blob()) });
+  };
+
+  return (
+    <SectionCard title="Gutscheinarten" description="Jede Art hat Name und Preis. Zusatzangaben fragt das Terminal beim Verkauf ab.">
+      <div className="flex flex-col gap-3">
+        {types.length === 0 && <p className="text-sm text-slate-500 m-0">Noch keine Gutscheinart angelegt.</p>}
+        {types.map((t, i) => (
+          <fieldset key={i} className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 m-0 min-w-0 flex flex-col gap-3">
+            <div className="flex items-end gap-2">
+              <div className="flex-1 min-w-0"><FieldLabel>Name</FieldLabel><input aria-label="Name der Gutscheinart" placeholder="z. B. Schnupperflug 30 min" maxLength={60} style={{ width: "100%", margin: 0 }} value={t.name} onChange={(e) => change(i, { name: e.target.value })} /></div>
+              <div><FieldLabel>Preis €</FieldLabel><input aria-label="Preis" inputMode="decimal" style={{ width: 90, margin: 0 }} value={t.price} onChange={(e) => change(i, { price: e.target.value })} /></div>
+              <IconButton icon={Trash2} label={`Gutscheinart ${t.name || i + 1} entfernen`} danger onClick={() => setTypes((l) => l.filter((_, j) => j !== i))} />
+            </div>
+            <div><FieldLabel>Zusatzangaben (mit Komma getrennt, höchstens 6)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Fluggäste, Flugminuten" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline">
+                {t.template ? "Andere Vorlage hochladen" : "Eigene Vorlage hochladen (PNG/JPG)"}
+                <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => upload(i, e.target)} />
+              </label>
+              <Badge variant={t.template ? "blue" : "default"}>{t.template ? "eigene Vorlage" : "Standard-Design"}</Badge>
+              {t.template && <Button variant="secondary" size="sm" onClick={() => change(i, { template: "" })}>Vorlage entfernen</Button>}
+              <Button variant="secondary" size="sm" onClick={() => show(t)}>Vorschau</Button>
+            </div>
+            {t.template && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {LAYOUT_LABELS.map(([key, label]) => (
+                  <div key={key}><FieldLabel>{label} %</FieldLabel><input aria-label={label} inputMode="decimal" style={{ width: "100%", margin: 0 }} value={t.layout[key]} onChange={(e) => change(i, { layout: { ...t.layout, [key]: e.target.value } })} /></div>
+                ))}
+              </div>
+            )}
+          </fieldset>
+        ))}
+      </div>
+      <div className="flex gap-2 mt-4">
+        <Button variant="secondary" onClick={() => setTypes((l) => [...l, toForm({})])}>Gutscheinart hinzufügen</Button>
+        <Button onClick={save}>Speichern</Button>
+      </div>
+
+      {preview && (
+        <Modal title={`Vorschau: ${preview.name}`} onClose={() => setPreview(null)} width={800}>
+          <ModalBody><img src={preview.url} alt={`Vorschau ${preview.name}`} className="w-full rounded bg-white" /></ModalBody>
+        </Modal>
+      )}
+    </SectionCard>
+  );
+}
+
+/* ── E-Mail-Versand ─────────────────────────────────────────────────── */
+
+const SMTP_EMPTY = { SMTP_HOST: "", SMTP_PORT: "", SMTP_SECURITY: "starttls", SMTP_USER: "", SMTP_PASSWORD: "", SMTP_FROM: "" };
+
+function MailSettings({ showToast }) {
+  const authFetch = useAuth();
+  const [smtp, setSmtp] = useState(null); // erst nach dem Laden bearbeitbar, sonst überschreibt die Antwort Getipptes
+  const [testTo, setTestTo] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    authFetch("/env").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (d) setSmtp(Object.fromEntries(Object.keys(SMTP_EMPTY).map((k) => [k, d[k] || SMTP_EMPTY[k]])));
+      else showToast("Mail-Einstellungen konnten nicht geladen werden.", "error");
+    }).catch(() => showToast("Keine Verbindung zum Server.", "error"));
+  }, []);
+
+  if (!smtp) return null;
+
+  const field = (key, label, props = {}) => (
+    <div>
+      <FieldLabel>{label}</FieldLabel>
+      <input aria-label={label} style={{ width: "100%", margin: 0 }} value={smtp[key]} onChange={(e) => setSmtp({ ...smtp, [key]: e.target.value })} {...props} />
+    </div>
+  );
+
+  const save = async (e) => {
+    e.preventDefault();
+    const res = await authFetch("/env", { method: "POST", body: JSON.stringify(smtp) });
+    if (res.ok) showToast("Mail-Einstellungen gespeichert.");
+    else showToast(await apiError(res, "Speichern fehlgeschlagen."), "error");
+  };
+
+  const test = async () => {
+    setBusy(true);
+    const res = await authFetch("/admin/smtp/test", { method: "POST", body: JSON.stringify({ to: testTo.trim() }) });
+    setBusy(false);
+    if (res.ok) showToast("Testmail gesendet.");
+    else showToast(await apiError(res, "Testmail fehlgeschlagen."), "error");
+  };
+
+  return (
+    <>
+      <SectionCard title="E-Mail-Versand" description="Mit einem E-Mail-Konto des Vereins geht jeder Gutschein als PDF an die angegebenen Adressen.">
+        <form onSubmit={save} noValidate>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
+            {field("SMTP_HOST", "SMTP-Server", { placeholder: "smtp.mein-verein.de" })}
+            <div>
+              <FieldLabel>Verschlüsselung</FieldLabel>
+              <select aria-label="Verschlüsselung" style={{ width: "100%", margin: 0 }} value={smtp.SMTP_SECURITY} onChange={(e) => setSmtp({ ...smtp, SMTP_SECURITY: e.target.value })}>
+                <option value="starttls">STARTTLS (Port 587)</option>
+                <option value="ssl">SSL/TLS (Port 465)</option>
+                <option value="none">Keine (Port 25)</option>
+              </select>
+            </div>
+            {field("SMTP_PORT", "Port", { inputMode: "numeric", placeholder: "leer = Standard" })}
+            {field("SMTP_FROM", "Absenderadresse", { type: "email", placeholder: "kasse@mein-verein.de" })}
+            {field("SMTP_USER", "Benutzername", { autoComplete: "off" })}
+            {field("SMTP_PASSWORD", "Passwort", { type: "password", autoComplete: "new-password", onFocus: (e) => e.target.select() })}
+          </div>
+          <div className="mt-4"><Button type="submit">Speichern</Button></div>
+        </form>
+      </SectionCard>
+      <SectionCard title="Testmail" description="Erst speichern, dann testen.">
+        <div className="flex gap-2 flex-wrap items-center">
+          <input type="email" aria-label="Empfänger der Testmail" placeholder="deine@adresse.de" style={{ margin: 0 }} value={testTo} onChange={(e) => setTestTo(e.target.value)} />
+          <Button variant="secondary" disabled={busy || !testTo.includes("@")} onClick={test}>{busy ? "Sende…" : "Testmail senden"}</Button>
+        </div>
+      </SectionCard>
+    </>
+  );
+}

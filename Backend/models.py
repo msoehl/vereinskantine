@@ -105,3 +105,73 @@ class ActivityLog(Base):
     description = Column(String)
     timestamp = Column(DateTime, default=lambda: get_local_now(), index=True)
     user = Column(String, nullable=True)  # username who performed the action
+
+
+class Aircraft(Base):
+    """Flugzeug, das an der Tankstelle betankt wird (Vereins-, Privat- oder fremdes Flugzeug)."""
+    __tablename__ = "aircraft"
+    id            = Column(Integer, primary_key=True, index=True)
+    registration  = Column(String, unique=True, nullable=False)   # Kennzeichen, z.B. "D-EABC"
+    type          = Column(String, nullable=True)                 # Muster, z.B. "C172"
+    customer_type = Column(String, default="club", nullable=False)  # club | private | foreign
+    tank_capacity = Column(Float, nullable=True)                  # Tankinhalt in Litern (Plausibilitätsprüfung)
+    fuel_type     = Column(String, nullable=True)                 # Standard-Kraftstoff
+    active        = Column(Boolean, default=True, nullable=False)
+
+
+class FuelReceipt(Base):
+    """Tankbeleg. Kennzeichen und Pilotenname werden als Text mitgespeichert, damit der Beleg
+    nach dem Löschen von Flugzeug oder Benutzer lesbar bleibt."""
+    __tablename__ = "fuel_receipts"
+    id              = Column(Integer, primary_key=True)
+    aircraft_id     = Column(Integer, nullable=True)
+    registration    = Column(String, nullable=False)
+    customer_type   = Column(String, default="club", nullable=False)
+    fuel_type       = Column(String, nullable=False)
+    liters          = Column(Float, nullable=False)
+    price_per_liter = Column(Float, nullable=False)
+    total           = Column(Float, nullable=False)
+    pilot_user_id   = Column(Integer, nullable=True)
+    pilot_name      = Column(String, nullable=True)
+    comment         = Column(String, nullable=True)
+    timestamp       = Column(DateTime, default=lambda: get_local_now(), index=True)
+    exported        = Column(Boolean, default=False, nullable=False)  # nach Vereinsflieger gebucht
+    receipt_no      = Column(String, nullable=True, index=True)       # Belegnummer vom Papierbeleg
+    counter         = Column(Float, nullable=True)                    # Zählerstand der Tankuhr nach dem Tanken
+    vf_key          = Column(String, nullable=True, index=True)       # Schlüssel eines importierten Vereinsflieger-Verkaufs
+
+
+class Voucher(Base):
+    """Verkaufter Gutschein. Gehört nicht zum Kantinenverkauf. Art und Wert werden als Text
+    mitgespeichert, damit der Gutschein nach Änderungen der Einstellungen lesbar bleibt."""
+    __tablename__ = "vouchers"
+    id              = Column(Integer, primary_key=True)
+    code            = Column(String, unique=True, nullable=False, index=True)
+    product_name    = Column(String, nullable=False)
+    value           = Column(Float, nullable=False)
+    payment_method  = Column(String, nullable=False)               # cash | sumup_terminal | sumup_web
+    checkout_id     = Column(String, unique=True, nullable=True)   # SumUp-Checkout, nur einmal verwendbar
+    sold_by         = Column(String, nullable=True)                # wer den Barverkauf bestätigt hat
+    buyer_name      = Column(String, nullable=False)
+    recipient_name  = Column(String, nullable=True)
+    guest_name      = Column(String, nullable=True)
+    street          = Column(String, nullable=True)
+    phone           = Column(String, nullable=True)
+    email           = Column(String, nullable=True)                # Käufer
+    recipient_email = Column(String, nullable=True)                # Beschenkter, bekommt das PDF ebenfalls
+    extra           = Column(String, nullable=True)                # JSON: [{label, value}]
+    mail_status     = Column(String, nullable=True)                # sent | failed
+    mail_error      = Column(String, nullable=True)
+    created_at      = Column(DateTime, default=lambda: get_local_now(), index=True)
+    redeemed_at     = Column(DateTime, nullable=True)
+
+
+class PendingVoucher(Base):
+    """Offene SumUp-Zahlung für einen Gutschein. Art, Betrag und Angaben stehen schon beim Anlegen
+    der Zahlung fest – eine Zahlung kann so nur genau diesen Gutschein erzeugen."""
+    __tablename__ = "pending_vouchers"
+    checkout_id = Column(String, primary_key=True)
+    method      = Column(String, nullable=False)                   # sumup_terminal | sumup_web
+    data        = Column(String, nullable=False)                   # JSON der geprüften Angaben
+    created_at  = Column(DateTime, default=lambda: get_local_now(), index=True)
+    voucher_id  = Column(Integer, nullable=True)                   # gesetzt, sobald bezahlt

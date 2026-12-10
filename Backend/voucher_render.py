@@ -1,0 +1,153 @@
+"""Rendert einen Gutschein als Bild/PDF (A5 quer, 300 dpi) mit QR-Code. Nur Pillow und qrcode, keine weiteren Abhängigkeiten."""
+import io
+import os
+from typing import Optional
+
+import qrcode
+from PIL import Image, ImageDraw, ImageFont
+
+W, H = 2480, 1748  # A5 quer bei 300 dpi
+NAVY, GOLD, INK, MUTED, PAPER = (15, 23, 42), (234, 179, 8), (30, 41, 59), (100, 116, 139), (255, 255, 255)
+
+_FONT_DIRS = [
+    os.path.join(os.path.dirname(__file__), "fonts"),
+    "/usr/share/fonts/truetype/dejavu",
+    "/usr/share/fonts/dejavu",
+    "C:/Windows/Fonts",
+]
+_REGULAR = ["DejaVuSans.ttf", "arial.ttf"]
+_BOLD = ["DejaVuSans-Bold.ttf", "arialbd.ttf"]
+
+
+def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
+    for d in _FONT_DIRS:
+        for name in (_BOLD if bold else _REGULAR):
+            path = os.path.join(d, name)
+            if os.path.exists(path):
+                return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size)
+
+
+def _fit(draw: ImageDraw.ImageDraw, text: str, max_w: int, size: int, bold: bool = False) -> ImageFont.ImageFont:
+    """Schrift verkleinern, bis der Text in `max_w` passt."""
+    while size > 28:
+        f = _font(size, bold)
+        if draw.textlength(text, font=f) <= max_w:
+            return f
+        size -= 6
+    return _font(28, bold)
+
+
+def _plane(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int) -> None:
+    """Einfaches Flugzeug-Symbol (nach oben fliegend), damit kein Sonderzeichen in der Schrift nötig ist."""
+    pts = [(0, -1.0), (0.12, -0.7), (0.12, -0.15), (1.0, 0.35), (1.0, 0.5), (0.12, 0.25), (0.1, 0.75),
+           (0.4, 0.9), (0.4, 1.0), (0, 0.9), (-0.4, 1.0), (-0.4, 0.9), (-0.1, 0.75), (-0.12, 0.25),
+           (-1.0, 0.5), (-1.0, 0.35), (-0.12, -0.15), (-0.12, -0.7)]
+    d.polygon([(cx + x * r, cy + y * r) for x, y in pts], fill=GOLD)
+
+
+def render_voucher(v: dict, club_name: str = "") -> Image.Image:
+    img = Image.new("RGB", (W, H), PAPER)
+    d = ImageDraw.Draw(img)
+
+    # Linkes Farbband mit Vereinsname
+    band = 520
+    d.rectangle([0, 0, band, H], fill=NAVY)
+    d.rectangle([band, 0, band + 14, H], fill=GOLD)
+    _plane(d, band // 2, 240, 150)
+    if club_name:
+        f = _fit(d, club_name, band - 80, 56, True)
+        d.text((band // 2, 480), club_name, font=f, fill=PAPER, anchor="mm")
+    d.text((band // 2, H - 160), "GUTSCHEIN", font=_font(52, True), fill=GOLD, anchor="mm")
+
+    x = band + 140
+    right = W - 140
+    d.text((x, 150), "GUTSCHEIN", font=_font(150, True), fill=NAVY)
+    d.rectangle([x, 340, x + 260, 352], fill=GOLD)
+
+    d.text((x, 420), "Gutscheinart", font=_font(44), fill=MUTED)
+    d.text((x, 480), v["product_name"], font=_fit(d, v["product_name"], right - x - 700, 100, True), fill=INK)
+    d.text((x, 640), "Wert", font=_font(44), fill=MUTED)
+    d.text((x, 700), f"{v['value']:.2f}".replace(".", ",") + " €", font=_font(130, True), fill=NAVY)
+
+    # Wer / für wen
+    y = 940
+    for label, val in (("Für", v.get("recipient_name") or v.get("guest_name")), ("Von", v.get("buyer_name"))):
+        if val:
+            d.text((x, y), label, font=_font(44), fill=MUTED)
+            d.text((x + 160, y - 12), val, font=_fit(d, val, right - x - 860, 70, True), fill=INK)
+            y += 110
+
+    # QR-Code + Code
+    qr = qrcode.QRCode(border=1, box_size=10, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(v["code"])
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color="black", back_color="white").convert("RGB").resize((560, 560), Image.NEAREST)
+    qx, qy = right - 560, 400
+    d.rectangle([qx - 30, qy - 30, qx + 590, qy + 590], outline=GOLD, width=8)
+    img.paste(qr_img, (qx, qy))
+    d.text((qx + 280, qy + 660), v["code"], font=_font(64, True), fill=NAVY, anchor="mm")
+
+    created = v.get("created_at")
+    stamp = created.strftime("%d.%m.%Y") if hasattr(created, "strftime") else ""
+    d.line([x, H - 250, right, H - 250], fill=(203, 213, 225), width=3)
+    d.text((x, H - 210), f"Ausgestellt am {stamp}. Bitte bei Einlösung den Code oder QR-Code vorzeigen.",
+           font=_font(38), fill=MUTED)
+    return img
+
+
+def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image:
+    """Schreibt die Gutscheindaten als Tabelle (graue Zellen, Beschriftung links, Wert rechts) auf ein hochgeladenes
+    Hintergrundbild. Position und Breite der Tabelle kommen als Prozent der Bildgröße aus `layout`."""
+    img = Image.open(template_path).convert("RGB")
+    d = ImageDraw.Draw(img)
+    iw, ih = img.size
+    created = v.get("created_at")
+    stamp = created.strftime("%d.%m.%Y") if hasattr(created, "strftime") else ""
+    rows = [("Ausstellungsdatum:", stamp)]
+    rows += [(f"{e['label']}:", e["value"]) for e in v.get("extra") or []]
+    rows.append(("Gutscheinnummer:", v["code"]))
+
+    x = int(iw * layout["x"] / 100)
+    y = int(ih * layout["y"] / 100)
+    w = int(iw * layout["w"] / 100)
+    row_h = max(24, int(w * 0.075))
+    label_w = int(w * 0.46)
+    font = _font(int(row_h * 0.46))
+    grey = (217, 217, 217)
+    for i, (label, value) in enumerate(rows):
+        top = y + i * row_h
+        d.rectangle([x, top, x + label_w - 3, top + row_h - 3], fill=grey)
+        d.rectangle([x + label_w, top, x + w, top + row_h - 3], fill=grey)
+        d.text((x + row_h * 0.25, top + (row_h - 3) / 2), label, font=font, fill=(40, 40, 40), anchor="lm")
+        d.text((x + label_w + row_h * 0.25, top + (row_h - 3) / 2), value, font=_fit(d, value, w - label_w - row_h // 2, int(row_h * 0.46), True),
+               fill=(15, 23, 42), anchor="lm")
+
+    qr_size = int(iw * layout.get("qr_size", 0) / 100)
+    if qr_size >= 40:
+        qr = qrcode.QRCode(border=1, box_size=10, error_correction=qrcode.constants.ERROR_CORRECT_M)
+        qr.add_data(v["code"])
+        qr.make(fit=True)
+        qr_img = qr.make_image(fill_color="black", back_color="white").convert("RGB").resize((qr_size, qr_size), Image.NEAREST)
+        img.paste(qr_img, (int(iw * layout.get("qr_x", 0) / 100), int(ih * layout.get("qr_y", 0) / 100)))
+    return img
+
+
+def _render(v: dict, club_name: str, template: Optional[dict]) -> Image.Image:
+    if template:
+        return render_on_template(v, template["path"], template["layout"])
+    return render_voucher(v, club_name)
+
+
+def render_png(v: dict, club_name: str = "", template: Optional[dict] = None) -> bytes:
+    buf = io.BytesIO()
+    _render(v, club_name, template).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def render_pdf(v: dict, club_name: str = "", template: Optional[dict] = None) -> bytes:
+    """PDF in Seitenbreite 210 mm (A5 quer bzw. A4 hochkant), unabhängig von der Pixelgröße des Hintergrunds."""
+    buf = io.BytesIO()
+    img = _render(v, club_name, template)
+    img.save(buf, format="PDF", resolution=img.width / (210 / 25.4))
+    return buf.getvalue()

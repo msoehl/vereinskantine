@@ -1,0 +1,682 @@
+"""Tankstelle: Flugzeuge, Tankbelege, Export nach Excel und Abgleich mit Vereinsflieger.
+
+Die Routen werden über register() an die App gehängt; Anmeldung, Einstellungen und
+PIN-Prüfung kommen aus main.py.
+"""
+import io
+import logging
+import math
+import re
+import threading
+from collections import Counter
+from datetime import datetime, timedelta
+from typing import Optional
+
+from fastapi import BackgroundTasks, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy.orm import Session
+
+import models
+import vereinsflieger
+from database import SessionLocal, get_db
+from models import get_local_now
+from textutil import clean_text, int_id, number
+
+logger = logging.getLogger(__name__)
+
+CUSTOMER_TYPES = ("club", "private", "foreign")
+_CUSTOMER_LABELS = {"club": "Verein", "private": "Privat", "foreign": "Fremd"}
+
+# Ein Beleg nach dem anderen (Belegnummer eindeutig) und nie zwei Exporte gleichzeitig (Doppelbuchung)
+_receipt_lock = threading.Lock()
+_export_lock = threading.Lock()
+
+DEFAULT_SETTINGS = {
+    "fuel_enabled": False,
+    "fuel_types": [{"name": "AVGAS 100LL", "price": 0}, {"name": "JET A-1", "price": 0}, {"name": "MoGas", "price": 0}],
+    "fuel_memberids": {"club": "", "private": "", "foreign": ""},  # Käufer-Mitgliedsnr. in Vereinsflieger je Kundenart
+    "fuel_spid": 0,                          # Sphäre der Tankbuchungen
+    "fuel_comment_format": "#{nr} {pilot}",  # Bemerkung der Buchung; Platzhalter {nr} {pilot} {registration}
+    "fuel_export_enabled": False,            # Tankbelege nach Vereinsflieger buchen
+}
+EDITABLE_SETTINGS = set(DEFAULT_SETTINGS)
+
+
+def validate_settings(setting: dict) -> None:
+    """Prüft und bereinigt die Tankstellen-Einstellungen, bevor sie gespeichert werden."""
+    def fail(msg: str):
+        raise HTTPException(status_code=400, detail=msg)
+
+    for key in ("fuel_enabled", "fuel_export_enabled"):
+        if key in setting:
+            setting[key] = bool(setting[key])
+    if "fuel_types" in setting:
+        raw = setting["fuel_types"]
+        if not isinstance(raw, list) or len(raw) > 20:
+            fail("Ungültige Liste der Kraftstoffsorten")
+        types, names = [], set()
+        for t in raw:
+            if not isinstance(t, dict):
+                fail("Ungültige Kraftstoffsorte")
+            name = clean_text(t.get("name"), 40)
+            if not name:
+                fail("Jede Kraftstoffsorte braucht einen Namen")
+            if name.lower() in names:
+                fail(f"Kraftstoffsorte doppelt: {name}")
+            names.add(name.lower())
+            price = number(t.get("price") or 0)
+            if price is None or not 0 <= price < 100:
+                fail(f"Ungültiger Preis für {name}")
+            entry = {"name": name, "price": round(price, 3)}
+            for key in ("articleid", *(f"articleid_{c}" for c in CUSTOMER_TYPES)):
+                if key in t:
+                    entry[key] = clean_text(t.get(key), 20)
+            types.append(entry)
+        setting["fuel_types"] = types
+    if "fuel_memberids" in setting:
+        raw = setting["fuel_memberids"]
+        if not isinstance(raw, dict):
+            fail("Ungültige Käufer-Mitgliedsnummern")
+        ids = {}
+        for c in CUSTOMER_TYPES:
+            value = clean_text(raw.get(c), 12)
+            if value and not (value.isascii() and value.isdigit()):
+                fail("Mitgliedsnummern bestehen nur aus Ziffern")
+            ids[c] = value
+        setting["fuel_memberids"] = ids
+    if "fuel_spid" in setting:
+        value = number(setting["fuel_spid"] or 0)
+        if value is None or not 0 <= value < 10 ** 9 or value != int(value):
+            fail("Ungültige Sphäre")
+        setting["fuel_spid"] = int(value)
+    if "fuel_comment_format" in setting:
+        setting["fuel_comment_format"] = clean_text(setting["fuel_comment_format"], 100) or "#{nr} {pilot}"
+
+
+# ── Bemerkung der Vereinsflieger-Buchung ──────────────────────────────────────
+
+_LEGACY_COMMENT_RE = re.compile(r"\s*(?:#|beleg(?:\s*nr\.?)?[\s:]*)\s*(\d+)[\s,;:-]*(.*)", re.IGNORECASE)
+_COMMENT_PLACEHOLDERS = {"{nr}": r"(?P<nr>\d+)", "{pilot}": r"(?P<pilot>.*?)", "{registration}": r"(?P<reg>\S+)"}
+
+
+def _comment_regex(fmt: str):
+    """Macht aus einem Bemerkungsformat wie "#{nr} {pilot}" einen Regex; None bei ungültigem Format."""
+    parts = re.split(r"(\{nr\}|\{pilot\}|\{registration\})", fmt or "")
+    pat = "".join(_COMMENT_PLACEHOLDERS.get(p, re.escape(p).replace(r"\ ", r"\s*")) for p in parts)
+    try:
+        return re.compile(r"^\s*" + pat + r"\s*$", re.IGNORECASE)
+    except re.error:  # z.B. Platzhalter doppelt verwendet
+        return None
+
+
+def _parse_comment(comment: str, fmt: Optional[str]):
+    """Belegnummer und Pilot aus der Vereinsflieger-Bemerkung: erst nach dem eingestellten Format,
+    sonst nach gängigen Mustern (#12 Name, Beleg 12 Name, Beleg Nr.: 12 - Name)."""
+    rx = _comment_regex(fmt) if fmt else None
+    m = rx.match(comment) if rx else None
+    if m and "nr" in rx.groupindex:
+        return m.group("nr"), (m.group("pilot").strip(" ,;:-")[:100] if "pilot" in rx.groupindex else "")
+    m = _LEGACY_COMMENT_RE.match(comment)
+    if m:
+        return m.group(1), m.group(2).strip()[:100]
+    return None, comment.strip()[:100]
+
+
+def _format_comment(fmt: Optional[str], nr, pilot: str, registration: str) -> str:
+    text = (fmt or "#{nr} {pilot}").replace("{nr}", str(nr)).replace("{pilot}", pilot or "").replace("{registration}", registration or "")
+    return re.sub(r"\s+", " ", text).strip(" ,;:-")
+
+
+# ── Hilfen ────────────────────────────────────────────────────────────────────
+
+def _clean_ctype(value, default: str = "club") -> str:
+    return value if value in CUSTOMER_TYPES else default
+
+
+def _positive(value) -> Optional[float]:
+    v = number(value)
+    return v if v is not None and 0 < v < 1e9 else None
+
+
+def _aircraft_out(a: models.Aircraft) -> dict:
+    return {"id": a.id, "registration": a.registration, "type": a.type or "",
+            "customer_type": a.customer_type, "fuel_type": a.fuel_type or "", "active": bool(a.active),
+            "tank_capacity": a.tank_capacity}
+
+
+def _receipt_out(r: models.FuelReceipt) -> dict:
+    return {"id": r.id, "aircraft_id": r.aircraft_id, "registration": r.registration,
+            "customer_type": r.customer_type, "fuel_type": r.fuel_type, "liters": r.liters,
+            "price_per_liter": r.price_per_liter, "total": r.total,
+            "pilot_user_id": r.pilot_user_id, "pilot_name": r.pilot_name or "",
+            "comment": r.comment or "", "timestamp": r.timestamp, "exported": bool(r.exported),
+            "receipt_no": r.receipt_no or "", "counter": r.counter}
+
+
+def _last_counter(db: Session, fuel_type: str) -> Optional[float]:
+    """Letzter Zählerstand der Tankuhr dieser Sorte (die Uhr gilt für alle Kundenarten gemeinsam)."""
+    r = (db.query(models.FuelReceipt.counter)
+         .filter(models.FuelReceipt.fuel_type == fuel_type, models.FuelReceipt.counter.isnot(None))
+         .order_by(models.FuelReceipt.timestamp.desc(), models.FuelReceipt.id.desc()).first())
+    return r[0] if r else None
+
+
+def _receipts_in_month(db: Session, month: Optional[str], fuel_type: Optional[str] = None):
+    q = db.query(models.FuelReceipt).order_by(models.FuelReceipt.timestamp.desc(), models.FuelReceipt.id.desc())
+    if fuel_type:
+        q = q.filter(models.FuelReceipt.fuel_type == fuel_type)
+    if month:
+        try:
+            if not re.fullmatch(r"\d{4}-\d{2}", month):
+                raise ValueError
+            start = datetime.strptime(month, "%Y-%m")
+            end = datetime(start.year + 1, 1, 1) if start.month == 12 else datetime(start.year, start.month + 1, 1)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Monat im Format JJJJ-MM angeben")
+        q = q.filter(models.FuelReceipt.timestamp >= start, models.FuelReceipt.timestamp < end)
+    return q.all()
+
+
+def _article_id(fuel_type: dict, ctype: str) -> str:
+    return str(fuel_type.get(f"articleid_{ctype}") or fuel_type.get("articleid") or "").strip()
+
+
+# ── Routen ────────────────────────────────────────────────────────────────────
+
+def register(app, ctx) -> None:
+    def require_enabled() -> None:
+        if not ctx.read_settings().get("fuel_enabled"):
+            raise HTTPException(status_code=404, detail="Die Tankstelle ist nicht aktiviert")
+
+    def require_vereinsflieger() -> dict:
+        cfg = ctx.read_settings()
+        if not cfg.get("vereinsflieger_enabled"):
+            raise HTTPException(status_code=400, detail="Vereinsflieger ist nicht aktiviert")
+        if ctx.demo_mode:
+            raise HTTPException(status_code=400, detail="Im Demo-Modus gibt es keine Verbindung zu Vereinsflieger")
+        return cfg
+
+    def export_receipts(ids: Optional[list] = None) -> dict:
+        """Bucht offene Tankbelege nach Vereinsflieger. Gebucht wird auf die feste Käufer-Nummer der
+        Kundenart, sonst auf den Piloten. Ohne Mitgliedsnummer oder Artikel-ID bleibt der Beleg offen."""
+        result = {"exported": 0, "skipped": 0, "failed": 0}
+        cfg = ctx.read_settings()
+        if ctx.demo_mode or not cfg.get("vereinsflieger_enabled") or not cfg.get("fuel_export_enabled"):
+            return result
+        types = {t.get("name"): t for t in cfg.get("fuel_types", [])}
+        buyers = cfg.get("fuel_memberids") or {}
+        with _export_lock:
+            db = SessionLocal()
+            try:
+                q = db.query(models.FuelReceipt).filter(models.FuelReceipt.exported.is_(False))
+                if ids is not None:
+                    q = q.filter(models.FuelReceipt.id.in_(ids))
+                receipts = q.order_by(models.FuelReceipt.id).all()
+                token = None
+                for index, r in enumerate(receipts):
+                    articleid = _article_id(types.get(r.fuel_type) or {}, r.customer_type)
+                    pilot = db.get(models.User, r.pilot_user_id) if r.pilot_user_id else None
+                    fixed = str(buyers.get(r.customer_type) or "").strip()
+                    memberid = int(fixed) if fixed.isdigit() else (pilot.ext_memberid if pilot else None)
+                    if not articleid or not memberid:
+                        result["skipped"] += 1
+                        continue
+                    if token is None:
+                        try:
+                            token = vereinsflieger.get_vereinsflieger_token()
+                        except Exception as e:
+                            logger.error(f"Vereinsflieger-Login für Tankbeleg-Export fehlgeschlagen: {e}")
+                        if not token:
+                            result["failed"] += len(receipts) - index
+                            return result
+                    comment = _format_comment(cfg.get("fuel_comment_format"), r.receipt_no or r.id,
+                                              r.pilot_name or "", r.registration)
+                    error = vereinsflieger.export_fuel_sale(
+                        token, articleid, r.liters, memberid, comment, r.registration,
+                        int(cfg.get("fuel_spid") or 0), r.counter,
+                        r.timestamp.date().isoformat() if r.timestamp else None)
+                    if error is None:
+                        r.exported = True
+                        result["exported"] += 1
+                    else:
+                        result["failed"] += 1
+                        logger.error(f"Vereinsflieger-Export Tankbeleg {r.id} fehlgeschlagen: {error}")
+                        db.add(models.ActivityLog(
+                            action_type="export_error", entity_type="fuel_receipt", entity_id=r.id,
+                            entity_name=r.registration, timestamp=get_local_now(),
+                            description=f"Vereinsflieger-Export Tankbeleg {r.id} fehlgeschlagen: {error}"))
+                    db.commit()
+            finally:
+                db.close()
+        return result
+
+    # ── Flugzeuge ──
+
+    @app.get("/aircraft")
+    def get_aircraft(db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        return [_aircraft_out(a) for a in db.query(models.Aircraft).order_by(models.Aircraft.registration).all()]
+
+    def apply_aircraft(a: models.Aircraft, body: dict, db: Session) -> None:
+        reg = clean_text(body.get("registration", a.registration), 20).upper()
+        if not reg:
+            raise HTTPException(status_code=400, detail="Kennzeichen fehlt")
+        query = db.query(models.Aircraft).filter(models.Aircraft.registration == reg)
+        if a.id:
+            query = query.filter(models.Aircraft.id != a.id)
+        if query.first():
+            raise HTTPException(status_code=400, detail="Kennzeichen existiert bereits")
+        capacity = a.tank_capacity
+        if "tank_capacity" in body:
+            raw = body.get("tank_capacity")
+            capacity = _positive(raw)
+            if raw not in (None, "", 0) and capacity is None:
+                raise HTTPException(status_code=400, detail="Ungültiger Tankinhalt")
+        a.registration = reg
+        a.type = clean_text(body.get("type", a.type), 40) or None
+        a.customer_type = _clean_ctype(body.get("customer_type"), a.customer_type or "club")
+        a.fuel_type = clean_text(body.get("fuel_type", a.fuel_type), 40) or None
+        a.active = bool(body.get("active", True if a.active is None else a.active))
+        a.tank_capacity = capacity
+
+    @app.post("/aircraft")
+    def create_aircraft(body: dict, db: Session = Depends(get_db), user: str = Depends(ctx.require_admin)):
+        a = models.Aircraft()
+        apply_aircraft(a, {"registration": "", **body}, db)
+        db.add(a)
+        db.commit()
+        db.refresh(a)
+        ctx.log_activity(db, "add", "aircraft", a.id, a.registration, f"Flugzeug {a.registration} angelegt", user)
+        return _aircraft_out(a)
+
+    @app.put("/aircraft/{aircraft_id}")
+    def update_aircraft(aircraft_id: int, body: dict, db: Session = Depends(get_db),
+                        user: str = Depends(ctx.require_admin)):
+        a = db.get(models.Aircraft, aircraft_id) if int_id(aircraft_id) else None
+        if not a:
+            raise HTTPException(status_code=404, detail="Flugzeug nicht gefunden")
+        apply_aircraft(a, body, db)
+        db.commit()
+        ctx.log_activity(db, "edit", "aircraft", a.id, a.registration, f"Flugzeug {a.registration} geändert", user)
+        return _aircraft_out(a)
+
+    @app.delete("/aircraft/{aircraft_id}")
+    def delete_aircraft(aircraft_id: int, db: Session = Depends(get_db), user: str = Depends(ctx.require_admin)):
+        a = db.get(models.Aircraft, aircraft_id) if int_id(aircraft_id) else None
+        if not a:
+            raise HTTPException(status_code=404, detail="Flugzeug nicht gefunden")
+        reg = a.registration
+        db.delete(a)  # Belege behalten das Kennzeichen als Text
+        db.commit()
+        ctx.log_activity(db, "delete", "aircraft", aircraft_id, reg, f"Flugzeug {reg} gelöscht", user)
+        return {"message": "Flugzeug gelöscht"}
+
+    @app.post("/aircraft/from-receipts")
+    def aircraft_from_receipts(body: dict, db: Session = Depends(get_db), user: str = Depends(ctx.require_admin)):
+        """Legt Flugzeuge aus den Kennzeichen der Tankbelege an (Kundenart und Kraftstoff = häufigste je
+        Kennzeichen) und verknüpft die Belege. {"preview": true} liefert nur die Liste."""
+        existing = {a.registration: a for a in db.query(models.Aircraft).all()}
+        stats: dict = {}
+        for r in db.query(models.FuelReceipt).all():
+            reg = (r.registration or "").strip().upper()
+            if not reg or reg == "?":
+                continue
+            st = stats.setdefault(reg, {"ctype": Counter(), "fuel": Counter()})
+            st["ctype"][r.customer_type] += 1
+            st["fuel"][r.fuel_type] += 1
+        result = [{"registration": reg, "customer_type": st["ctype"].most_common(1)[0][0],
+                   "fuel_type": st["fuel"].most_common(1)[0][0]}
+                  for reg, st in sorted(stats.items()) if reg not in existing]
+        if body.get("preview"):
+            return {"aircraft": result}
+        for it in result:
+            a = models.Aircraft(registration=it["registration"], customer_type=it["customer_type"],
+                                fuel_type=it["fuel_type"], active=True)
+            db.add(a)
+            existing[it["registration"]] = a
+        db.flush()
+        linked = 0
+        for r in db.query(models.FuelReceipt).filter(models.FuelReceipt.aircraft_id.is_(None)).all():
+            a = existing.get((r.registration or "").strip().upper())
+            if a:
+                r.aircraft_id = a.id
+                linked += 1
+        db.commit()
+        if result:
+            ctx.log_activity(db, "import", "aircraft", None, None,
+                             f"{len(result)} Flugzeuge aus Tankbelegen angelegt", user)
+        return {"created": [it["registration"] for it in result], "linked": linked}
+
+    # ── Tankbelege ──
+
+    @app.post("/fuel-receipts")
+    def create_fuel_receipt(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                            authorization: Optional[str] = Header(default=None),
+                            _: None = Depends(ctx.require_kasse_or_admin)):
+        require_enabled()
+        is_admin = ctx.get_session(authorization) is not None
+        liters = number(body.get("liters"))
+        if liters is None or not 0 < round(liters, 2) <= 2000:
+            raise HTTPException(status_code=400, detail="Liter müssen zwischen 0 und 2000 liegen")
+        liters = round(liters, 2)
+        types = {t.get("name"): t for t in ctx.read_settings().get("fuel_types", [])}
+        fuel_type = clean_text(body.get("fuel_type"), 40)
+        if fuel_type not in types:
+            raise HTTPException(status_code=400, detail="Unbekannte Kraftstoffsorte")
+
+        # Am Terminal gilt der eingestellte Preis; frei eingeben lässt er sich nur, wenn keiner hinterlegt ist
+        configured = number(types[fuel_type].get("price")) or 0
+        if configured > 0 and not is_admin:
+            price = configured
+        else:
+            price = number(body.get("price_per_liter") or 0)
+            if price is None or not 0 <= price < 100:
+                raise HTTPException(status_code=400, detail="Ungültiger Preis pro Liter")
+        price = round(price, 3)
+
+        counter = None
+        if body.get("counter") not in (None, ""):
+            counter = number(body.get("counter"))
+            if counter is None or not 0 <= counter < 1e9:
+                raise HTTPException(status_code=400, detail="Ungültiger Zählerstand")
+
+        aircraft = None
+        if body.get("aircraft_id") not in (None, ""):
+            aid = int_id(body.get("aircraft_id"))
+            aircraft = db.get(models.Aircraft, aid) if aid else None
+            if not aircraft:
+                raise HTTPException(status_code=400, detail="Flugzeug nicht gefunden")
+        if aircraft:
+            registration, ctype = aircraft.registration, aircraft.customer_type
+        else:
+            registration = clean_text(body.get("registration"), 20).upper()
+            ctype = _clean_ctype(body.get("customer_type"), "foreign")
+            # Ein unbekanntes Flugzeug darf am Terminal nicht auf Vereinskosten laufen
+            if not is_admin and ctype == "club":
+                ctype = "foreign"
+            if not registration:
+                raise HTTPException(status_code=400, detail="Flugzeug fehlt")
+
+        # Ein Mitglied wird nur als Pilot eingetragen, wenn es sich mit Chip oder PIN ausweist
+        pilot = None
+        if body.get("pilot_rfid") or body.get("pilot_user_id") not in (None, ""):
+            if is_admin and not body.get("pilot_rfid"):
+                pid = int_id(body.get("pilot_user_id"))
+                pilot = db.get(models.User, pid) if pid else None
+                if not pilot:
+                    raise HTTPException(status_code=400, detail="Pilot nicht gefunden")
+            else:
+                pilot = ctx.verify_member(db, body.get("pilot_user_id"), body.get("pilot_pin"), body.get("pilot_rfid"))
+        pilot_name = pilot.username if pilot else (clean_text(body.get("pilot_name"), 100) or None)
+        if not pilot_name:
+            raise HTTPException(status_code=400, detail="Pilot fehlt")
+
+        with _receipt_lock:
+            receipt_no = clean_text(body.get("receipt_no"), 30)
+            if receipt_no and db.query(models.FuelReceipt).filter(models.FuelReceipt.receipt_no == receipt_no).first():
+                raise HTTPException(status_code=400, detail=f"Belegnummer {receipt_no} wurde bereits erfasst")
+
+            if body.get("force") is not True:
+                warnings = []
+                if aircraft and aircraft.tank_capacity and liters > aircraft.tank_capacity:
+                    warnings.append(f"{liters:g} l sind mehr als der Tankinhalt von {registration} "
+                                    f"({aircraft.tank_capacity:g} l).")
+                since = get_local_now().replace(tzinfo=None) - timedelta(minutes=10)
+                recent = (db.query(models.FuelReceipt)
+                          .filter(models.FuelReceipt.registration == registration,
+                                  models.FuelReceipt.timestamp >= since).first())
+                if recent:
+                    warnings.append(f"Für {registration} wurde vor weniger als 10 Minuten schon getankt "
+                                    f"(Beleg {recent.receipt_no or recent.id}, {recent.liters:g} l).")
+                prev = _last_counter(db, fuel_type)
+                if counter is not None and prev is not None and abs((counter - prev) - liters) > 1.0:
+                    warnings.append(f"Zählerstand passt nicht: {prev:g} → {counter:g} ergibt "
+                                    f"{round(counter - prev, 2):g} l, eingetragen sind {liters:g} l.")
+                if warnings:
+                    return JSONResponse(status_code=409, content={"detail": "Bitte prüfen", "warnings": warnings})
+
+            r = models.FuelReceipt(
+                aircraft_id=aircraft.id if aircraft else None, registration=registration, customer_type=ctype,
+                receipt_no=receipt_no or None, fuel_type=fuel_type, liters=liters, price_per_liter=price,
+                total=round(liters * price, 2), pilot_user_id=pilot.id if pilot else None, pilot_name=pilot_name,
+                comment=clean_text(body.get("comment"), 200) or None, timestamp=get_local_now(), counter=counter,
+            )
+            db.add(r)
+            db.commit()
+            db.refresh(r)
+        ctx.log_activity(db, "add", "fuel_receipt", r.id, registration,
+                         f"Tankbeleg: {registration} {liters:g} l {fuel_type} = {r.total:.2f} €", pilot_name)
+        background_tasks.add_task(export_receipts, [r.id])
+        return _receipt_out(r)
+
+    @app.get("/fuel-receipts/next-number")
+    def next_receipt_number(db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        """Nächste Belegnummer: höchste rein numerische Nummer plus 1 (leer, wenn es noch keine gibt)."""
+        rows = db.query(models.FuelReceipt.receipt_no).filter(models.FuelReceipt.receipt_no.isnot(None))
+        nums = [int(no) for (no,) in rows if no.isascii() and no.isdigit()]
+        return {"next": str(max(nums) + 1) if nums else ""}
+
+    @app.get("/fuel-counter")
+    def fuel_counter(fuel_type: str, db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        return {"counter": _last_counter(db, fuel_type)}
+
+    @app.get("/fuel-receipts/recent")
+    def recent_receipts(db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        require_enabled()
+        rows = (db.query(models.FuelReceipt)
+                .order_by(models.FuelReceipt.timestamp.desc(), models.FuelReceipt.id.desc()).limit(10).all())
+        return [_receipt_out(r) for r in rows]
+
+    @app.get("/fuel-receipts")
+    def list_receipts(month: Optional[str] = None, fuel_type: Optional[str] = None,
+                      db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
+        return [_receipt_out(r) for r in _receipts_in_month(db, month, fuel_type)]
+
+    @app.delete("/fuel-receipts/{receipt_id}")
+    def delete_receipt(receipt_id: int, db: Session = Depends(get_db),
+                       user: str = Depends(ctx.require_administrator)):
+        r = db.get(models.FuelReceipt, receipt_id) if int_id(receipt_id) else None
+        if not r:
+            raise HTTPException(status_code=404, detail="Beleg nicht gefunden")
+        desc = f"Tankbeleg #{r.id} ({r.registration}, {r.liters:g} l) gelöscht"
+        db.delete(r)
+        db.commit()
+        ctx.log_activity(db, "delete", "fuel_receipt", receipt_id, None, desc, user)
+        return {"message": "Beleg gelöscht"}
+
+    @app.get("/fuel-receipts/export")
+    def export_receipts_excel(month: Optional[str] = None, fuel_type: Optional[str] = None,
+                              db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
+        from openpyxl import Workbook
+        rows = _receipts_in_month(db, month, fuel_type)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Tankbelege"
+        ws.append(["Beleg", "Papierbeleg", "Datum", "Kennzeichen", "Art", "Kraftstoff", "Liter",
+                   "Preis/l", "Gesamt", "Zählerstand", "Pilot", "Kommentar"])
+        safe = ctx.xl_safe
+        for r in rows:
+            ws.append([r.id, safe(r.receipt_no or ""), r.timestamp.strftime("%d.%m.%Y %H:%M") if r.timestamp else "",
+                       safe(r.registration), _CUSTOMER_LABELS.get(r.customer_type, ""), safe(r.fuel_type),
+                       r.liters, r.price_per_liter, r.total, r.counter, safe(r.pilot_name or ""), safe(r.comment or "")])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(
+            buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="tankbelege_{month or "alle"}.xlsx"'})
+
+    # ── Vereinsflieger ──
+
+    @app.post("/fuel-receipts/export-vereinsflieger")
+    def export_to_vereinsflieger(_: str = Depends(ctx.require_administrator)):
+        cfg = require_vereinsflieger()
+        if not cfg.get("fuel_export_enabled"):
+            raise HTTPException(status_code=400,
+                                detail="Das Buchen nach Vereinsflieger ist für die Tankstelle nicht aktiviert")
+        return export_receipts()
+
+    @app.get("/fuel-types/vereinsflieger")
+    def vereinsflieger_articles(_: str = Depends(ctx.require_administrator)):
+        """Alle Vereinsflieger-Artikel mit Einheit Liter samt Zuordnungsvorschlag (Sorte, Kundenart).
+        Vorschlag aus dem Namensende (Verein / Privathalter / Fremde), sonst für alle Kundenarten."""
+        cfg = require_vereinsflieger()
+        try:
+            articles = vereinsflieger.fetch_articles(vereinsflieger.get_vereinsflieger_token())
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Vereinsflieger nicht erreichbar: {e}")
+        suffixes = {"verein": "club", "privathalter": "private", "privat": "private",
+                    "fremde": "foreign", "fremd": "foreign"}
+        words = ("avgas", "super", "jet", "mogas", "benzin", "diesel", "kraftstoff", "ul91", "ul 91")
+        assigned: dict = {}
+        for t in cfg.get("fuel_types", []):
+            for ctype in CUSTOMER_TYPES:
+                aid = _article_id(t, ctype)
+                if aid:
+                    assigned.setdefault(aid, (t.get("name"), set()))[1].add(ctype)
+        result = []
+        for a in articles:
+            if not str(a.get("unittype", "")).lower().startswith("liter"):
+                continue
+            name = clean_text(a.get("designation"), 80)
+            aid = clean_text(a.get("articleid"), 20)
+            if not name or not aid:
+                continue
+            base, ctype = name, "all"
+            last = name.rsplit(" ", 1)
+            if len(last) == 2 and last[1].lower() in suffixes:
+                base, ctype = last[0].strip(), suffixes[last[1].lower()]
+            try:
+                price = number((a.get("prices") or [{}])[0].get("unitprice")) or 0.0
+            except (AttributeError, IndexError, KeyError, TypeError):
+                price = 0.0
+            current = assigned.get(aid)
+            if current:  # bereits zugeordnete Artikel zeigen ihre aktuelle Zuordnung
+                base = current[0]
+                ctype = "all" if len(current[1]) == len(CUSTOMER_TYPES) else sorted(current[1])[0]
+            result.append({"articleid": aid, "designation": name, "price": price, "name": base[:40],
+                           "customer_type": ctype, "assigned": bool(current),
+                           "likely_fuel": any(w in name.lower() for w in words)})
+        return result
+
+    @app.post("/fuel-types/vereinsflieger")
+    def assign_vereinsflieger_articles(body: dict, _: str = Depends(ctx.require_administrator)):
+        """Übernimmt die Zuordnung {"items": [{articleid, name, customer_type, price}]}, customer_type ist
+        club, private, foreign oder all. Neue Sorten werden angelegt, der Preis bestehender bleibt."""
+        with ctx.settings_update_lock:
+            cfg = ctx.read_settings()
+            types = [dict(t) for t in cfg.get("fuel_types", [])]
+            raw = body.get("items")
+            if not isinstance(raw, list):
+                raise HTTPException(status_code=400, detail="Keine Artikel ausgewählt")
+            items = [it for it in raw if isinstance(it, dict)
+                     and clean_text(it.get("articleid"), 20) and clean_text(it.get("name"), 40)]
+            if not items:
+                raise HTTPException(status_code=400, detail="Keine Artikel ausgewählt")
+            ids = {clean_text(it["articleid"], 20) for it in items}
+            for t in types:  # neu zugeordnete Artikel zuerst überall lösen
+                for key in ("articleid", *(f"articleid_{c}" for c in CUSTOMER_TYPES)):
+                    if str(t.get(key) or "") in ids:
+                        t[key] = ""
+            by_name = {t["name"].lower(): t for t in types}
+            added, updated = [], []
+            for it in items:
+                name, aid = clean_text(it["name"], 40), clean_text(it["articleid"], 20)
+                t = by_name.get(name.lower())
+                if t is None:
+                    price = number(it.get("price") or 0) or 0
+                    t = {"name": name, "price": price if 0 <= price < 100 else 0,
+                         **{f"articleid_{c}": "" for c in CUSTOMER_TYPES}}
+                    types.append(t)
+                    by_name[name.lower()] = t
+                    added.append(name)
+                elif t["name"] not in updated and t["name"] not in added:
+                    updated.append(t["name"])
+                chosen = CUSTOMER_TYPES if it.get("customer_type") == "all" else (_clean_ctype(it.get("customer_type")),)
+                for c in chosen:
+                    t[f"articleid_{c}"] = aid
+            change = {"fuel_types": types}
+            validate_settings(change)
+            cfg.pop("demo_mode", None)
+            cfg.update(change)
+            ctx.write_settings(cfg)
+        return {"added": added, "updated": updated, "fuel_types": cfg["fuel_types"]}
+
+    @app.post("/fuel-receipts/import-vereinsflieger")
+    def import_from_vereinsflieger(body: dict, db: Session = Depends(get_db),
+                                   user: str = Depends(ctx.require_administrator)):
+        """Importiert zurückliegende Tank-Verkäufe: {datefrom, dateto, preview}. Erkannt werden Verkäufe über
+        die Artikel-IDs der Sorten. Vorhandene Belege (gleicher Verkauf oder gleiche Belegnummer) werden
+        übersprungen, importierte gelten als gebucht."""
+        cfg = require_vereinsflieger()
+        article_map: dict = {}
+        for t in cfg.get("fuel_types", []):
+            for ctype in CUSTOMER_TYPES:
+                aid = _article_id(t, ctype)
+                if aid:
+                    article_map.setdefault(aid, (t.get("name"), ctype))
+        if not article_map:
+            raise HTTPException(status_code=400,
+                                detail="Bei den Kraftstoffsorten sind keine Vereinsflieger-Artikel-IDs eingetragen")
+        datefrom, dateto = str(body.get("datefrom", "")), str(body.get("dateto", ""))
+        try:
+            start, end = datetime.strptime(datefrom, "%Y-%m-%d"), datetime.strptime(dateto, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Datum im Format JJJJ-MM-TT angeben")
+        if start > end:
+            raise HTTPException(status_code=400, detail="Das Startdatum liegt nach dem Enddatum")
+        try:
+            sales = vereinsflieger.fetch_sales(vereinsflieger.get_vereinsflieger_token(), datefrom, dateto)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Vereinsflieger nicht erreichbar: {e}")
+
+        with _receipt_lock:
+            known_keys = {r[0] for r in db.query(models.FuelReceipt.vf_key).filter(models.FuelReceipt.vf_key.isnot(None))}
+            known_nos = {r[0] for r in db.query(models.FuelReceipt.receipt_no)
+                         .filter(models.FuelReceipt.receipt_no.isnot(None))}
+            aircraft = {a.registration: a for a in db.query(models.Aircraft).all()}
+            users = {u.username.lower(): u for u in db.query(models.User).all() if u.username}
+            new, skipped = [], 0
+            for sale in sales:
+                mapped = article_map.get(str(sale.get("articleid", "")).strip())
+                if not mapped:
+                    continue
+                # Vereinsflieger liefert keine eindeutige Verkaufs-ID (supid ist die Artikel-Lieferung)
+                key = "|".join(str(sale.get(k, "")).strip() for k in
+                               ("createtime", "bookingdate", "callsign", "articleid", "amount", "comment"))
+                receipt_no, pilot_text = _parse_comment(str(sale.get("comment") or ""), cfg.get("fuel_comment_format"))
+                if key in known_keys or (receipt_no and receipt_no in known_nos):
+                    skipped += 1
+                    continue
+                liters = number(sale.get("amount") or 0)
+                total = number(sale.get("totalprice") or 0)
+                try:
+                    day = datetime.strptime(str(sale.get("bookingdate"))[:10], "%Y-%m-%d").replace(hour=12)
+                except ValueError:
+                    day = None
+                if liters is None or total is None or day is None:
+                    skipped += 1
+                    continue
+                if liters <= 0:  # Stornos
+                    continue
+                reg = clean_text(sale.get("callsign"), 20).upper() or "?"
+                ac = aircraft.get(reg)
+                pilot = users.get(pilot_text.lower())
+                fuel_name, ctype = mapped
+                new.append(models.FuelReceipt(
+                    aircraft_id=ac.id if ac else None, registration=reg, customer_type=ctype, fuel_type=fuel_name,
+                    liters=round(liters, 2), price_per_liter=round(total / liters, 3), total=round(total, 2),
+                    pilot_user_id=pilot.id if pilot else None,
+                    pilot_name=pilot.username if pilot else (clean_text(pilot_text, 100) or None),
+                    receipt_no=receipt_no, vf_key=key, counter=_positive(sale.get("counter")),
+                    timestamp=day, exported=True))
+                known_keys.add(key)
+                if receipt_no:
+                    known_nos.add(receipt_no)
+            if body.get("preview"):
+                return {"importable": len(new), "skipped": skipped}
+            db.add_all(new)
+            db.commit()
+        if new:
+            ctx.log_activity(db, "import", "fuel_receipt", None, None,
+                             f"{len(new)} Tankbelege aus Vereinsflieger importiert ({datefrom} bis {dateto})", user)
+        return {"imported": len(new), "skipped": skipped}

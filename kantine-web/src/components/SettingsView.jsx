@@ -20,7 +20,7 @@ const EMPTY_ENV = {
 // „Anzeigen“ geladen (Backend protokolliert das)
 const MASKED = "***";
 // Deutsche Namen für die Objektarten im Aktivitätsprotokoll
-const ENTITY_LABELS = { user: "Benutzer", product: "Produkt", category: "Kategorie", transaction: "Transaktion", settings: "Einstellungen" };
+const ENTITY_LABELS = { user: "Benutzer", product: "Produkt", category: "Kategorie", transaction: "Transaktion", settings: "Einstellungen", aircraft: "Flugzeug", fuel_receipt: "Tankbeleg", voucher: "Gutschein" };
 async function revealSecret(authFetch, key) {
   try {
     const res = await authFetch(`/env/reveal/${key}`);
@@ -155,6 +155,8 @@ export default function SettingsView({
   useVereinsfl,
   useEV,
   useGuest,
+  fuelEnabled,
+  voucherEnabled,
   guestCashEnabled,
   guestMemberPriceEnabled,
   rfidEnabled,
@@ -624,17 +626,27 @@ export default function SettingsView({
           <ToggleSwitch checked={!!leaderboardEnabled} onChange={() => toggleSetting("leaderboard_enabled", leaderboardEnabled)}>
             Bestenliste (wird auf dem Kassenbildschirm angezeigt)
           </ToggleSwitch>
+          <ToggleSwitch checked={!!fuelEnabled} onChange={() => toggleSetting("fuel_enabled", fuelEnabled)}>
+            Tankstelle für Flugzeuge (Terminal unter /tank)
+          </ToggleSwitch>
+          <ToggleSwitch checked={!!voucherEnabled} onChange={() => toggleSetting("voucher_enabled", voucherEnabled)}>
+            Gutscheinverkauf (Terminal unter /gutschein)
+          </ToggleSwitch>
         </div>
       </SectionCard>
 
       {/* ── Gästeverkauf: Zahlungsarten ── */}
-      {useGuest && (
-        <SectionCard title="Gästeverkauf – Zahlungsarten"
-          description="Lege fest, welche Zahlungsarten an der Kasse beim Gästeverkauf angeboten werden.">
+      {(useGuest || (voucherEnabled && sumupEnabled)) && (
+        <SectionCard title={useGuest ? "Gästeverkauf – Zahlungsarten" : "Kartenzahlung"}
+          description={useGuest
+            ? "Lege fest, welche Zahlungsarten an der Kasse beim Gästeverkauf angeboten werden. Die Karten-Zahlarten gelten auch für Gutscheine."
+            : "Lege fest, wie Gutscheine mit Karte bezahlt werden können."}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <ToggleSwitch checked={!!guestCashEnabled} onChange={() => toggleSetting("guest_cash_enabled", guestCashEnabled)}>
-              Barzahlung (Mitglied bestätigt per RFID oder PIN)
-            </ToggleSwitch>
+            {useGuest && (
+              <ToggleSwitch checked={!!guestCashEnabled} onChange={() => toggleSetting("guest_cash_enabled", guestCashEnabled)}>
+                Barzahlung (Mitglied bestätigt per RFID oder PIN)
+              </ToggleSwitch>
+            )}
             {sumupEnabled && (
               <>
                 <ToggleSwitch checked={!!sumupTerminalEnabled} onChange={() => toggleSetting("sumup_terminal_enabled", sumupTerminalEnabled)}>
@@ -646,16 +658,18 @@ export default function SettingsView({
               </>
             )}
           </div>
-          {!guestCashEnabled && !(sumupEnabled && (sumupTerminalEnabled || sumupCheckoutEnabled)) && (
+          {useGuest && !guestCashEnabled && !(sumupEnabled && (sumupTerminalEnabled || sumupCheckoutEnabled)) && (
             <p className="text-sm text-red-500 mt-3 mb-0">
               Keine Zahlungsart aktiv – Gästeverkäufe können an der Kasse nicht abgeschlossen werden.
             </p>
           )}
-          <div style={{ marginTop: 16 }}>
-            <ToggleSwitch checked={!!guestMemberPriceEnabled} onChange={() => toggleSetting("guest_member_price_enabled", guestMemberPriceEnabled)}>
-              Mitgliederpreise für Gäste (Mitglied gibt per RFID oder PIN frei)
-            </ToggleSwitch>
-          </div>
+          {useGuest && (
+            <div style={{ marginTop: 16 }}>
+              <ToggleSwitch checked={!!guestMemberPriceEnabled} onChange={() => toggleSetting("guest_member_price_enabled", guestMemberPriceEnabled)}>
+                Mitgliederpreise für Gäste (Mitglied gibt per RFID oder PIN frei)
+              </ToggleSwitch>
+            </div>
+          )}
         </SectionCard>
       )}
 

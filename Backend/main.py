@@ -1,5 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends, Request, BackgroundTasks, Header, UploadFile, File, WebSocket, WebSocketDisconnect
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
+import copy
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.encoders import jsonable_encoder
@@ -50,6 +52,8 @@ from services import (
 )
 import easyverein as _ev
 import sumup as _sumup
+import fuel
+import vouchers
 
 load_dotenv()
 
@@ -106,6 +110,7 @@ _ean_capture: dict = {"active": False, "result": None, "expires": 0.0}
 
 # ── Thread-Locks ──────────────────────────────────────────────────────────────
 _settings_lock  = threading.Lock()   # schützt settings.json Lese-/Schreibzugriffe
+_settings_update_lock = threading.Lock()  # eine Änderung der Einstellungen nach der anderen
 _sessions_lock  = threading.Lock()   # schützt _active_sessions + _login_attempts
 _rfid_lock      = threading.Lock()   # schützt _rfid_capture
 _ean_lock       = threading.Lock()   # schützt _ean_capture
@@ -280,6 +285,8 @@ DEFAULT_SETTINGS: dict = {
     "min_balance": 0,
     "screensaver_icon": "🍺",
     "auto_update_enabled": False,
+    **fuel.DEFAULT_SETTINGS,
+    **vouchers.DEFAULT_SETTINGS,
 }
 
 
@@ -473,7 +480,7 @@ class BodySizeLimitMiddleware:
     Bodies in Speicher- oder Platznot bringen."""
     DEFAULT_LIMIT = 1 * 1024 * 1024
     UPLOAD_LIMIT = 26 * 1024 * 1024  # Bilder: 25 MB werden in den Routen nochmals geprüft
-    UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv)$")
+    UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv|voucher-templates)$")
 
     def __init__(self, app):
         self.app = app
@@ -1131,6 +1138,7 @@ _EDITABLE_SETTINGS = {
     "leaderboard_enabled", "min_balance", "screensaver_icon",
     "sumup_enabled", "sumup_terminal_enabled", "sumup_checkout_enabled", "guest_cash_enabled",
     "guest_member_price_enabled", "auto_update_enabled",
+    *fuel.EDITABLE_SETTINGS, *vouchers.EDITABLE_SETTINGS,
 }
 
 
@@ -1152,19 +1160,23 @@ def update_settings(setting: dict, db: Session = Depends(get_db), _: str = Depen
                 raise ValueError
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Ungültiger Wert für GPIO-Pin (0–27) oder Mindestguthaben")
-    existing = _read_settings()
-    existing.pop("demo_mode", None)  # wird bei jedem Lesen neu gesetzt, nicht speichern
-    # Beide speichern ihre Mitgliedsnummer in users.ext_memberid → nur eins gleichzeitig.
-    # Abgelehnt wird nur das Einschalten – bestehende Installationen mit beiden aktiv bleiben speicherbar.
-    merged = {**existing, **setting}
-    for key, other in (("vereinsflieger_enabled", "ev_enabled"), ("ev_enabled", "vereinsflieger_enabled")):
-        if merged.get(key) and not existing.get(key) and merged.get(other):
-            raise HTTPException(
-                status_code=400,
-                detail="Vereinsflieger und easyVerein können nicht gleichzeitig aktiv sein – bitte zuerst das andere deaktivieren.",
-            )
-    existing = merged
-    _write_settings(existing)
+    fuel.validate_settings(setting)
+    vouchers.validate_settings(setting)
+    # Lesen, ändern, schreiben am Stück: zwei kurz nacheinander geklickte Schalter überschrieben sich sonst
+    with _settings_update_lock:
+        existing = _read_settings()
+        existing.pop("demo_mode", None)  # wird bei jedem Lesen neu gesetzt, nicht speichern
+        # Beide speichern ihre Mitgliedsnummer in users.ext_memberid → nur eins gleichzeitig.
+        # Abgelehnt wird nur das Einschalten – bestehende Installationen mit beiden aktiv bleiben speicherbar.
+        merged = {**existing, **setting}
+        for key, other in (("vereinsflieger_enabled", "ev_enabled"), ("ev_enabled", "vereinsflieger_enabled")):
+            if merged.get(key) and not existing.get(key) and merged.get(other):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Vereinsflieger und easyVerein können nicht gleichzeitig aktiv sein – bitte zuerst das andere deaktivieren.",
+                )
+        existing = merged
+        _write_settings(existing)
     # GPIO-Schloss bei Einstellungsänderung neu initialisieren
     if existing.get("lock_enabled") and existing.get("lock_pin"):
         gpio_lock.reinit(int(existing["lock_pin"]), bool(existing.get("lock_active_high", True)))
@@ -1290,7 +1302,7 @@ def _read_settings() -> dict:
     # Neue Keys aus DEFAULT_SETTINGS einmischen (für bestehende Installationen nach Updates)
     for key, default_val in DEFAULT_SETTINGS.items():
         if key not in data:
-            data[key] = default_val
+            data[key] = copy.deepcopy(default_val)  # Listen nicht mit den Standardwerten teilen
     data["demo_mode"] = os.environ.get("DEMO_MODE") == "1"
     return data
 
@@ -1319,6 +1331,8 @@ def get_settings(authorization: Optional[str] = Header(default=None)):
     session = _get_session(authorization)
     if not session or session["role"] != "Administrator":
         data.pop("kasse_token", None)
+    if not session:
+        data.pop("fuel_memberids", None)  # Mitgliedsnummern nur für angemeldete Admins
     for key in _SECRET_SETTINGS_KEYS:
         data.pop(key, None)
     return data
@@ -1421,6 +1435,7 @@ def get_kasse_token_local(request: Request, x_kiosk_secret: Optional[str] = Head
 # Geheimnisse gehen nur maskiert ans Frontend; POST /env ignoriert den Platzhalter beim Speichern
 _MASKED_ENV_KEYS: set = {
     "VEREINSFLIEGER_PASSWORD", "VEREINSFLIEGER_APPKEY", "SUMUP_API_KEY", "EV_API_KEY",
+    "SMTP_PASSWORD",
 }
 _MASK_SENTINEL = "***"
 
@@ -1494,10 +1509,13 @@ _EDITABLE_ENV_KEYS: set = {
     "EV_API_KEY", "EV_COST_CENTER",
     "SUMUP_API_KEY", "SUMUP_MERCHANT_CODE", "SUMUP_TERMINAL_ID",
     "KIOSK_SCALE",
+    "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_SECURITY",
 }
 # Werte, die Shell-Skripte weiterverarbeiten, bekommen ein festes Format
 _ENV_VALUE_PATTERNS: dict = {
     "KIOSK_SCALE": r"(\d+(\.\d+)?)?",
+    "SMTP_PORT": r"\d{0,5}",
+    "SMTP_SECURITY": r"(starttls|ssl|none)?",
 }
 
 
@@ -3041,6 +3059,49 @@ def _topup_reconcile_loop() -> None:
             db.close()
 
 threading.Thread(target=_topup_reconcile_loop, daemon=True, name="topup-reconcile").start()
+
+
+# ── Tankstelle und Gutscheine ─────────────────────────
+
+def _verify_member(db: Session, user_id, pin, rfid) -> models.User:
+    """Mitglied am Terminal ausweisen: entweder per Chip oder per Benutzer + Kassen-PIN."""
+    if rfid:
+        user = db.query(models.User).filter(models.User.rfid == str(rfid).strip()[:64]).first()
+        if not user or not user.pos_enabled or user.username == "Gästeverkauf":
+            raise HTTPException(status_code=401, detail="Chip nicht bekannt")
+        return user
+    try:
+        uid = int(str(user_id))
+    except ValueError:
+        uid = 0
+    user = db.get(models.User, uid) if 0 < uid < 2 ** 31 else None
+    if not user or not user.pos_enabled or user.username == "Gästeverkauf":
+        raise HTTPException(status_code=401, detail="Bitte als Mitglied ausweisen")
+    if not user.kassen_pin:
+        raise HTTPException(status_code=401, detail="Für dich ist noch kein PIN festgelegt – bitte zuerst an der Kasse einen PIN anlegen")
+    if not pin:
+        raise HTTPException(status_code=401, detail="PIN fehlt")
+    _check_pin_with_lockout(user.id, str(pin), user.kassen_pin, "Falscher PIN")
+    return user
+
+
+_feature_context = SimpleNamespace(
+    require_admin=_require_admin,
+    require_administrator=_require_administrator,
+    require_kasse_or_admin=_require_kasse_or_admin,
+    get_session=_get_session,
+    read_settings=_read_settings,
+    write_settings=_write_settings,
+    settings_update_lock=_settings_update_lock,
+    verify_member=_verify_member,
+    log_activity=log_activity,
+    xl_safe=_xl_safe,
+    demo_mode=_DEMO_MODE,
+    sumup_create=lambda body: sumup_create_checkout(body, None),
+    sumup_status=lambda checkout_id, ptype: sumup_checkout_status(checkout_id, ptype, None)["status"],
+)
+fuel.register(app, _feature_context)
+vouchers.register(app, _feature_context)
 
 
 # SPA-Fallback: alle unbekannten GET-Routen liefern index.html (React Router)

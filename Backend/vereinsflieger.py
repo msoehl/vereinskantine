@@ -120,3 +120,51 @@ def export_sale(
     except Exception as log_err:
         db.rollback()
         logger.error(f"Export-Fehler konnte nicht protokolliert werden: {log_err}")
+
+
+def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid: int, comment: str,
+                     callsign: str = "", spid: int = 0, counter: Optional[float] = None,
+                     bookingdate: Optional[str] = None) -> Optional[str]:
+    """Bucht einen Tankbeleg als Verkauf in Vereinsflieger. Preis und MwSt fehlen absichtlich:
+    Vereinsflieger berechnet sie aus dem Artikel. Gibt None bei Erfolg, sonst die Fehlermeldung zurück."""
+    payload = {
+        "accesstoken": accesstoken,
+        "bookingdate": bookingdate or datetime.now(timezone.utc).date().isoformat(),
+        "articleid": articleid,
+        "amount": liters,
+        "memberid": int(memberid),
+        "callsign": callsign,
+        "comment": comment,
+        "spid": spid,
+    }
+    if counter is not None:
+        payload["counter"] = counter
+    try:
+        response = requests.post("https://www.vereinsflieger.de/interface/rest/sale/add", json=payload, timeout=_TIMEOUT)
+        if response.status_code == 200:
+            return None
+        return f"HTTP {response.status_code}: {response.text[:200]}"
+    except Exception as e:
+        return str(e)
+
+
+def _as_list(raw) -> list:
+    """Vereinsflieger liefert Listen als Objekt mit Nummern als Schlüssel."""
+    items = list(raw.values()) if isinstance(raw, dict) else raw
+    return [a for a in items if isinstance(a, dict)]
+
+
+def fetch_sales(accesstoken: str, datefrom: str, dateto: str) -> list:
+    """Verkäufe eines Zeitraums (sale/list/daterange, Leistungsdatum)."""
+    r = requests.post("https://www.vereinsflieger.de/interface/rest/sale/list/daterange",
+                      data={"accesstoken": accesstoken, "datefrom": datefrom, "dateto": dateto}, timeout=60)
+    r.raise_for_status()
+    return _as_list(r.json())
+
+
+def fetch_articles(accesstoken: str) -> list:
+    """Artikelliste (articles/list)."""
+    r = requests.post("https://www.vereinsflieger.de/interface/rest/articles/list",
+                      data={"accesstoken": accesstoken}, timeout=30)
+    r.raise_for_status()
+    return _as_list(r.json())

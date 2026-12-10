@@ -30,6 +30,11 @@ Kassensystem für Vereinsheime und Kantinen, gebaut für den Raspberry Pi. Mitgl
 - Datenbank-Backup, Logs und Status der Terminals
 - Optional: Türschloss über GPIO-Relais, Vereinsflieger, easyVerein, SumUp
 
+**Zusatzmodule** (standardmäßig ausgeschaltet)
+
+- [Tankstelle für Flugzeuge](#tankstelle-für-flugzeuge): Tankbelege am eigenen Terminal erfassen
+- [Gutscheinverkauf](#gutscheinverkauf): Gutscheine verkaufen, als PDF drucken oder per E-Mail senden
+
 ## Screenshots
 
 ### Kasse
@@ -99,6 +104,30 @@ sudo systemctl status kantine-kiosk
 sudo systemctl restart kantine-kiosk
 journalctl -u kantine-kiosk -f
 ```
+
+## Zusatzmodule
+
+Beide Module schaltest du im Admin-Panel unter **Einstellungen** ein. Jedes hat ein eigenes Terminal, das wie die Kasse einmalig mit dem Kassen-Token aktiviert wird. Für die Texteingabe braucht das Terminal eine Tastatur oder eine Bildschirmtastatur, zum Beispiel auf einem Tablet oder Smartphone.
+
+### Tankstelle für Flugzeuge
+
+Terminal unter `/tank`.
+
+1. Unter **Tankstelle → Einstellungen** die Kraftstoffsorten und Literpreise eintragen.
+2. Unter **Tankstelle → Flugzeuge** die Kennzeichen anlegen (Verein, Privat oder Fremd).
+3. Am Terminal Flugzeug, Kraftstoff und Menge eingeben. Mitglieder bestätigen sich als Pilot per Chip oder PIN.
+
+Im Admin-Panel siehst du die Tankbelege je Monat und exportierst sie als Excel-Datei. Die Übertragung der Belege an Vereinsflieger ist optional.
+
+### Gutscheinverkauf
+
+Terminal unter `/gutschein`.
+
+1. Unter **Gutscheine → Gutscheinarten** Name, Preis, Eingabefelder und optional eine eigene Bildvorlage festlegen.
+2. Am Terminal den Gutschein ausfüllen. Barverkäufe bestätigt ein Mitglied per Chip oder PIN. Kartenzahlung läuft per SumUp-QR-Code.
+3. Den Gutschein drucken oder als PDF speichern.
+
+Für den Versand per E-Mail trägst du unter **Gutscheine → E-Mail-Versand** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
 
 ## Integrationen
 
