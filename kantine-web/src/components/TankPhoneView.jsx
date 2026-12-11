@@ -1,6 +1,8 @@
 /* Tanken mit dem eigenen Handy (/tanken). Der Zugang kommt aus dem QR-Code an der Tanksäule.
    Das Handy merkt sich Pilot und Flugzeug; gespeichert wird erst nach Eingabe des PINs. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera } from "lucide-react";
+import { readMeter } from "../lib/meterOcr";
 import { Flash, Message, PinDialog, S, T, btn, euro } from "./terminal/common";
 
 const TOKEN_KEY = "tankToken";
@@ -37,6 +39,8 @@ export default function TankPhoneView() {
   const [warnings, setWarnings] = useState(null); // { list, pin }
   const [saved, setSaved] = useState(null);
   const [flash, setFlash] = useState(null);
+  const [scan, setScan] = useState(null); // { busy } | { found } | { error }
+  const camera = useRef(null);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
@@ -113,6 +117,24 @@ export default function TankPhoneView() {
     }
   };
 
+  const scanMeter = async (input) => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setScan({ busy: true });
+    try {
+      const value = await readMeter(file, lastCounter);
+      if (value == null) {
+        setScan({ error: "Keine passende Zahl erkannt. Geh näher ran, sodass die Ziffern das Bild füllen, oder tippe die Zahl ein." });
+      } else {
+        onCounter(fmt(value));
+        setScan({ found: fmt(value) });
+      }
+    } catch {
+      setScan({ error: "Das Foto konnte nicht gelesen werden. Bitte tippe die Zahl ein." });
+    }
+  };
+
   const save = async (code, force = false) => {
     setFlash(null);
     try {
@@ -151,6 +173,7 @@ export default function TankPhoneView() {
 
   const again = () => {
     setSaved(null);
+    setScan(null);
     setForm(EMPTY);
     setOther(false);
     setOtherReg("");
@@ -184,12 +207,12 @@ export default function TankPhoneView() {
           <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
             {list.map((a) => (
               <button key={a.id} type="button" aria-pressed={aircraft?.id === a.id} style={btn(aircraft?.id === a.id)}
-                onClick={() => { setOther(false); setAcId(a.id); setForm(EMPTY); }}>
+                onClick={() => { setOther(false); setAcId(a.id); setForm(EMPTY); setScan(null); }}>
                 {a.registration}
                 {a.type && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{a.type}</div>}
               </button>
             ))}
-            <button type="button" aria-pressed={other} style={btn(other)} onClick={() => { setOther(true); setForm(EMPTY); }}>Anderes</button>
+            <button type="button" aria-pressed={other} style={btn(other)} onClick={() => { setOther(true); setForm(EMPTY); setScan(null); }}>Anderes</button>
           </div>
           {other && (
             <input style={{ ...S.input, marginTop: 10 }} aria-label="Kennzeichen" placeholder="Kennzeichen, z. B. D-EABC" maxLength={20} autoFocus
@@ -203,7 +226,7 @@ export default function TankPhoneView() {
             <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
               {data.fuel_types.map((f) => (
                 <button key={f.name} type="button" aria-pressed={fuel?.name === f.name} style={btn(fuel?.name === f.name, T.amber)}
-                  onClick={() => set({ ...EMPTY, fuel: f.name })}>
+                  onClick={() => { set({ ...EMPTY, fuel: f.name }); setScan(null); }}>
                   {f.name}
                 </button>
               ))}
@@ -219,8 +242,15 @@ export default function TankPhoneView() {
           </label>
           <label style={{ display: "block", marginTop: 10 }}>
             <span style={S.label}>oder Zählerstand nach dem Tanken{lastCounter != null ? ` (vorher ${fmt(lastCounter)})` : " (freiwillig)"}</span>
-            <input style={S.input} inputMode="decimal" value={form.counter} onChange={(e) => onCounter(e.target.value)} />
+            <input style={S.input} inputMode="decimal" value={form.counter} onChange={(e) => { onCounter(e.target.value); setScan(null); }} />
           </label>
+          <button type="button" disabled={!fuel || scan?.busy} onClick={() => camera.current.click()}
+            style={{ ...btn(false), width: "100%", marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, opacity: !fuel || scan?.busy ? 0.45 : 1 }}>
+            <Camera size={20} aria-hidden="true" /> {scan?.busy ? "Lese Zahl …" : "Zählwerk fotografieren"}
+          </button>
+          <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Foto vom Zählwerk" style={{ display: "none" }} onChange={(e) => scanMeter(e.target)} />
+          {scan?.found && <p role="status" style={{ margin: "8px 0 0", color: "#fbbf24", fontSize: 15 }}>Erkannt: <strong>{scan.found}</strong>. Bitte mit dem Zählwerk vergleichen.</p>}
+          {scan?.error && <p role="alert" style={{ margin: "8px 0 0", color: "#fbbf24", fontSize: 14 }}>{scan.error}</p>}
           {fuel && fixedPrice === null && (
             <label style={{ display: "block", marginTop: 10 }}>
               <span style={S.label}>€ pro Liter</span>

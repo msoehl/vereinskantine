@@ -2,9 +2,37 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
+import fs from 'fs';
+
+/* Texterkennung für den Zählerstand: Die Dateien kommen aus node_modules unverändert nach
+   assets/ocr, damit sie ohne Internet funktioniert. Das Handy lädt nur die passende Variante. */
+const OCR_FILES = [
+  'tesseract.js/dist/worker.min.js',
+  'tesseract.js-core/tesseract-core-lstm.wasm.js',
+  'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+  'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
+  '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+].map((file) => path.resolve(__dirname, 'node_modules', file));
+
+const ocrFiles = () => ({
+  name: 'ocr-files',
+  generateBundle() {
+    for (const file of OCR_FILES) {
+      this.emitFile({ type: 'asset', fileName: `assets/ocr/${path.basename(file)}`, source: fs.readFileSync(file) });
+    }
+  },
+  configureServer(server) {
+    server.middlewares.use('/assets/ocr', (req, res, next) => {
+      const file = OCR_FILES.find((f) => `/${path.basename(f)}` === req.url.split('?')[0]);
+      if (!file) return next();
+      if (file.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
+      fs.createReadStream(file).pipe(res);
+    });
+  },
+});
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), ocrFiles()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
