@@ -133,6 +133,21 @@ Mit Vereinsflieger kannst du unter **Gutscheine → Vereinsflieger** die automat
 
 Für den Versand per E-Mail trägst du unter **Gutscheine → E-Mail-Versand** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
 
+## Backup
+
+Die Kantine sichert jeden Tag Datenbank, Einstellungen und Bilder auf dem Gerät und behält die letzten 14 Stände. Unter **Einstellungen → System** kannst du zusätzlich einen USB-Stick wählen oder das Backup täglich oder wöchentlich per E-Mail verschicken. Dort stellst du auch ein Backup wieder her, aus der Liste oder aus einer Datei. Der Stand davor wird vorher gesichert.
+
+Die `.env` mit deinen Zugangsdaten ist nicht im Backup. Das Backup enthält Mitgliederdaten, bewahre es entsprechend auf.
+
+## E-Mails an Mitglieder
+
+Unter **Einstellungen → Integrationen** lassen sich einzeln einschalten (ab Werk aus):
+
+- **Warnung bei knappem Guthaben**, sobald das Guthaben unter einen Betrag deiner Wahl fällt
+- **Monatlicher Kontoauszug** an alle, die im Vormonat gekauft oder aufgeladen haben
+
+Die E-Mail-Adresse trägst du unter **Benutzer** ein oder importierst sie per CSV (Spalte `E-Mail`) oder aus Vereinsflieger. Je Mitglied lässt sich jede Benachrichtigung abwählen.
+
 ## Integrationen
 
 ### SumUp (Kartenzahlung)

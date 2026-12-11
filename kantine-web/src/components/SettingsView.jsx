@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import ToggleSwitch from "./ToggleSwitch";
 import UpdateSection from "./UpdateSection";
-import { MailSettings, ReportSettings } from "./EmailSettings";
+import { MailSettings, MemberMailSettings, ReportSettings } from "./EmailSettings";
+import BackupSettings from "./BackupSettings";
 import { Button } from "./ui/button";
 import { Modal, ModalBody } from "./ui/modal";
 import { PageHeader } from "./ui/page-header";
@@ -186,7 +187,6 @@ export default function SettingsView({
   const [tab, setTab] = useState(() => sessionStorage.getItem("settingsTab") || "allgemein");
   useEffect(() => { sessionStorage.setItem("settingsTab", tab); }, [tab]);
   const [logoMsg, setLogoMsg] = useState("");
-  const [backupMsg, setBackupMsg] = useState("");
 
   // ── Aktivitätsprotokoll ──
   const [showLog, setShowLog] = useState(false);
@@ -932,29 +932,14 @@ export default function SettingsView({
       )}
 
       {!isDemo && <MailSettings showToast={showToast} onSaved={() => setMailVersion((n) => n + 1)} />}
+      {!isDemo && <MemberMailSettings showToast={showToast} refresh={mailVersion} />}
       {!isDemo && <ReportSettings showToast={showToast} refresh={mailVersion} />}
 
       </div>
 
       <div role="tabpanel" id="panel-system" aria-labelledby="tab-system" hidden={tab !== "system"}>
-      {/* ── Datenbank-Backup ── */}
-      <SectionCard title="Datenbank-Backup" description="Lädt die gesamte Datenbank als Datei herunter. Damit kannst du sie später wiederherstellen.">
-        <Button type="button" variant="secondary" size="sm" onClick={async () => {
-          const res = await authFetch("/admin/backup");
-          if (!res.ok) { setBackupMsg("Das Backup ist fehlgeschlagen. Versuch es noch einmal."); return; }
-          setBackupMsg("");
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `kantine_backup_${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.db`;
-          a.click();
-          URL.revokeObjectURL(url);
-        }}>
-          Backup herunterladen
-        </Button>
-        {backupMsg && <p role="alert" className="text-sm text-red-500 mt-2 mb-0">{backupMsg}</p>}
-      </SectionCard>
+      {/* ── Backup ── */}
+      <BackupSettings showToast={showToast} />
 
       {/* ── Updates ── */}
       <UpdateSection />

@@ -26,6 +26,7 @@ const buildAddSchema = (requireMemberId = false) =>
       ? yup.number().typeError("Mitgliedsnummer ist erforderlich").required("Mitgliedsnummer ist erforderlich")
       : yup.number().nullable().transform(v => (v === "" || isNaN(v) ? null : v)),
     role: yup.string().oneOf(ROLES).required(),
+    email: yup.string().nullable().trim().email("Keine gültige E-Mail-Adresse").transform(v => v === "" ? null : v),
     pos_enabled: yup.boolean().default(true),
     admin_enabled: yup.boolean().default(false),
     password: yup.string().when("role", {
@@ -253,6 +254,7 @@ export default function UsersView({
       username: data.username,
       rfid: data.rfid || null,
       ext_memberid: data.ext_memberid,
+      email: data.email || null,
       password: data.password || null,
       role: data.role,
       pos_enabled: data.pos_enabled,
@@ -275,8 +277,21 @@ export default function UsersView({
     if (data.role !== "Mitglied" && data.password && data.password.trim() !== "") {
       payload.password = data.password;
     }
+    // erst mitschicken, wenn geladen – sonst würde ein schnelles Speichern die Adresse löschen
+    if (mail && data.username !== "admin" && data.username !== "Gästeverkauf") Object.assign(payload, mail);
     saveUserEdit(payload);
   };
+
+  const [mail, setMail] = React.useState(null);
+  useEffect(() => {
+    setMail(null);
+    if (!editingUser) return;
+    let current = true;
+    authFetch("/users/mail").then(r => (r.ok ? r.json() : null)).then(all => {
+      if (current && all?.[editingUser.id]) setMail(all[editingUser.id]);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [editingUser?.id]);
 
   useEffect(() => {
     if (editingUser) {
@@ -334,6 +349,11 @@ export default function UsersView({
                   {errors.ext_memberid && <span className="text-red-500 text-xs">{errors.ext_memberid.message}</span>}
                 </div>
               )}
+              <div className="sm:col-span-2">
+                <FieldLabel>E-Mail (optional)</FieldLabel>
+                <input {...register("email")} type="text" inputMode="email" aria-label="E-Mail" style={{ width: "100%", margin: 0 }} />
+                {errors.email && <span className="text-red-500 text-xs">{errors.email.message}</span>}
+              </div>
               <RoleFields control={control} register={register} errors={errors} />
               <div className="sm:col-span-2 pt-2">
                 <Button type="submit" variant="primary">Benutzer hinzufügen</Button>
@@ -581,6 +601,19 @@ export default function UsersView({
                         <FieldLabel>Mitgliedsnummer</FieldLabel>
                         <input {...registerEdit("ext_memberid")} style={{ width: "100%", margin: 0 }} />
                         {editErrors.ext_memberid && <span className="text-red-500 text-xs">{editErrors.ext_memberid.message}</span>}
+                      </div>
+                    )}
+                    {mail && (
+                      <div>
+                        <FieldLabel>E-Mail (optional)</FieldLabel>
+                        <input type="email" aria-label="E-Mail" style={{ width: "100%", margin: 0 }} value={mail.email}
+                          onChange={e => setMail({ ...mail, email: e.target.value })} />
+                        {mail.email && (
+                          <div className="flex flex-col gap-2 mt-2">
+                            <ToggleSwitch checked={mail.mail_lowbalance} onChange={() => setMail({ ...mail, mail_lowbalance: !mail.mail_lowbalance })}>Warnung bei knappem Guthaben</ToggleSwitch>
+                            <ToggleSwitch checked={mail.mail_statement} onChange={() => setMail({ ...mail, mail_statement: !mail.mail_statement })}>Monatlicher Kontoauszug</ToggleSwitch>
+                          </div>
+                        )}
                       </div>
                     )}
                     <RoleFields control={controlEdit} register={registerEdit} errors={editErrors} prefix="" isEdit />

@@ -125,6 +125,9 @@ class UserCreate(InputModel):
     admin_enabled: bool = False
     monthly_budget_limit: Optional[float] = None
     max_overdraft: Optional[float] = None
+    email: Optional[str] = None
+    mail_lowbalance: bool = True
+    mail_statement: bool = True
 
 class UserUpdate(InputModel):
     username: str
@@ -137,6 +140,9 @@ class UserUpdate(InputModel):
     kassen_pin: Optional[str] = None  # null = PIN zurücksetzen
     monthly_budget_limit: Optional[float] = None
     max_overdraft: Optional[float] = None
+    email: Optional[str] = None
+    mail_lowbalance: Optional[bool] = None
+    mail_statement: Optional[bool] = None
 
 
 class UserOut(BaseModel):

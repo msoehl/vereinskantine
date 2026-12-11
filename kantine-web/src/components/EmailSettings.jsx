@@ -49,7 +49,7 @@ export function MailSettings({ showToast, onSaved }) {
 
   return (
     <>
-      <SectionCard title="E-Mail-Versand" description="E-Mail-Konto des Vereins für Gutscheine und den Monatsbericht.">
+      <SectionCard title="E-Mail-Versand" description="E-Mail-Konto des Vereins für Gutscheine, Benachrichtigungen, Backup und Monatsbericht.">
         <form onSubmit={save} noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
             {field("SMTP_HOST", "SMTP-Server", { placeholder: "smtp.mein-verein.de" })}
@@ -76,6 +76,58 @@ export function MailSettings({ showToast, onSaved }) {
         </div>
       </SectionCard>
     </>
+  );
+}
+
+/* ── E-Mails an Mitglieder ──────────────────────────────────────────── */
+
+export function MemberMailSettings({ showToast, refresh }) {
+  const authFetch = useAuth();
+  const [data, setData] = useState(null);
+  const [threshold, setThreshold] = useState("");
+
+  useEffect(() => {
+    authFetch("/admin/notifications").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!d) return;
+      setData(d);
+      setThreshold((typed) => typed || String(d.threshold));
+    }).catch(() => {});
+  }, [refresh]);
+
+  if (!data) return null;
+
+  const save = async (change) => {
+    const body = { lowbalance: data.lowbalance, statement: data.statement, ...change, threshold: Number(String(threshold).replace(",", ".") || NaN) };
+    const res = await authFetch("/admin/notifications", { method: "POST", body: JSON.stringify(body) });
+    if (!res.ok) { showToast(await apiError(res, "Speichern fehlgeschlagen."), "error"); return; }
+    const d = await res.json();
+    setData(d);
+    setThreshold(String(d.threshold));
+    showToast("Benachrichtigungen gespeichert.");
+  };
+
+  return (
+    <SectionCard title="E-Mails an Mitglieder" description="Jede Benachrichtigung lässt sich einzeln einschalten. Je Mitglied abwählbar unter Benutzer.">
+      <div className="flex flex-col gap-3 max-w-md">
+        {!data.mail_ready && <p role="status" className="text-sm m-0" style={{ color: "var(--warn-text)" }}>Erst den E-Mail-Versand einrichten und speichern.</p>}
+        <p className="text-sm m-0 text-slate-500 dark:text-slate-400">
+          {data.with_email} von {data.members} Mitgliedern {data.with_email === 1 ? "hat" : "haben"} eine E-Mail-Adresse. Eintragen unter Benutzer oder per CSV-Import mit einer Spalte „E-Mail“.
+        </p>
+        <ToggleSwitch checked={data.lowbalance} onChange={() => save({ lowbalance: !data.lowbalance })}>Warnung bei knappem Guthaben</ToggleSwitch>
+        {data.lowbalance && !data.balance_enabled && <p role="status" className="text-sm m-0" style={{ color: "var(--warn-text)" }}>Wirkt erst, wenn das Guthaben-System eingeschaltet ist.</p>}
+        <div>
+          <FieldLabel>Warnen, sobald das Guthaben unter diesem Betrag liegt (€)</FieldLabel>
+          <div className="flex gap-2 items-center">
+            <input type="number" step="0.5" aria-label="Warngrenze in Euro" style={{ margin: 0, width: 120 }} value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+            <Button size="sm" className="shrink-0" onClick={() => save({})}>Speichern</Button>
+          </div>
+          {data.below > 0 && <p className="text-xs text-slate-400 mt-1 mb-0">{data.below === 1 ? "1 Mitglied mit E-Mail liegt" : `${data.below} Mitglieder mit E-Mail liegen`} gerade darunter.</p>}
+        </div>
+        <ToggleSwitch checked={data.statement} onChange={() => save({ statement: !data.statement })}>Monatlicher Kontoauszug</ToggleSwitch>
+        <p className="text-xs text-slate-400 m-0 -mt-2">Anfang des Monats an alle, die im Vormonat gekauft oder aufgeladen haben.</p>
+        {data.error && <p role="alert" className="text-sm text-red-500 m-0">Letzter Versand fehlgeschlagen: {data.error}</p>}
+      </div>
+    </SectionCard>
   );
 }
 

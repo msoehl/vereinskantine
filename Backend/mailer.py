@@ -66,5 +66,11 @@ def send_text(to: list, subject: str, body: str, club: str = "") -> None:
     _send(_message(to, subject, body, club))
 
 
+def send_file(to: str, subject: str, body: str, data: bytes, filename: str, club: str = "") -> None:
+    msg = _message([to], subject, body, club)
+    msg.add_attachment(data, maintype="application", subtype="zip", filename=filename)
+    _send(msg)
+
+
 def send_test(to: str, club: str = "") -> None:
     _send(_message([to], "Testmail der Vereinskantine", "Der Mailversand ist korrekt eingerichtet.", club))

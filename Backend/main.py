@@ -8,6 +8,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
+import database
 from database import get_db, engine, SessionLocal
 import models, schemas
 from models import Product, ActivityLog, get_local_now
@@ -55,6 +56,8 @@ import sumup as _sumup
 import fuel
 import vouchers
 import report
+import backup
+import notify
 
 load_dotenv()
 
@@ -289,10 +292,35 @@ DEFAULT_SETTINGS: dict = {
     **fuel.DEFAULT_SETTINGS,
     **vouchers.DEFAULT_SETTINGS,
     **report.DEFAULT_SETTINGS,
+    **backup.DEFAULT_SETTINGS,
+    **notify.DEFAULT_SETTINGS,
 }
 
 
 models.Base.metadata.create_all(bind=engine)
+
+def _migrate_restored_database() -> None:
+    """Bringt eine wiederhergestellte, womöglich ältere Datenbank auf den jetzigen Stand."""
+    engine.dispose()
+    raw = engine.raw_connection()
+    try:
+        database._run_migrations(raw)
+    finally:
+        raw.close()
+    models.Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        _migrate_db(db)
+    finally:
+        db.close()
+
+
+def _logout_all() -> None:
+    with _sessions_lock:
+        _active_sessions.clear()
+    manager.broadcast_sync("users_changed")
+    manager.broadcast_sync("products_changed")
+
 
 def _migrate_db(db: Session):
     """Fügt neue Spalten zur users-Tabelle hinzu (SQLite-kompatibel)."""
@@ -322,6 +350,11 @@ def _migrate_db(db: Session):
         "ALTER TABLE vouchers ADD COLUMN vf_error TEXT",
         "ALTER TABLE vouchers ADD COLUMN redeemed_by TEXT",
         "ALTER TABLE vouchers ADD COLUMN valid_years INTEGER",
+        "ALTER TABLE users ADD COLUMN email TEXT",
+        "ALTER TABLE users ADD COLUMN mail_lowbalance BOOLEAN NOT NULL DEFAULT 1",
+        "ALTER TABLE users ADD COLUMN mail_statement BOOLEAN NOT NULL DEFAULT 1",
+        "ALTER TABLE users ADD COLUMN lowbalance_warned BOOLEAN NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN statement_month TEXT",
     ]
     for sql in migrations:
         try:
@@ -489,6 +522,7 @@ class BodySizeLimitMiddleware:
     DEFAULT_LIMIT = 1 * 1024 * 1024
     UPLOAD_LIMIT = 26 * 1024 * 1024  # Bilder: 25 MB werden in den Routen nochmals geprüft
     UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv|voucher-templates)$")
+    RESTORE_LIMIT = 100 * 1024 * 1024  # Backup mit Bildern
 
     def __init__(self, app):
         self.app = app
@@ -496,7 +530,9 @@ class BodySizeLimitMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = self.UPLOAD_LIMIT if self.UPLOAD_PATHS.match(scope.get("path", "")) else self.DEFAULT_LIMIT
+        path = scope.get("path", "")
+        limit = (self.RESTORE_LIMIT if path == "/admin/restore"
+                 else self.UPLOAD_LIMIT if self.UPLOAD_PATHS.match(path) else self.DEFAULT_LIMIT)
         for name, value in scope.get("headers", []):
             if name == b"content-length":
                 try:
@@ -1322,7 +1358,8 @@ def _write_settings(data: dict) -> None:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
 # Geheimnisse aus settings.json, die GET /settings nie ausliefert
-_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", *report.SECRET_SETTINGS)
+_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", *report.SECRET_SETTINGS, *backup.SECRET_SETTINGS,
+                         *notify.SECRET_SETTINGS)
 
 
 def _xl_safe(value):
@@ -1615,6 +1652,8 @@ async def import_users_from_csv(
 
     created_users: list[str] = []
     skipped: list[str] = []
+    mail_column = next((name for name in reader.fieldnames
+                        if (name or "").strip().lower() in ("e-mail", "email", "mail", "e-mail-adresse", "emailadresse")), None)
 
     for row in reader:
         firstname = (row.get(col_vorname) or "").strip()
@@ -1632,13 +1671,21 @@ async def import_users_from_csv(
             except ValueError:
                 pass
 
-        if db.query(models.User).filter_by(username=username).first():
+        try:
+            email = _clean_email(row.get(mail_column)) if mail_column else None
+        except HTTPException:
+            email = None
+
+        existing = db.query(models.User).filter_by(username=username).first()
+        if existing:
+            if email and not existing.email:  # fehlende Adresse nachtragen, vorhandene nie überschreiben
+                existing.email = email
             skipped.append(username)
             continue
         if rfid and db.query(models.User).filter_by(rfid=rfid).first():
             rfid = None
 
-        db.add(models.User(username=username, rfid=rfid or None, password=None, ext_memberid=memberid))
+        db.add(models.User(username=username, rfid=rfid or None, password=None, ext_memberid=memberid, email=email))
         db.flush()  # sonst sieht die Prüfung oben Doppelte innerhalb derselben Datei nicht
         created_users.append(username)
 
@@ -2424,9 +2471,19 @@ def _check_user_unique(db: Session, username: str, rfid: Optional[str], exclude_
             raise HTTPException(status_code=400, detail=f"RFID ist bereits „{other.username}“ zugeordnet")
 
 
+def _clean_email(value: Optional[str]) -> Optional[str]:
+    address = (value or "").strip()
+    if not address:
+        return None
+    if len(address) > 200 or not re.fullmatch(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+", address):
+        raise HTTPException(status_code=400, detail="Bitte eine gültige E-Mail-Adresse angeben")
+    return address
+
+
 @app.post("/users", response_model=schemas.UserOut)
 def create_user(user: schemas.UserCreate, request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
     _check_user_unique(db, user.username, user.rfid)
+    user.email = _clean_email(user.email)
     if user.password:
         hashed = pwd_context.hash(user.password)
     else:
@@ -2456,6 +2513,13 @@ def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session
     if not db_user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     update_data = user.dict(exclude_unset=True)
+    if "email" in update_data:
+        update_data["email"] = _clean_email(update_data["email"])
+        if update_data["email"] != db_user.email:
+            db_user.lowbalance_warned = False  # die neue Adresse hat noch keine Warnung bekommen
+    for flag in ("mail_lowbalance", "mail_statement"):
+        if update_data.get(flag, False) is None:
+            del update_data[flag]
     if db_user.role == "Administrator" and db_user.admin_enabled and (
         update_data.get("role", db_user.role) != "Administrator"
         or not update_data.get("admin_enabled", db_user.admin_enabled)
@@ -3107,10 +3171,16 @@ _feature_context = SimpleNamespace(
     demo_mode=_DEMO_MODE,
     sumup_create=lambda body: sumup_create_checkout(body, None),
     sumup_status=lambda checkout_id, ptype: sumup_checkout_status(checkout_id, ptype, None)["status"],
+    migrate_database=_migrate_restored_database,
+    logout_all=_logout_all,
+    kontoauszug=lambda user_id, month, db: get_kontoauszug(user_id=user_id, month=month, db=db, _=""),
+    balance_log_pattern=_BALANCE_LOG_RE,
 )
 fuel.register(app, _feature_context)
 vouchers.register(app, _feature_context)
 report.register(app, _feature_context)
+backup.register(app, _feature_context)
+notify.register(app, _feature_context)
 
 
 # SPA-Fallback: alle unbekannten GET-Routen liefern index.html (React Router)

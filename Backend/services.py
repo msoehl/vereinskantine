@@ -4,6 +4,7 @@ from typing import Any, List, Optional, Tuple, cast
 import json
 import logging
 import os
+import re
 import threading
 import requests
 from sqlalchemy import func
@@ -345,7 +346,13 @@ def import_users_from_vereinsflieger(db: Session) -> List[str]:
                 if candidate:
                     rfid = candidate
                 break
-        if db.query(User).filter_by(username=username).first():
+        email = str(m.get("email") or "").strip()
+        if not re.fullmatch(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+", email):
+            email = None
+        existing = db.query(User).filter_by(username=username).first()
+        if existing:
+            if email and not existing.email:  # fehlende Adresse nachtragen, vorhandene nie überschreiben
+                existing.email = email
             continue
         # RFID-Eindeutigkeitscheck: schon vergeben → nicht setzen
         if rfid and db.query(User).filter_by(rfid=rfid).first():
@@ -355,6 +362,7 @@ def import_users_from_vereinsflieger(db: Session) -> List[str]:
             rfid=rfid,
             password=None,
             ext_memberid=m.get("memberid"),
+            email=email,
         )
         db.add(user)
         db.flush()  # gleichnamige Mitglieder sonst doppelt → IntegrityError beim Commit

@@ -73,6 +73,11 @@ class User(Base):
     balance = Column(Float, default=0.0, nullable=False)
     monthly_budget_limit = Column(Float, nullable=True) # None = kein Limit
     max_overdraft = Column(Float, nullable=True)         # None = globales min_balance gilt
+    email = Column(String, nullable=True)
+    mail_lowbalance = Column(Boolean, default=True)      # Warnung bei knappem Guthaben erwünscht
+    mail_statement = Column(Boolean, default=True)       # monatlicher Kontoauszug erwünscht
+    lowbalance_warned = Column(Boolean, default=False)   # schon gewarnt, bis wieder genug drauf ist
+    statement_month = Column(String, nullable=True)      # zuletzt verschickter Kontoauszug (JJJJ-MM)
 
 class Category(Base):
     __tablename__ = "categories"
