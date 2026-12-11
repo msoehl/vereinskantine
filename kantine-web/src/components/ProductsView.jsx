@@ -375,8 +375,8 @@ export default function ProductsView({
               <div>
                 <FieldLabel>EAN / Barcode (optional)</FieldLabel>
                 <div className="flex gap-2">
-                  <input {...registerAdd("ean")} placeholder="z. B. 4006381333931" style={{ flex: 1, margin: 0 }} />
-                  <Button type="button" variant="secondary" size="sm" onClick={() => startScan("add")}>
+                  <input {...registerAdd("ean")} placeholder="z. B. 4006381333931" style={{ flex: 1, minWidth: 0, margin: 0 }} />
+                  <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => startScan("add")}>
                     <BarcodeIcon size={14} /> Scannen
                   </Button>
                 </div>
@@ -606,8 +606,8 @@ export default function ProductsView({
                 <div>
                   <FieldLabel>EAN / Barcode (optional)</FieldLabel>
                   <div className="flex gap-2">
-                    <input {...registerEdit("ean")} placeholder="z. B. 4006381333931" style={{ flex: 1, margin: 0 }} />
-                    <Button type="button" variant="secondary" size="sm" onClick={() => startScan("edit")}>
+                    <input {...registerEdit("ean")} placeholder="z. B. 4006381333931" style={{ flex: 1, minWidth: 0, margin: 0 }} />
+                    <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => startScan("edit")}>
                       <BarcodeIcon size={14} /> Scannen
                     </Button>
                   </div>

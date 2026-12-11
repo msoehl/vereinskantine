@@ -1611,11 +1611,11 @@ export default function KasseView() {
           {settings.balance_enabled && currentUser && !isGuest && currentUser.balance !== undefined && currentUser.balance !== null && (
             <div style={{
               padding: L.compactH ? "4px 10px" : "8px 16px", borderTop: `1px solid ${T.border}`,
-              display: "flex", justifyContent: "space-between", alignItems: "center",
+              display: "flex", flexWrap: "wrap", gap: "2px 8px", justifyContent: "space-between", alignItems: "center",
               background: currentUser.balance < 0 ? "rgba(220,38,38,0.08)" : "rgba(22,163,74,0.08)",
             }}>
               <span style={{ color: currentUser.balance < 0 ? T.danger : T.ok, fontSize: L.compactH ? 13 : 15, fontWeight: 600 }}>Guthaben</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
                 <span style={{ fontWeight: 700, fontSize: L.compactH ? 15 : 17, color: currentUser.balance < 0 ? T.danger : T.ok, whiteSpace: "nowrap" }}>
                   {formatEuro(currentUser.balance)}
                 </span>
@@ -1626,7 +1626,7 @@ export default function KasseView() {
                     style={{
                       fontSize: 13, padding: "0 10px", minHeight: 44, borderRadius: 8,
                       background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.4)",
-                      color: T.link, cursor: "pointer", fontWeight: 600,
+                      color: T.link, cursor: "pointer", fontWeight: 600, whiteSpace: "nowrap",
                     }}
                   >+ Aufladen</button>
                 )}

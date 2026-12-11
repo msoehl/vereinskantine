@@ -285,7 +285,7 @@ export default function TransactionsView({
         </label>
         <button className="month-nav-arrow" onClick={() => shiftMonth(1)} title="Nächster Monat" aria-label="Nächster Monat">›</button>
       </div>
-      <button onClick={handleRefresh} disabled={isLoading} title="Aktualisieren" aria-label="Aktualisieren" className="refresh-btn" style={{ padding: "8px 10px", lineHeight: 0 }}>
+      <button onClick={handleRefresh} disabled={isLoading} title="Aktualisieren" aria-label="Aktualisieren" className="refresh-btn inline-flex items-center justify-center" style={{ padding: "8px 10px", lineHeight: 0 }}>
         <RefreshCw size={16} aria-hidden="true" className={isLoading ? "spin" : ""} />
       </button>
     </div>
