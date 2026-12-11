@@ -238,7 +238,7 @@ function VoucherTypes({ showToast }) {
   const authFetch = useAuth();
   const [types, setTypes] = useState(null);
   const [preview, setPreview] = useState(null); // { name, url }
-  const [editing, setEditing] = useState(null); // Index der Gutscheinart im Vorlagen-Editor
+  const [editing, setEditing] = useState(null); // { index, template, layout } im Design-Editor
 
   useEffect(() => {
     fetch("/settings").then((r) => r.json()).then((c) => setTypes((c.voucher_types || []).map(toForm))).catch(() => {});
@@ -249,22 +249,26 @@ function VoucherTypes({ showToast }) {
 
   const change = (i, patch) => setTypes((list) => list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
 
-  const save = async () => {
-    const res = await authFetch("/settings", { method: "POST", body: JSON.stringify({ voucher_types: types.map(toPayload) }) });
-    if (res.ok) showToast("Gutscheinarten gespeichert.");
+  const save = async (list = types, done = "Gutscheinarten gespeichert.") => {
+    const res = await authFetch("/settings", { method: "POST", body: JSON.stringify({ voucher_types: list.map(toPayload) }) });
+    if (res.ok) showToast(done);
     else showToast(await apiError(res, "Speichern fehlgeschlagen."), "error");
   };
 
-  const upload = async (i, input) => {
-    const file = input.files[0];
-    input.value = "";
-    if (!file) return;
-    const body = new FormData();
-    body.append("file", file);
-    const res = await authFetch("/voucher-templates", { method: "POST", body });
-    if (!res.ok) { showToast(await apiError(res, "Upload fehlgeschlagen."), "error"); return; }
-    change(i, { template: (await res.json()).template });
-    setEditing(i);
+  // Ohne eigene Vorlage startet der Editor mit dem Standard-Design
+  const design = async (i) => {
+    const t = types[i];
+    if (t.template) { setEditing({ index: i, template: t.template, layout: t.layout }); return; }
+    const res = await authFetch("/voucher-templates/starter", { method: "POST" });
+    if (!res.ok) { showToast(await apiError(res, "Der Editor konnte nicht geöffnet werden."), "error"); return; }
+    setEditing({ index: i, ...(await res.json()) });
+  };
+
+  const applyDesign = (layout, template) => {
+    const list = types.map((t, i) => (i === editing.index ? { ...t, layout, template } : t));
+    setTypes(list);
+    setEditing(null);
+    save(list, "Design gespeichert.");
   };
 
   const show = async (t) => {
@@ -286,27 +290,23 @@ function VoucherTypes({ showToast }) {
             </div>
             <div><FieldLabel>Zusatzangaben (mit Komma getrennt, höchstens 6)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Fluggäste, Flugminuten" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
             <div className="flex items-center gap-2 flex-wrap">
-              <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline">
-                {t.template ? "Andere Vorlage hochladen" : "Eigene Vorlage hochladen (PNG/JPG)"}
-                <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => upload(i, e.target)} />
-              </label>
-              <Badge variant={t.template ? "blue" : "default"}>{t.template ? "eigene Vorlage" : "Standard-Design"}</Badge>
-              {t.template && <Button size="sm" onClick={() => setEditing(i)}>Vorlage bearbeiten</Button>}
-              {t.template && <Button variant="secondary" size="sm" onClick={() => change(i, { template: "" })}>Vorlage entfernen</Button>}
+              <Button size="sm" onClick={() => design(i)}>Design bearbeiten</Button>
               <Button variant="secondary" size="sm" onClick={() => show(t)}>Vorschau</Button>
+              <Badge variant={t.template ? "blue" : "default"}>{t.template ? "eigenes Design" : "Standard-Design"}</Badge>
+              {t.template && <Button variant="secondary" size="sm" onClick={() => change(i, { template: "", layout: { ...LAYOUT } })}>Zurück zum Standard</Button>}
             </div>
           </fieldset>
         ))}
       </div>
       <div className="flex gap-2 mt-4">
         <Button variant="secondary" onClick={() => setTypes((l) => [...l, toForm({})])}>Gutscheinart hinzufügen</Button>
-        <Button onClick={save}>Speichern</Button>
+        <Button onClick={() => save()}>Speichern</Button>
       </div>
 
-      {editing !== null && types[editing]?.template && (
-        <VoucherTemplateEditor title={types[editing].name.trim()} price={num(types[editing].price) || 0} template={types[editing].template} layout={types[editing].layout}
-          fields={splitFields(types[editing].fields)} showToast={showToast} onClose={() => setEditing(null)}
-          onApply={(layout) => { change(editing, { layout }); setEditing(null); showToast("Vorlage übernommen. Bitte noch speichern."); }} />
+      {editing && types[editing.index] && (
+        <VoucherTemplateEditor title={types[editing.index].name.trim()} price={num(types[editing.index].price) || 0}
+          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={splitFields(types[editing.index].fields)}
+          showToast={showToast} onClose={() => setEditing(null)} onApply={applyDesign} />
       )}
 
       {preview && (

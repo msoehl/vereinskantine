@@ -26,7 +26,8 @@ const clamp = (v, low, high) => Math.round(Math.min(Math.max(v, low), Math.max(l
 const textName = (e) => (e.key === "custom" ? "Eigener Text" : e.key.startsWith("field:") ? e.key.slice(6) : TEXT_TYPES.find(([k]) => k === e.key)?.[1] || e.key);
 const textSample = (e) => (e.key === "custom" ? e.text || "Text" : e.key.startsWith("field:") ? `[${e.key.slice(6)}]` : TEXT_TYPES.find(([k]) => k === e.key)?.[2] || "");
 
-export default function VoucherTemplateEditor({ title, price, template, layout: initial, fields, onApply, onClose, showToast }) {
+export default function VoucherTemplateEditor({ title, price, template: initialTemplate, layout: initial, fields, onApply, onClose, showToast }) {
+  const [template, setTemplate] = useState(initialTemplate); // Hintergrundbild
   // Beispieltext im Editor: Name und Preis dieser Gutscheinart, sonst ein Platzhalter
   const sample = (t) => (t.key === "name" && title ? title : t.key === "value" && price ? `${price.toFixed(2).replace(".", ",")} €` : textSample(t));
   const authFetch = useAuth();
@@ -202,6 +203,25 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
     setSelected(null);
   };
 
+  const changeBackground = async (input) => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await authFetch("/voucher-templates", { method: "POST", body });
+      if (!res.ok) { showToast(await apiError(res, "Upload fehlgeschlagen."), "error"); return; }
+      const next = (await res.json()).template;
+      setSize(null);
+      setUrl(null);
+      setTemplate(next);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const used = new Set(layout.texts.map((t) => t.key));
   const options = [...TEXT_TYPES.map(([k, label]) => [k, label]), ...fields.map((f) => [`field:${f}`, f])].filter(([k]) => !used.has(k));
   const text = typeof selected === "number" ? layout.texts[selected] : null;
@@ -236,7 +256,7 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
   const gap = size ? 300 / size.w : 0;
 
   return (
-    <Modal title={`Vorlage bearbeiten: ${title || "Gutschein"}`} onClose={onClose} width={960}>
+    <Modal title={`Design: ${title || "Gutschein"}`} onClose={onClose} width={960}>
       <ModalBody className="flex flex-col gap-3">
         <p className="text-sm text-slate-500 m-0">Elemente mit Maus oder Finger verschieben. Der blaue Punkt ändert die Größe.</p>
 
@@ -254,6 +274,12 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
           )}
           {check("Tabelle", layout.table, toggleTable)}
           {check("QR-Code", qrOn, toggleQr)}
+          {size && (
+            <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline focus-within:outline focus-within:outline-2">
+              Hintergrund ändern
+              <input type="file" accept="image/png,image/jpeg" aria-label="Hintergrund ändern" className="sr-only" disabled={uploading} onChange={(e) => changeBackground(e.target)} />
+            </label>
+          )}
         </div>
 
         {url && (
@@ -316,7 +342,7 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
       </ModalBody>
       <ModalFooter>
         <Button type="button" variant="secondary" onClick={onClose}>Abbrechen</Button>
-        <Button type="button" disabled={!size} onClick={() => onApply({ ...layout, texts: layout.texts.filter((t) => t.key !== "custom" || t.text.trim()) })}>Übernehmen</Button>
+        <Button type="button" disabled={!size} onClick={() => onApply({ ...layout, texts: layout.texts.filter((t) => t.key !== "custom" || t.text.trim()) }, template)}>Design speichern</Button>
       </ModalFooter>
     </Modal>
   );

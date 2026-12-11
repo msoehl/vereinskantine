@@ -6,6 +6,7 @@ Ein Gutschein ist Geld wert, deshalb gilt:
   entsteht auf dem Server, sobald SumUp „bezahlt“ meldet, und genau einmal.
 - Ein Kassen-Token darf nur den Gutschein abrufen, den es gerade selbst verkauft hat.
 """
+import hashlib
 import io
 import json
 import logging
@@ -636,6 +637,18 @@ def register(app, ctx) -> None:
         except Exception:
             raise HTTPException(status_code=400, detail="Das Bild konnte nicht gelesen werden. Erlaubt sind PNG und JPG.")
         return {"template": name}
+
+    @app.post("/voucher-templates/starter")
+    def starter_template(_: str = Depends(ctx.require_administrator)):
+        """Das Standard-Design als bearbeitbare Vorlage."""
+        import voucher_render
+        png = voucher_render.starter_background()
+        name = hashlib.sha256(png).hexdigest()[:16] + ".png"  # immer dieselbe Datei
+        path = os.path.join(TEMPLATES_DIR, name)
+        if not os.path.exists(path):
+            with open(path, "wb") as f:
+                f.write(png)
+        return {"template": name, "layout": voucher_render.starter_layout(str(ctx.read_settings().get("club_name") or ""))}
 
     @app.post("/voucher-templates/image")
     def upload_image(file: UploadFile = File(...), _: str = Depends(ctx.require_administrator)):

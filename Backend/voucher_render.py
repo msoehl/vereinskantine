@@ -96,6 +96,38 @@ def render_voucher(v: dict, club_name: str = "") -> Image.Image:
     return img
 
 
+def starter_background() -> bytes:
+    """Hintergrund des Standard-Designs ohne jede Schrift, als Ausgangspunkt für den Design-Editor."""
+    img = Image.new("RGB", (W, H), PAPER)
+    d = ImageDraw.Draw(img)
+    band = 520
+    d.rectangle([0, 0, band, H], fill=NAVY)
+    d.rectangle([band, 0, band + 14, H], fill=GOLD)
+    _plane(d, band // 2, 240, 150)
+    d.rectangle([band + 140, 350, band + 400, 362], fill=GOLD)
+    d.line([band + 140, H - 250, W - 140, H - 250], fill=(203, 213, 225), width=3)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def starter_layout(club_name: str) -> dict:
+    """Passende Elemente zu `starter_background`; alle lassen sich im Editor verschieben oder entfernen."""
+    def text(key, x, y, size, color="#0f172a", bold=False, center=False, content=""):
+        return {"key": key, "x": x, "y": y, "size": size, "color": color, "bold": bold, "center": center, "text": content}
+
+    texts = [
+        text("custom", 26.6, 9, 6, bold=True, content="GUTSCHEIN"),
+        text("name", 26.6, 26, 4, "#1e293b", bold=True),
+        text("value", 26.6, 37, 5.2, bold=True),
+        text("recipient", 26.6, 50, 2.8, "#1e293b", bold=True),
+        text("custom", 26.6, 88, 1.5, "#64748b", content="Bitte bei der Einlösung den Code oder QR-Code vorzeigen."),
+    ]
+    if club_name:
+        texts.append(text("custom", 10.5, 26, 2, "#ffffff", bold=True, center=True, content=club_name[:80]))
+    return {"table": True, "x": 26.6, "y": 61, "w": 42, "qr_x": 72, "qr_y": 25, "qr_size": 22, "texts": texts, "images": []}
+
+
 def _text_value(v: dict, element: dict, stamp: str) -> str:
     key = element["key"]
     if key.startswith("field:"):
