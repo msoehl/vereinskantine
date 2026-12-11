@@ -129,7 +129,7 @@ export default function AdminPanel() {
   }, [view]);
   const [selectedMonth, setSelectedMonth] = useState(() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;});
   const [useVereinsfl, setUseVereinsfl] = useState(() => { return localStorage.getItem("vereinsflEnabled") === "true";});
-  const [useEV, setUseEV] = useState(() => { return localStorage.getItem("evEnabled") === "true";});
+
   const [useGuest, setUseGuest] = useState(() => { return localStorage.getItem("guestEnabled") === "true";});
   const [guestCashEnabled, setGuestCashEnabled] = useState(() => localStorage.getItem("guestCashEnabled") !== "false");
   const [guestMemberPriceEnabled, setGuestMemberPriceEnabled] = useState(false);
@@ -231,7 +231,6 @@ const _saveSettings = (patch = {}) => {
     method: "POST",
     body: JSON.stringify({
       vereinsflieger_enabled:      patch.vereinsflieger_enabled      ?? useVereinsfl,
-      ev_enabled:       patch.ev_enabled       ?? useEV,
       guest_enabled:    patch.guest_enabled     ?? useGuest,
       guest_cash_enabled: patch.guest_cash_enabled ?? guestCashEnabled,
       guest_member_price_enabled: patch.guest_member_price_enabled ?? guestMemberPriceEnabled,
@@ -256,18 +255,9 @@ const _saveSettings = (patch = {}) => {
 
 const toggleSetting = (key, value) => {
   const newValue = !value;
-  // Beide nutzen dieselbe Mitgliedsnummer → nur eine Mitgliederverwaltung gleichzeitig
-  if (newValue && ((key === "vereinsflieger_enabled" && useEV) || (key === "ev_enabled" && useVereinsfl))) {
-    showToast("Vereinsflieger und easyVerein können nicht gleichzeitig aktiv sein – bitte zuerst das andere deaktivieren.", "error");
-    return;
-  }
   if (key === "vereinsflieger_enabled") {
     setUseVereinsfl(newValue);
     localStorage.setItem("vereinsflEnabled", String(newValue));
-  }
-  if (key === "ev_enabled") {
-    setUseEV(newValue);
-    localStorage.setItem("evEnabled", String(newValue));
   }
   if (key === "guest_enabled") {
     setUseGuest(newValue);
@@ -376,18 +366,6 @@ const saveScreensaverIcon = (icon) => {
       fetchUsers();
     } else {
       showToast("Fehler beim Import.", "error");
-    }
-  };
-
-  const importUsersEV = async () => {
-    const res = await fetch("/import-users/ev", { method: "POST", headers: adminHeaders() });
-    if (res.ok) {
-      const result = await res.json();
-      showToast(`${result.imported.length} Benutzer aus easyVerein importiert.`);
-      fetchUsers();
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showToast(`Fehler: ${err.detail || "Import fehlgeschlagen"}`, "error");
     }
   };
 
@@ -913,14 +891,12 @@ const addProduct = async (payload) => {
         .then(cfg => {
           if (!cfg) return;
           setUseVereinsfl(!!cfg.vereinsflieger_enabled);
-          setUseEV(!!cfg.ev_enabled);
           setUseGuest(!!cfg.guest_enabled);
           setFuelEnabled(!!cfg.fuel_enabled);
           setVoucherEnabled(!!cfg.voucher_enabled);
           localStorage.setItem("fuelEnabled", String(!!cfg.fuel_enabled));
           localStorage.setItem("voucherEnabled", String(!!cfg.voucher_enabled));
           localStorage.setItem("vereinsflEnabled",   String(!!cfg.vereinsflieger_enabled));
-          localStorage.setItem("evEnabled",    String(!!cfg.ev_enabled));
           localStorage.setItem("guestEnabled", String(!!cfg.guest_enabled));
           const guestCash = cfg.guest_cash_enabled !== false;
           setGuestCashEnabled(guestCash);
@@ -1089,7 +1065,6 @@ const addProduct = async (payload) => {
         <SettingsView
           showToast={showToast}
           useVereinsfl={useVereinsfl}
-          useEV={useEV}
           useGuest={useGuest}
           guestCashEnabled={guestCashEnabled}
           guestMemberPriceEnabled={guestMemberPriceEnabled}
@@ -1157,10 +1132,8 @@ const addProduct = async (payload) => {
       {view === "users" && (
         <UsersView
           useVereinsfl={useVereinsfl}
-          useEV={useEV}
           balanceEnabled={balanceEnabled}
           importUsers={importUsers}
-          importUsersEV={importUsersEV}
           importUsersCSV={importUsersCSV}
           users={users}
           addUser={addUser}

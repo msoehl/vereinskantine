@@ -28,7 +28,7 @@ Kassensystem für Vereinsheime und Kantinen, gebaut für den Raspberry Pi. Mitgl
 - Mitglieder mit RFID, Guthaben, Kontoauszug und CSV-Import
 - Transaktionen mit Storno und Excel-Export, Tagesabschluss
 - Datenbank-Backup, Logs und Status der Terminals
-- Optional: Türschloss über GPIO-Relais, Vereinsflieger, easyVerein, SumUp
+- Optional: Türschloss über GPIO-Relais, Vereinsflieger, SumUp
 
 **Zusatzmodule** (standardmäßig ausgeschaltet)
 

@@ -160,9 +160,6 @@ export default function DashboardView() {
     ...(settings.vereinsflieger_enabled !== undefined
       ? [{ label: "Vereinsflieger",       active: !!settings.vereinsflieger_enabled }]
       : []),
-    ...(settings.ev_enabled !== undefined
-      ? [{ label: "easyVerein",           active: !!settings.ev_enabled }]
-      : []),
   ];
 
   return (

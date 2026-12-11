@@ -53,79 +53,6 @@ async function copyText(text) {
   return ok;
 }
 
-function EvSection() {
-  const authFetch = useAuth();
-  const [evKey, setEvKey]       = useState("");
-  const [showEvKey, setShowEvKey] = useState(false);
-  const [evMsg, setEvMsg]       = useState("");
-  const [evMsgOk, setEvMsgOk]   = useState(false);
-  const [evTestMsg, setEvTestMsg] = useState("");
-  const [evTestOk, setEvTestOk]   = useState(false);
-
-  useEffect(() => {
-    authFetch("/env")
-      .then(r => r.json())
-      .then(data => { if (data.EV_API_KEY) setEvKey(data.EV_API_KEY); })
-      .catch(() => {});
-  }, []);
-
-  const saveEvKey = async () => {
-    try {
-      const res = await authFetch("/env", {
-        method: "POST",
-        body: JSON.stringify({ EV_API_KEY: evKey }),
-      });
-      setEvMsgOk(res.ok);
-      setEvMsg(res.ok ? "API-Key gespeichert." : "Fehler beim Speichern.");
-    } catch {
-      setEvMsgOk(false);
-      setEvMsg("Verbindungsfehler.");
-    }
-    setTimeout(() => setEvMsg(""), 4000);
-  };
-
-  const testEvConnection = async () => {
-    setEvTestMsg("Teste Verbindung…");
-    setEvTestOk(false);
-    try {
-      const res = await authFetch("/ev/test");
-      const data = await res.json();
-      setEvTestOk(res.ok);
-      setEvTestMsg(res.ok ? `Verbindung OK${data.name ? ` – ${data.name}` : ""}` : `Fehler: ${data.detail || "Unbekannt"}`);
-    } catch {
-      setEvTestOk(false);
-      setEvTestMsg("Verbindungsfehler");
-    }
-    setTimeout(() => setEvTestMsg(""), 6000);
-  };
-
-  return (
-    <div style={{ maxWidth: 420 }}>
-      <FieldLabel>API-Key</FieldLabel>
-      <div className="flex items-center gap-2 mb-1">
-        <input type={showEvKey ? "text" : "password"} placeholder="easyVerein API-Key" value={evKey}
-          onChange={e => setEvKey(e.target.value)} style={{ margin: 0, flex: 1, fontFamily: "monospace", fontSize: 13 }} />
-        <Button type="button" variant="secondary" size="sm" onClick={async () => {
-          if (!showEvKey && evKey === MASKED) {
-            const v = await revealSecret(authFetch, "EV_API_KEY");
-            if (v != null) setEvKey(v);
-          }
-          setShowEvKey(v => !v);
-        }}>
-          {showEvKey ? "Verbergen" : "Anzeigen"}
-        </Button>
-      </div>
-      <p className="text-xs text-slate-400 mb-3">Verwaltung → Einstellungen → API → API-Key generieren</p>
-      <div className="flex items-center gap-2 flex-wrap">
-        <Button type="button" size="sm" onClick={saveEvKey}>Speichern</Button>
-        <Button type="button" variant="secondary" size="sm" onClick={testEvConnection}>Verbindung testen</Button>
-        {evMsg && <span className={`text-sm ${evMsgOk ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{evMsg}</span>}
-        {evTestMsg && <span className={`text-sm ${evTestOk ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{evTestMsg}</span>}
-      </div>
-    </div>
-  );
-}
-
 function MinBalanceSetting({ minBalance, saveMinBalance }) {
   const [local, setLocal] = useState(String(minBalance ?? 0));
 
@@ -156,7 +83,6 @@ export default function SettingsView({
   showToast,
   isDemo,
   useVereinsfl,
-  useEV,
   useGuest,
   fuelEnabled,
   voucherEnabled,
@@ -829,11 +755,6 @@ export default function SettingsView({
             <ToggleSwitch checked={useVereinsfl} onChange={() => toggleSetting("vereinsflieger_enabled", useVereinsfl)}>
               Vereinsflieger
             </ToggleSwitch>
-            {!isDemo && (
-              <ToggleSwitch checked={!!useEV} onChange={() => toggleSetting("ev_enabled", useEV)}>
-                easyVerein
-              </ToggleSwitch>
-            )}
             <ToggleSwitch checked={!!sumupEnabled} onChange={() => toggleSetting("sumup_enabled", sumupEnabled)}>
               SumUp-Kartenzahlung
             </ToggleSwitch>
@@ -882,14 +803,6 @@ export default function SettingsView({
             {envMessage && <span className={`text-sm ${envSuccess ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{envMessage}</span>}
             {vereinsflTestMsg && <span className={`text-sm ${vereinsflTestOk ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{vereinsflTestMsg}</span>}
           </div>
-        </SectionCard>
-      )}
-
-      {/* ── easyVerein ── */}
-      {!isDemo && useEV && (
-        <SectionCard title="easyVerein-Zugangsdaten"
-          description={<>API-Key aus dem easyVerein-Portal. Zu finden unter <strong>Verwaltung → Einstellungen → API</strong>.</>}>
-          <EvSection />
         </SectionCard>
       )}
 

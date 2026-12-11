@@ -16,12 +16,10 @@ from models import get_local_now
 import models, schemas
 from models import Transaction, TransactionItem, User, Product, FreedrinkPool
 from vereinsflieger import get_vereinsflieger_token, export_sale
-import easyverein as _easyverein
 
 
 _SETTINGS_DEFAULTS: dict = {
     "vereinsflieger_enabled": False,
-    "ev_enabled": False,
     "balance_enabled": False,
     "min_balance": 0,
 }
@@ -37,10 +35,6 @@ def _get_settings() -> dict:
 
 def _vereinsflieger_enabled_from_settings() -> bool:
     return bool(_get_settings().get("vereinsflieger_enabled", False))
-
-
-def _ev_enabled_from_settings() -> bool:
-    return bool(_get_settings().get("ev_enabled", False))
 
 
 def monthly_spent(db: Session, user_id: int) -> float:
@@ -269,37 +263,6 @@ def export_transaction_to_vereinsflieger(trans: schemas.TransactionIn, db_factor
                 logger.error(f"Vereinsflieger Export fehlgeschlagen für Produkt {product_id}: {e}")
     except Exception as e:
         logger.error(f"Vereinsflieger Hintergrund-Export abgebrochen: {e}")
-    finally:
-        db.close()
-
-
-def export_transaction_to_easyverein(trans: schemas.TransactionIn, db_factory: Any) -> None:
-    """Exportiert eine Transaktion als Buchungseintrag nach easyVerein (Hintergrund-Task)."""
-    if not _ev_enabled_from_settings():
-        return
-
-    db: Session = db_factory()
-    try:
-        db_user = db.query(User).filter(User.id == trans.user_id).first()
-        if not db_user or not db_user.ext_memberid:
-            return
-
-        # Beschreibung aus Artikelnamen zusammenbauen
-        parts = []
-        for data in _group_items(trans.items).values():
-            item = data["item"]
-            amount = data["amount"]
-            parts.append(f"{item.product_name} x{amount}" + (" (frei)" if item.price == 0 else ""))
-        description = "Kantinenkauf: " + ", ".join(parts) if parts else "Kantinenkauf"
-
-        _easyverein.export_booking_entry(
-            ev_member_id=int(db_user.ext_memberid),
-            amount=trans.total,
-            description=description,
-            booking_date=date.today(),
-        )
-    except Exception as e:
-        logger.error(f"easyVerein Export fehlgeschlagen: {e}")
     finally:
         db.close()
 

@@ -47,11 +47,9 @@ from services import (
     process_transaction,
     monthly_spent,
     export_transaction_to_vereinsflieger,
-    export_transaction_to_easyverein,
     import_users_from_vereinsflieger,
     sync_articles_from_vereinsflieger,
 )
-import easyverein as _ev
 import sumup as _sumup
 import fuel
 import vouchers
@@ -1177,7 +1175,7 @@ def delete_category(name: str, db: Session = Depends(get_db), _: str = Depends(_
 # ausgenommen: darüber ließe sich sonst das Admin-Passwort zurücksetzen oder fremder Code
 # auf den Pi bringen.
 _EDITABLE_SETTINGS = {
-    "club_name", "vereinsflieger_enabled", "ev_enabled", "guest_enabled", "rfid_enabled",
+    "club_name", "vereinsflieger_enabled", "guest_enabled", "rfid_enabled",
     "lock_enabled", "lock_pin", "lock_active_high", "stock_enabled", "balance_enabled",
     "leaderboard_enabled", "min_balance", "screensaver_icon",
     "sumup_enabled", "sumup_terminal_enabled", "sumup_checkout_enabled", "guest_cash_enabled",
@@ -1210,16 +1208,7 @@ def update_settings(setting: dict, db: Session = Depends(get_db), _: str = Depen
     with _settings_update_lock:
         existing = _read_settings()
         existing.pop("demo_mode", None)  # wird bei jedem Lesen neu gesetzt, nicht speichern
-        # Beide speichern ihre Mitgliedsnummer in users.ext_memberid → nur eins gleichzeitig.
-        # Abgelehnt wird nur das Einschalten – bestehende Installationen mit beiden aktiv bleiben speicherbar.
-        merged = {**existing, **setting}
-        for key, other in (("vereinsflieger_enabled", "ev_enabled"), ("ev_enabled", "vereinsflieger_enabled")):
-            if merged.get(key) and not existing.get(key) and merged.get(other):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Vereinsflieger und easyVerein können nicht gleichzeitig aktiv sein – bitte zuerst das andere deaktivieren.",
-                )
-        existing = merged
+        existing.update(setting)
         _write_settings(existing)
     # GPIO-Schloss bei Einstellungsänderung neu initialisieren
     if existing.get("lock_enabled") and existing.get("lock_pin"):
@@ -1280,7 +1269,6 @@ def complete_setup(data: dict, db: Session = Depends(get_db)):
     s.setdefault("lock_enabled",     False)
     s.setdefault("stock_enabled",    False)
     s.setdefault("vereinsflieger_enabled", False)
-    s.setdefault("ev_enabled",       False)
     _write_settings(s)
     manager.broadcast_sync("settings_changed")
     import socket as _socket
@@ -1479,7 +1467,7 @@ def get_kasse_token_local(request: Request, x_kiosk_secret: Optional[str] = Head
 
 # Geheimnisse gehen nur maskiert ans Frontend; POST /env ignoriert den Platzhalter beim Speichern
 _MASKED_ENV_KEYS: set = {
-    "VEREINSFLIEGER_PASSWORD", "VEREINSFLIEGER_APPKEY", "SUMUP_API_KEY", "EV_API_KEY",
+    "VEREINSFLIEGER_PASSWORD", "VEREINSFLIEGER_APPKEY", "SUMUP_API_KEY",
     "SMTP_PASSWORD",
 }
 _MASK_SENTINEL = "***"
@@ -1551,7 +1539,6 @@ def reveal_env_secret(key: str, db: Session = Depends(get_db), username: str = D
 _EDITABLE_ENV_KEYS: set = {
     "VEREINSFLIEGER_USERNAME", "VEREINSFLIEGER_PASSWORD", "VEREINSFLIEGER_APPKEY",
     "VEREINSFLIEGER_CID", "VEREINSFLIEGER_ACC", "VEREINSFLIEGER_SPHERE",
-    "EV_API_KEY", "EV_COST_CENTER",
     "SUMUP_API_KEY", "SUMUP_MERCHANT_CODE", "SUMUP_TERMINAL_ID",
     "KIOSK_SCALE",
     "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_SECURITY",
@@ -1601,26 +1588,6 @@ def test_vereinsflieger_connection(_: str = Depends(_require_administrator)):
         raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
-
-@app.get("/ev/test")
-def test_ev_connection(_: str = Depends(_require_administrator)):
-    try:
-        result = _ev.test_ev_connection()
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
-
-
-@app.post("/import-users/ev")
-def import_users_from_easyverein(request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
-    try:
-        imported = _ev.import_users_from_ev(db)
-        log_activity(db, "import", "user", None, None, f'{len(imported)} Benutzer aus easyVerein importiert', user=admin_user)
-        manager.broadcast_sync("users_changed")
-        return {"imported": imported}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
 
 @app.post("/import-users/csv")
 async def import_users_from_csv(
@@ -2353,7 +2320,6 @@ def create_transaction(
                 _last_transaction.pop(trans.user_id, None)
         raise HTTPException(status_code=400, detail=str(e))
     background_tasks.add_task(export_transaction_to_vereinsflieger, trans, SessionLocal)
-    background_tasks.add_task(export_transaction_to_easyverein, trans, SessionLocal)
     manager.broadcast_sync("users_changed")
     return {"message": "Transaktion gespeichert", "transaction_id": txn_id}
 

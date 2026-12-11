@@ -142,9 +142,7 @@ const roleBadgeVariant = (role) => {
 
 export default function UsersView({
   useVereinsfl,
-  useEV,
   importUsers,
-  importUsersEV,
   importUsersCSV,
   users,
   addUser,
@@ -229,7 +227,7 @@ export default function UsersView({
   const safePage = Math.min(page, totalPages);
   const paginated = displayed.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const needsMemberId = !!(useVereinsfl || useEV);
+  const needsMemberId = !!useVereinsfl;
 
   const {
     register, handleSubmit, control,
@@ -321,7 +319,6 @@ export default function UsersView({
               {showAddForm ? "Schließen" : "+ Neuer Benutzer"}
             </Button>
             {useVereinsfl && <Button variant="secondary" size="sm" onClick={importUsers}>Vereinsflieger importieren</Button>}
-            {useEV && <Button variant="secondary" size="sm" onClick={importUsersEV}>easyVerein importieren</Button>}
             <Button variant="secondary" size="sm" onClick={() => setShowCsvDialog(true)}>CSV importieren</Button>
           </>} />
 
