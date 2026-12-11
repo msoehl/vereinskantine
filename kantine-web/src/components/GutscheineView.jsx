@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, FileDown, Gift, Mail, ScanQrCode, Trash2 } from "lucide-react";
+import { Check, FileDown, Gift, Mail, ScanQrCode, Trash2, Undo2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { PageHeader } from "./ui/page-header";
 import { SectionCard } from "./ui/section-card";
@@ -14,6 +14,7 @@ import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import VoucherTemplateEditor from "./VoucherTemplateEditor";
 import ToggleSwitch from "./ToggleSwitch";
 import { readQrCode } from "../lib/qr";
+import { MailSettings } from "./EmailSettings";
 
 const PAGE_SIZE = 15;
 const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [], images: [], shapes: [], bg: "", table_bg: "#d9d9d9", table_color: "#0f172a" };
@@ -21,6 +22,9 @@ const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true,
 const euro = (v) => `${Number(v || 0).toFixed(2).replace(".", ",")} €`;
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
 const num = (v) => Number(String(v).replace(",", "."));
+const isExpired = (v) => !v.redeemed_at && new Date(`${v.valid_until}T23:59:59`) < new Date();
+const stateOf = (v) => (v.redeemed_at ? "redeemed" : isExpired(v) ? "expired" : "open");
+const STATES = [["all", "Alle"], ["open", "Offen"], ["redeemed", "Eingelöst"], ["expired", "Abgelaufen"]];
 
 export default function GutscheineView({ isAdministrator, vereinsflieger, showToast }) {
   const [tab, setTab] = useState("list");
@@ -49,6 +53,7 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   const [vouchers, setVouchers] = useState(null);
   const [mailReady, setMailReady] = useState(false);
   const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [mail, setMail] = useState(null); // { voucher, to, busy, error }
   const [exportOn, setExportOn] = useState(false);
@@ -70,11 +75,12 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   }, []);
 
   const query = search.trim().toLowerCase();
-  const rows = (vouchers || []).filter((v) => !query
-    || [v.code, v.buyer_name, v.recipient_name, v.guest_name, v.product_name].some((s) => s.toLowerCase().includes(query)));
+  const rows = (vouchers || []).filter((v) => (status === "all" || stateOf(v) === status) && (!query
+    || [v.code, v.buyer_name, v.recipient_name, v.guest_name, v.product_name].some((s) => s.toLowerCase().includes(query))));
+  const counts = (vouchers || []).reduce((c, v) => ({ ...c, [stateOf(v)]: (c[stateOf(v)] || 0) + 1 }), { all: (vouchers || []).length });
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
-  const open = (vouchers || []).filter((v) => !v.redeemed_at);
+  const open = (vouchers || []).filter((v) => stateOf(v) === "open");
   const pending = exportOn ? (vouchers || []).filter((v) => v.vf_pending).length : 0;
 
   const transfer = async () => {
@@ -107,12 +113,24 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   const redeem = async (v) => {
     if (!(await confirm({
       title: `Gutschein ${v.code} einlösen?`,
-      message: `${v.product_name}, ${euro(v.value)}, Käufer: ${v.buyer_name}. Das lässt sich nicht rückgängig machen.`,
+      message: `${isExpired(v) ? `Achtung: seit ${day(v.valid_until)} abgelaufen. ` : ""}${v.product_name}, ${euro(v.value)}, Käufer: ${v.buyer_name}.`,
       confirmLabel: "Einlösen",
     }))) return;
     const res = await authFetch(`/vouchers/${v.id}/redeem`, { method: "POST" });
     if (res.ok) showToast("Gutschein eingelöst.");
     else showToast(await apiError(res, "Einlösen fehlgeschlagen."), "error");
+    load();
+  };
+
+  const unredeem = async (v) => {
+    if (!(await confirm({
+      title: `Einlösen von ${v.code} zurücknehmen?`,
+      message: `Der Gutschein über ${euro(v.value)} ist danach wieder offen und kann erneut eingelöst werden.`,
+      confirmLabel: "Zurücknehmen",
+    }))) return;
+    const res = await authFetch(`/vouchers/${v.id}/unredeem`, { method: "POST" });
+    if (res.ok) showToast("Gutschein ist wieder offen.");
+    else showToast(await apiError(res, "Zurücknehmen fehlgeschlagen."), "error");
     load();
   };
 
@@ -130,6 +148,7 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
     const v = list.find((x) => x.code === code);
     if (!v) { showToast("Zu diesem QR-Code gibt es keinen Gutschein.", "error"); return; }
     setSearch(v.code);
+    setStatus("all");
     setPage(1);
     if (v.redeemed_at) showToast(`${v.code} wurde schon am ${day(v.redeemed_at)} eingelöst.`, "error");
     else redeem(v);
@@ -168,20 +187,24 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
             <ScanQrCode size={16} aria-hidden="true" /> {scanning ? "Lese…" : "QR scannen"}
           </Button>
           <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="QR-Code fotografieren" className="sr-only" tabIndex={-1} onChange={(e) => scan(e.target)} />
+          <select aria-label="Nach Status filtern" style={{ margin: 0 }} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            {STATES.map(([k, label]) => <option key={k} value={k}>{label} ({counts[k] || 0})</option>)}
+          </select>
           <input type="search" aria-label="Gutscheine suchen" placeholder="Code oder Name suchen" style={{ margin: 0, width: 220, maxWidth: "100%" }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </>
       }>
       <div className="overflow-x-auto">
         <table className="table-cards w-full" style={{ margin: 0 }}>
           <thead>
-            <tr>{["Code", "Verkauft", "Gutschein", "Wert", "Käufer", "Zahlung", "Status", ""].map((h, i) => <th key={i} className="th-modern">{h}</th>)}</tr>
+            <tr>{["Code", "Verkauft", "Gültig bis", "Gutschein", "Wert", "Käufer", "Zahlung", "Status", ""].map((h, i) => <th key={i} className="th-modern">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {vouchers && rows.length === 0 && <EmptyRow colSpan={8} icon={Gift} title={query ? "Nichts gefunden" : "Noch keine Gutscheine verkauft"} />}
+            {vouchers && rows.length === 0 && <EmptyRow colSpan={9} icon={Gift} title={query || status !== "all" ? "Nichts gefunden" : "Noch keine Gutscheine verkauft"} />}
             {rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE).map((v) => (
               <tr key={v.id}>
                 <td data-label="Code" className="font-semibold text-sm whitespace-nowrap">{v.code}</td>
                 <td data-label="Verkauft" className="text-sm">{day(v.created_at)}</td>
+                <td data-label="Gültig bis" className={`text-sm ${isExpired(v) ? "text-red-500 font-semibold" : ""}`}>{day(v.valid_until)}</td>
                 <td data-label="Gutschein" className="text-sm">
                   <div className="min-w-0 max-sm:text-right">
                     <div>{v.product_name}</div>
@@ -204,17 +227,20 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
                 </td>
                 <td data-label="Status">
                   <div className="min-w-0 max-sm:text-right">
-                    {v.redeemed_at ? <Badge>eingelöst {day(v.redeemed_at)}</Badge> : <Badge variant="success">offen</Badge>}
+                    {v.redeemed_at ? <Badge>eingelöst {day(v.redeemed_at)}</Badge>
+                      : isExpired(v) ? <Badge variant="destructive">abgelaufen</Badge> : <Badge variant="success">offen</Badge>}
                     {v.mail_status === "sent" && <Badge variant="blue" className="ml-1">gemailt</Badge>}
                     {v.mail_status === "failed" && <Badge variant="destructive" className="ml-1" title={v.mail_error}>Mail-Fehler</Badge>}
                     {exportOn && !v.vf_pending && <Badge variant="blue" className="ml-1">in Vereinsflieger</Badge>}
                     {exportOn && v.vf_pending && (v.vf_error
                       ? <Badge variant="destructive" className="ml-1" title={v.vf_error}>VF-Fehler</Badge>
                       : <Badge className="ml-1">VF offen</Badge>)}
+                    {v.redeemed_by && <div className="text-xs text-slate-500 mt-1">von {v.redeemed_by}</div>}
                   </div>
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                   {!v.redeemed_at && <IconButton icon={Check} label={`${v.code} einlösen`} onClick={() => redeem(v)} />}
+                  {v.redeemed_at && isAdministrator && <IconButton icon={Undo2} label={`Einlösen von ${v.code} zurücknehmen`} onClick={() => unredeem(v)} />}
                   <IconButton icon={FileDown} label={`PDF von ${v.code} herunterladen`} onClick={() => download(v)} />
                   {mailReady && <IconButton icon={Mail} label={`${v.code} per E-Mail senden`} onClick={() => setMail({ voucher: v, to: v.email || v.recipient_email, busy: false, error: "" })} />}
                   {isAdministrator && <IconButton icon={Trash2} label={`${v.code} löschen`} danger onClick={() => remove(v)} />}
@@ -402,78 +428,5 @@ function VereinsfliegerSettings({ showToast }) {
         Das Verkaufs-Terminal fragt dann Vor- und Nachname getrennt ab.
       </p>
     </SectionCard>
-  );
-}
-
-/* ── E-Mail-Versand ─────────────────────────────────────────────────── */
-
-const SMTP_EMPTY = { SMTP_HOST: "", SMTP_PORT: "", SMTP_SECURITY: "starttls", SMTP_USER: "", SMTP_PASSWORD: "", SMTP_FROM: "" };
-
-function MailSettings({ showToast }) {
-  const authFetch = useAuth();
-  const [smtp, setSmtp] = useState(null); // erst nach dem Laden bearbeitbar, sonst überschreibt die Antwort Getipptes
-  const [testTo, setTestTo] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    authFetch("/env").then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (d) setSmtp(Object.fromEntries(Object.keys(SMTP_EMPTY).map((k) => [k, d[k] || SMTP_EMPTY[k]])));
-      else showToast("Mail-Einstellungen konnten nicht geladen werden.", "error");
-    }).catch(() => showToast("Keine Verbindung zum Server.", "error"));
-  }, []);
-
-  if (!smtp) return null;
-
-  const field = (key, label, props = {}) => (
-    <div>
-      <FieldLabel>{label}</FieldLabel>
-      <input aria-label={label} style={{ width: "100%", margin: 0 }} value={smtp[key]} onChange={(e) => setSmtp({ ...smtp, [key]: e.target.value })} {...props} />
-    </div>
-  );
-
-  const save = async (e) => {
-    e.preventDefault();
-    const res = await authFetch("/env", { method: "POST", body: JSON.stringify(smtp) });
-    if (res.ok) showToast("Mail-Einstellungen gespeichert.");
-    else showToast(await apiError(res, "Speichern fehlgeschlagen."), "error");
-  };
-
-  const test = async () => {
-    setBusy(true);
-    const res = await authFetch("/admin/smtp/test", { method: "POST", body: JSON.stringify({ to: testTo.trim() }) });
-    setBusy(false);
-    if (res.ok) showToast("Testmail gesendet.");
-    else showToast(await apiError(res, "Testmail fehlgeschlagen."), "error");
-  };
-
-  return (
-    <>
-      <SectionCard title="E-Mail-Versand" description="Mit einem E-Mail-Konto des Vereins geht jeder Gutschein als PDF an die angegebenen Adressen.">
-        <form onSubmit={save} noValidate>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
-            {field("SMTP_HOST", "SMTP-Server", { placeholder: "smtp.mein-verein.de" })}
-            <div>
-              <FieldLabel>Verschlüsselung</FieldLabel>
-              <select aria-label="Verschlüsselung" style={{ width: "100%", margin: 0 }} value={smtp.SMTP_SECURITY} onChange={(e) => setSmtp({ ...smtp, SMTP_SECURITY: e.target.value })}>
-                <option value="starttls">STARTTLS (Port 587)</option>
-                <option value="ssl">SSL/TLS (Port 465)</option>
-                <option value="none">Keine (Port 25)</option>
-              </select>
-            </div>
-            {field("SMTP_PORT", "Port", { inputMode: "numeric", placeholder: "leer = Standard" })}
-            {field("SMTP_FROM", "Absenderadresse", { type: "email", placeholder: "kasse@mein-verein.de" })}
-            {field("SMTP_USER", "Benutzername", { autoComplete: "off" })}
-            {field("SMTP_PASSWORD", "Passwort", { type: "password", autoComplete: "new-password", onFocus: (e) => e.target.select() })}
-          </div>
-          <div className="mt-4"><Button type="submit">Speichern</Button></div>
-        </form>
-      </SectionCard>
-      <SectionCard title="Testmail" description="Erst speichern, dann testen.">
-        <div className="flex gap-2 flex-wrap items-center">
-          <input type="email" aria-label="Empfänger der Testmail" placeholder="deine@adresse.de" style={{ margin: 0 }} value={testTo} onChange={(e) => setTestTo(e.target.value)} />
-          <Button variant="secondary" disabled={busy || !testTo.includes("@")} onClick={test}>{busy ? "Sende…" : "Testmail senden"}</Button>
-        </div>
-      </SectionCard>
-    </>
   );
 }

@@ -62,5 +62,9 @@ def send_voucher(to: list, voucher: dict, pdf: bytes, club: str = "") -> None:
     _send(msg)
 
 
+def send_text(to: list, subject: str, body: str, club: str = "") -> None:
+    _send(_message(to, subject, body, club))
+
+
 def send_test(to: str, club: str = "") -> None:
     _send(_message([to], "Testmail der Vereinskantine", "Der Mailversand ist korrekt eingerichtet.", club))

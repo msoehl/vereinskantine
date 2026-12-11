@@ -47,6 +47,7 @@ export default defineConfig({
       '/vouchers':       'http://localhost:8000',
       '/voucher-templates': 'http://localhost:8000',
       '/leaderboard':    'http://localhost:8000',
+      '/report':         'http://localhost:8000',
       '/vereinsflieger': 'http://localhost:8000',
       '/ev/':            'http://localhost:8000',
       '/logo-icon.svg':  'http://localhost:8000',

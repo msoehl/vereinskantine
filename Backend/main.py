@@ -54,6 +54,7 @@ import easyverein as _ev
 import sumup as _sumup
 import fuel
 import vouchers
+import report
 
 load_dotenv()
 
@@ -287,6 +288,7 @@ DEFAULT_SETTINGS: dict = {
     "auto_update_enabled": False,
     **fuel.DEFAULT_SETTINGS,
     **vouchers.DEFAULT_SETTINGS,
+    **report.DEFAULT_SETTINGS,
 }
 
 
@@ -318,6 +320,7 @@ def _migrate_db(db: Session):
         "ALTER TABLE vouchers ADD COLUMN buyer_lastname TEXT",
         "ALTER TABLE vouchers ADD COLUMN vf_status INTEGER",
         "ALTER TABLE vouchers ADD COLUMN vf_error TEXT",
+        "ALTER TABLE vouchers ADD COLUMN redeemed_by TEXT",
     ]
     for sql in migrations:
         try:
@@ -1318,7 +1321,7 @@ def _write_settings(data: dict) -> None:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
 # Geheimnisse aus settings.json, die GET /settings nie ausliefert
-_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra",)
+_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", *report.SECRET_SETTINGS)
 
 
 def _xl_safe(value):
@@ -3106,6 +3109,7 @@ _feature_context = SimpleNamespace(
 )
 fuel.register(app, _feature_context)
 vouchers.register(app, _feature_context)
+report.register(app, _feature_context)
 
 
 # SPA-Fallback: alle unbekannten GET-Routen liefern index.html (React Router)

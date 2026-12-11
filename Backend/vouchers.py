@@ -196,6 +196,7 @@ def _out(v: models.Voucher) -> dict:
             "phone": v.phone or "", "email": v.email or "", "extra": extra,
             "recipient_email": v.recipient_email or "", "mail_status": v.mail_status or "",
             "mail_error": v.mail_error or "", "created_at": v.created_at, "redeemed_at": v.redeemed_at,
+            "redeemed_by": v.redeemed_by or "", "valid_until": f"{v.created_at.year + 3}-12-31",
             "vf_pending": v.vf_status != _vf_target(v), "vf_error": v.vf_error or ""}
 
 
@@ -581,10 +582,8 @@ def register(app, ctx) -> None:
     def for_terminal(v: models.Voucher) -> dict:
         """Nur was zum Einlösen nötig ist, ohne Adresse, Telefon und E-Mail."""
         out = _out(v)
-        data = {k: out[k] for k in ("code", "product_name", "value", "buyer_name", "recipient_name", "guest_name",
-                                    "extra", "created_at", "redeemed_at")}
-        data["valid_until"] = f"{v.created_at.year + 3}-12-31"
-        return data
+        return {k: out[k] for k in ("code", "product_name", "value", "buyer_name", "recipient_name", "guest_name",
+                                    "extra", "created_at", "redeemed_at", "valid_until")}
 
     @app.post("/vouchers/lookup")
     def lookup(body: dict, db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
@@ -617,13 +616,31 @@ def register(app, ctx) -> None:
         # Bedingtes UPDATE: zwei gleichzeitige Einlösungen können nicht beide gewinnen
         claimed = db.query(models.Voucher).filter(
             models.Voucher.id == v.id, models.Voucher.redeemed_at.is_(None)
-        ).update({"redeemed_at": get_local_now()}, synchronize_session=False)
+        ).update({"redeemed_at": get_local_now(), "redeemed_by": user}, synchronize_session=False)
         db.commit()
         if not claimed:
             raise HTTPException(status_code=400, detail="Gutschein wurde bereits eingelöst")
         db.refresh(v)
         ctx.log_activity(db, "edit", "voucher", v.id, v.code, f"Gutschein {v.code} eingelöst", user)
         background_tasks.add_task(export_vouchers, [v.id])
+
+    @app.post("/vouchers/{voucher_id}/unredeem")
+    def unredeem(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                 user: str = Depends(ctx.require_administrator)):
+        """Versehentliches Einlösen zurücknehmen. Vereinsflieger bekommt wieder den Status „aktiv“."""
+        v = get_voucher(db, voucher_id)
+        before = v.redeemed_by
+        released = db.query(models.Voucher).filter(
+            models.Voucher.id == v.id, models.Voucher.redeemed_at.isnot(None)
+        ).update({"redeemed_at": None, "redeemed_by": None}, synchronize_session=False)
+        db.commit()
+        if not released:
+            raise HTTPException(status_code=400, detail="Gutschein ist nicht eingelöst")
+        db.refresh(v)
+        ctx.log_activity(db, "edit", "voucher", v.id, v.code,
+                         f"Einlösen von Gutschein {v.code} zurückgenommen" + (f" (eingelöst von {before})" if before else ""), user)
+        background_tasks.add_task(export_vouchers, [v.id])
+        return _out(v)
 
     @app.delete("/vouchers/{voucher_id}")
     def delete_voucher(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),

@@ -166,6 +166,7 @@ class Voucher(Base):
     mail_error      = Column(String, nullable=True)
     created_at      = Column(DateTime, default=lambda: get_local_now(), index=True)
     redeemed_at     = Column(DateTime, nullable=True)
+    redeemed_by     = Column(String, nullable=True)                # wer das Einlösen bestätigt hat
     vf_status       = Column(Integer, nullable=True)               # zuletzt an Vereinsflieger gemeldeter Status, leer = nicht übertragen
     vf_error        = Column(String, nullable=True)
 

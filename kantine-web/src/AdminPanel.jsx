@@ -1087,6 +1087,7 @@ const addProduct = async (payload) => {
 
       {view === "settings" && (
         <SettingsView
+          showToast={showToast}
           useVereinsfl={useVereinsfl}
           useEV={useEV}
           useGuest={useGuest}

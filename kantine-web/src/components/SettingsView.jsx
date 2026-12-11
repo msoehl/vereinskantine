@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import ToggleSwitch from "./ToggleSwitch";
 import UpdateSection from "./UpdateSection";
+import { MailSettings, ReportSettings } from "./EmailSettings";
 import { Button } from "./ui/button";
 import { Modal, ModalBody } from "./ui/modal";
 import { PageHeader } from "./ui/page-header";
@@ -151,6 +152,7 @@ function MinBalanceSetting({ minBalance, saveMinBalance }) {
 }
 
 export default function SettingsView({
+  showToast,
   isDemo,
   useVereinsfl,
   useEV,
@@ -178,6 +180,7 @@ export default function SettingsView({
   sumupTerminalEnabled,
   sumupCheckoutEnabled,
 }) {
+  const [mailVersion, setMailVersion] = useState(0); // lädt den Monatsbericht nach dem Speichern der Mail-Daten neu
   const authFetch = useAuth();
   const confirm = useConfirm();
   const [tab, setTab] = useState(() => sessionStorage.getItem("settingsTab") || "allgemein");
@@ -927,6 +930,9 @@ export default function SettingsView({
           </div>
         </SectionCard>
       )}
+
+      {!isDemo && <MailSettings showToast={showToast} onSaved={() => setMailVersion((n) => n + 1)} />}
+      {!isDemo && <ReportSettings showToast={showToast} refresh={mailVersion} />}
 
       </div>
 
