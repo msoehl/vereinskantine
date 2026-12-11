@@ -93,9 +93,9 @@ def build(db: Session, settings: dict, month: str) -> tuple:
         vouchers = db.query(models.Voucher).all()
         sold = [v for v in vouchers if start <= v.created_at.replace(tzinfo=None) < end]
         redeemed = [v for v in vouchers if v.redeemed_at and start <= v.redeemed_at.replace(tzinfo=None) < end]
-        year = get_local_now().year
+        today = get_local_now().date().isoformat()
         unredeemed = [v for v in vouchers if not v.redeemed_at]
-        still_open = [v for v in unredeemed if v.created_at.year + 3 >= year]
+        still_open = [v for v in unredeemed if not v.valid_until or v.valid_until >= today]
 
         def total(rows):
             return f"{_count(len(rows), 'Gutschein', 'Gutscheine')}, {_euro(sum(v.value for v in rows))}"

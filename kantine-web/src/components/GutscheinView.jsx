@@ -328,9 +328,9 @@ export default function GutscheinView() {
               {[found.code, `Käufer: ${found.buyer_name}`, found.recipient_name && `für ${found.recipient_name}`, found.guest_name && `Fluggast: ${found.guest_name}`,
                 ...found.extra.map((e) => `${e.label}: ${e.value}`)].filter(Boolean).join(" · ")}
             </p>
-            {new Date(`${found.valid_until}T23:59:59`) < new Date()
+            {found.valid_until && new Date(`${found.valid_until}T23:59:59`) < new Date()
               ? <p role="alert" style={{ color: "#f87171", fontWeight: 700 }}>Abgelaufen seit {day(found.valid_until)}</p>
-              : <p style={{ ...S.hint, margin: "0 0 4px" }}>Gültig bis {day(found.valid_until)}</p>}
+              : <p style={{ ...S.hint, margin: "0 0 4px" }}>{found.valid_until ? `Gültig bis ${day(found.valid_until)}` : "Ohne Ablaufdatum"}</p>}
             <p style={S.hint}>Zum Einlösen bestätigt ein Mitglied. Das lässt sich nicht rückgängig machen.</p>
             {busy ? <p style={S.hint}>Wird eingelöst…</p>
               : <MemberPicker api={api} users={users} rfidEnabled={!!settings.rfid_enabled} onMember={redeem} />}

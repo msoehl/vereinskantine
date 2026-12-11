@@ -43,10 +43,11 @@ const clamp = (v, low, high) => Math.round(Math.min(Math.max(v, low), Math.max(l
 const textName = (e) => (e.key === "custom" ? "Eigener Text" : e.key.startsWith("field:") ? e.key.slice(6) : TEXT_TYPES.find(([k]) => k === e.key)?.[1] || e.key);
 const textSample = (e) => (e.key === "custom" ? e.text || "Text" : e.key.startsWith("field:") ? `[${e.key.slice(6)}]` : TEXT_TYPES.find(([k]) => k === e.key)?.[2] || "");
 
-export default function VoucherTemplateEditor({ title, price, template: initialTemplate, layout: initial, fields, onApply, onClose, showToast }) {
+export default function VoucherTemplateEditor({ title, price, template: initialTemplate, layout: initial, fields, validYears = 3, onApply, onClose, showToast }) {
   const [template, setTemplate] = useState(initialTemplate); // Hintergrundbild
   // Beispieltext im Editor: Name und Preis dieser Gutscheinart, sonst ein Platzhalter
-  const sample = (t) => (t.key === "name" && title ? title : t.key === "value" && price ? `${price.toFixed(2).replace(".", ",")} €` : textSample(t));
+  const sample = (t) => (t.key === "valid_until" ? (validYears ? `Gültig bis 31.12.${new Date().getFullYear() + validYears}` : "(ohne Ablaufdatum)")
+    : t.key === "name" && title ? title : t.key === "value" && price ? `${price.toFixed(2).replace(".", ",")} €` : textSample(t));
   const authFetch = useAuth();
   const [url, setUrl] = useState(null);
   const [size, setSize] = useState(null); // Pixelgröße der Vorlage

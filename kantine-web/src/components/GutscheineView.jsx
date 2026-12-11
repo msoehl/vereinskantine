@@ -22,7 +22,7 @@ const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true,
 const euro = (v) => `${Number(v || 0).toFixed(2).replace(".", ",")} €`;
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
 const num = (v) => Number(String(v).replace(",", "."));
-const isExpired = (v) => !v.redeemed_at && new Date(`${v.valid_until}T23:59:59`) < new Date();
+const isExpired = (v) => !v.redeemed_at && !!v.valid_until && new Date(`${v.valid_until}T23:59:59`) < new Date();
 const stateOf = (v) => (v.redeemed_at ? "redeemed" : isExpired(v) ? "expired" : "open");
 const STATES = [["all", "Alle"], ["open", "Offen"], ["redeemed", "Eingelöst"], ["expired", "Abgelaufen"]];
 
@@ -204,7 +204,7 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
               <tr key={v.id}>
                 <td data-label="Code" className="font-semibold text-sm whitespace-nowrap">{v.code}</td>
                 <td data-label="Verkauft" className="text-sm">{day(v.created_at)}</td>
-                <td data-label="Gültig bis" className={`text-sm ${isExpired(v) ? "text-red-500 font-semibold" : ""}`}>{day(v.valid_until)}</td>
+                <td data-label="Gültig bis" className={`text-sm ${isExpired(v) ? "text-red-500 font-semibold" : ""}`}>{v.valid_until ? day(v.valid_until) : "unbegrenzt"}</td>
                 <td data-label="Gutschein" className="text-sm">
                   <div className="min-w-0 max-sm:text-right">
                     <div>{v.product_name}</div>
@@ -280,12 +280,13 @@ const toPayload = (t) => ({
   name: t.name.trim(),
   price: num(t.price) || 0,
   fields: splitFields(t.fields),
+  valid_years: Number(t.valid_years),
   template: t.template,
   layout: t.layout,
 });
 const toForm = (t) => ({
   name: t.name || "", price: t.price ? String(t.price).replace(".", ",") : "",
-  fields: (t.fields || []).join(", "), template: t.template || "", layout: { ...LAYOUT, ...(t.layout || {}) },
+  fields: (t.fields || []).join(", "), valid_years: t.valid_years ?? 3, template: t.template || "", layout: { ...LAYOUT, ...(t.layout || {}) },
 });
 
 function VoucherTypes({ showToast }) {
@@ -353,6 +354,14 @@ function VoucherTypes({ showToast }) {
               <IconButton icon={Trash2} label={`Gutscheinart ${t.name || i + 1} entfernen`} danger onClick={() => setTypes((l) => l.filter((_, j) => j !== i))} />
             </div>
             <div><FieldLabel>Zusatzangaben (mit Komma getrennt, höchstens 6)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Fluggäste, Flugminuten" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
+            <div>
+              <FieldLabel>Gültigkeit</FieldLabel>
+              <select aria-label="Gültigkeit" style={{ margin: 0, maxWidth: "100%" }} value={t.valid_years} onChange={(e) => change(i, { valid_years: Number(e.target.value) })}>
+                <option value={0}>Ohne Ablaufdatum</option>
+                {[...new Set([1, 2, 3, 4, 5, 10, Number(t.valid_years)])].filter(Boolean).sort((a, b) => a - b)
+                  .map((n) => <option key={n} value={n}>{n} {n === 1 ? "Jahr" : "Jahre"}{n === 3 ? " (Standard)" : ""}</option>)}
+              </select>
+            </div>
             <div className="flex items-center gap-2 flex-wrap">
               <Button size="sm" onClick={() => design(i)}>Design bearbeiten</Button>
               <Button variant="secondary" size="sm" onClick={() => show(t)}>Vorschau</Button>
@@ -370,7 +379,7 @@ function VoucherTypes({ showToast }) {
 
       {editing && types[editing.index] && (
         <VoucherTemplateEditor title={types[editing.index].name.trim()} price={num(types[editing.index].price) || 0}
-          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={splitFields(types[editing.index].fields)}
+          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={splitFields(types[editing.index].fields)} validYears={Number(types[editing.index].valid_years)}
           showToast={showToast} onClose={() => setEditing(null)} onApply={applyDesign} />
       )}
 

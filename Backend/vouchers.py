@@ -162,7 +162,11 @@ def clean_voucher_type(t) -> Optional[dict]:
     layout["bg"] = _color(given.get("bg"), "")  # leer = Hintergrundbild zeigen
     layout["table_bg"] = _color(given.get("table_bg"), "#d9d9d9")
     layout["table_color"] = _color(given.get("table_color"), "#0f172a")
-    return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout}
+    years = number(t.get("valid_years"))
+    # Ohne Angabe drei Jahre wie die gesetzliche Verjährung, 0 = ohne Ablaufdatum
+    years = 3 if years is None else int(min(max(years, 0), 30))
+    return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout,
+            "valid_years": years}
 
 
 def validate_settings(setting: dict) -> None:
@@ -196,7 +200,7 @@ def _out(v: models.Voucher) -> dict:
             "phone": v.phone or "", "email": v.email or "", "extra": extra,
             "recipient_email": v.recipient_email or "", "mail_status": v.mail_status or "",
             "mail_error": v.mail_error or "", "created_at": v.created_at, "redeemed_at": v.redeemed_at,
-            "redeemed_by": v.redeemed_by or "", "valid_until": f"{v.created_at.year + 3}-12-31",
+            "redeemed_by": v.redeemed_by or "", "valid_until": v.valid_until,
             "vf_pending": v.vf_status != _vf_target(v), "vf_error": v.vf_error or ""}
 
 
@@ -371,7 +375,7 @@ def register(app, ctx) -> None:
     def read_form(body: dict) -> dict:
         """Angaben vom Terminal prüfen. Art und Preis kommen aus den Einstellungen, nie vom Client."""
         vt = voucher_type(body.get("voucher_type"))
-        form = {"product_name": vt["name"], "value": vt["price"]}
+        form = {"product_name": vt["name"], "value": vt["price"], "valid_years": vt["valid_years"]}
         for key, limit in (("buyer_name", 120), ("buyer_firstname", 60), ("buyer_lastname", 60),
                            ("recipient_name", 120), ("guest_name", 120), ("street", 120),
                            ("phone", 50), ("email", 200), ("recipient_email", 200)):
@@ -772,5 +776,6 @@ def register(app, ctx) -> None:
         sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": cfg["price"],
                   "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "Anna Beispiel",
                   "created_at": get_local_now(), "extra": [{"label": f, "value": "…"} for f in cfg["fields"]]}
+        sample["valid_until"] = models.Voucher(created_at=sample["created_at"], valid_years=cfg["valid_years"]).valid_until
         png = voucher_render.render_png(sample, str(ctx.read_settings().get("club_name") or ""), template_for(cfg))
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

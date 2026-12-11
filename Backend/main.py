@@ -321,6 +321,7 @@ def _migrate_db(db: Session):
         "ALTER TABLE vouchers ADD COLUMN vf_status INTEGER",
         "ALTER TABLE vouchers ADD COLUMN vf_error TEXT",
         "ALTER TABLE vouchers ADD COLUMN redeemed_by TEXT",
+        "ALTER TABLE vouchers ADD COLUMN valid_years INTEGER",
     ]
     for sql in migrations:
         try:

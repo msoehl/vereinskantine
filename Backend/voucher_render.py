@@ -60,9 +60,9 @@ def _draw_symbol(img: Image.Image, kind: str, x: float, y: float, size: float, c
 
 
 def _valid_until(v: dict) -> str:
-    """Drei Jahre ab Ende des Ausstellungsjahres, wie die gesetzliche Verjährung (§§ 195, 199 BGB)."""
-    created = v.get("created_at")
-    return f"31.12.{created.year + 3}" if hasattr(created, "year") else ""
+    """Ablaufdatum als TT.MM.JJJJ; leer, wenn der Gutschein unbegrenzt gilt."""
+    iso = v.get("valid_until") or ""
+    return ".".join(reversed(iso.split("-"))) if iso else ""
 
 
 def render_voucher(v: dict, club_name: str = "") -> Image.Image:
@@ -110,7 +110,8 @@ def render_voucher(v: dict, club_name: str = "") -> Image.Image:
     created = v.get("created_at")
     stamp = created.strftime("%d.%m.%Y") if hasattr(created, "strftime") else ""
     d.line([x, H - 250, right, H - 250], fill=(203, 213, 225), width=3)
-    d.text((x, H - 210), f"Ausgestellt am {stamp}, gültig bis {_valid_until(v)}. Bitte Code oder QR-Code vorzeigen.",
+    until = f", gültig bis {_valid_until(v)}" if _valid_until(v) else ""
+    d.text((x, H - 210), f"Ausgestellt am {stamp}{until}. Bitte Code oder QR-Code vorzeigen.",
            font=_font(38), fill=MUTED)
     return img
 

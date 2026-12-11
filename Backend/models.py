@@ -169,6 +169,13 @@ class Voucher(Base):
     redeemed_by     = Column(String, nullable=True)                # wer das Einlösen bestätigt hat
     vf_status       = Column(Integer, nullable=True)               # zuletzt an Vereinsflieger gemeldeter Status, leer = nicht übertragen
     vf_error        = Column(String, nullable=True)
+    valid_years     = Column(Integer, nullable=True)               # Gültigkeit beim Verkauf; 0 = unbegrenzt, leer = 3
+
+    @property
+    def valid_until(self) -> str:
+        """Letzter gültiger Tag (JJJJ-MM-TT), gerechnet ab Ende des Ausstellungsjahres; leer = unbegrenzt."""
+        years = 3 if self.valid_years is None else self.valid_years
+        return f"{self.created_at.year + years}-12-31" if years else ""
 
 
 class PendingVoucher(Base):
