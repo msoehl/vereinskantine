@@ -1,0 +1,378 @@
+# VereinsKantine – Handbuch
+
+## 1 Überblick
+
+VereinsKantine ist eine Kasse für Vereinsheime: Mitglieder melden sich am Touchscreen an und kaufen auf Guthaben, verwaltet wird alles im Browser. Sie läuft auf einem Raspberry Pi im Netz des Vereins.
+
+> **Vor dem Einsatz klären:** Eine technische Sicherheitseinrichtung (TSE) nach KassenSichV ist nicht eingebaut. Fragt Steuerberatung oder Finanzamt, ob ihr eine TSE oder eine Belegausgabe braucht, auch bei reinem Guthabenbetrieb. Es gibt keinen Support und keine Gewährleistung.
+
+| Wer | Darf | Zugang |
+| --- | --- | --- |
+| Mitglied | Einkaufen, eigenes Guthaben und Verlauf sehen | Kasse: RFID-Karte oder PIN |
+| Verwalter | Dashboard, Transaktionen, Produkte, Kategorien, Zusatzmodule | Verwaltung: Benutzername und Passwort |
+| Administrator | Alles, zusätzlich Benutzer, Status und Einstellungen | Verwaltung: Benutzername und Passwort |
+| Gast | Kaufen zum Gastpreis, bar oder mit Karte | Kasse, falls Gästeverkauf eingeschaltet ist |
+
+| Adresse | Wofür |
+| --- | --- |
+| `http://<IP-des-Pi>:8000/` | Verwaltung |
+| `http://<IP-des-Pi>:8000/kasse` | Kasse |
+| `http://<IP-des-Pi>:8000/tank` | Terminal an der Tankstelle (Zusatzmodul) |
+| `http://<IP-des-Pi>:8000/gutschein` | Gutschein-Terminal (Zusatzmodul) |
+
+## 2 Installation und Ersteinrichtung
+
+Die Installation ist ein Script, das den Pi als Kasse einrichtet.
+
+### 2.1 Voraussetzungen
+
+- Raspberry Pi mit Raspberry Pi OS (Desktop), möglichst nur als Kasse genutzt
+- Touchscreen
+- Internetverbindung, Git, Node.js 24 oder neuer mit npm
+- optional: RFID-Leser, Barcode-Scanner, Türschloss über GPIO-Relais, SumUp-Kartenleser
+
+### 2.2 Installieren
+
+```bash
+git clone https://github.com/msoehl/vereinskantine.git
+cd vereinskantine/kantine-web
+npm ci && npm run build
+cd ..
+bash raspi/install-rpi.sh
+```
+
+Das Script richtet einen Dienst, den Autologin und eingeschränkte root-Rechte ein. Am Ende **startet der Pi neu**.
+
+### 2.3 Erstmals einrichten
+
+1. Öffne `http://<IP-des-Pi>:8000/` an einem Gerät im selben Netz.
+2. Der Einrichtungsassistent fragt nach Vereinsname und Admin-Passwort. Mach das sofort, bis dahin gilt das Standardpasswort `admin`.
+3. Melde dich als `admin` mit deinem neuen Passwort an.
+4. Lege Kategorien und Produkte an, dann die Mitglieder (Kapitel 4 und 5).
+5. Gib dem Pi im Router eine feste IP-Adresse. Sonst werden ausgedruckte QR-Codes ungültig.
+
+Weitere Kassengeräte und Terminals aktivierst du einmalig mit dem Kassen-Token aus **Einstellungen → Geräte**.
+
+Das System nutzt unverschlüsseltes HTTP und ist nur für das lokale Netz gedacht. Gib den Port nicht ins Internet frei.
+
+## 3 Verkaufen an der Kasse
+
+Einkaufen geht in drei Schritten: anmelden, Produkte antippen, buchen. Das Geld wird vom Guthaben abgezogen.
+
+### 3.1 Anmelden
+
+- **Mit Karte:** RFID-Karte an den Leser halten. Beim ersten Mal legst du einen PIN fest und bestätigst ihn.
+- **Ohne Karte:** **Mit PIN anmelden** antippen, deinen Namen suchen, PIN eingeben.
+
+![Startbildschirm der Kasse](screenshot-kasse-login.png)
+
+*Abb. 1: Startbildschirm der Kasse*
+
+### 3.2 Einkaufen
+
+1. Oben eine Kategorie wählen und Produkte antippen. Mit Barcode-Scanner reicht es, den Artikel zu scannen.
+2. Rechts im Warenkorb Menge und Summe prüfen.
+3. Bezahlen antippen und auf „Buchung erfolgreich!“ warten.
+
+![Kasse mit Produkten und Warenkorb](screenshot-kasse-produkte.png)
+
+*Abb. 2: Produkte links, Warenkorb und Guthaben rechts*
+
+Nach 3 Minuten ohne Eingabe meldet die Kasse automatisch ab.
+
+### 3.3 Weitere Funktionen
+
+| Funktion | So geht's |
+| --- | --- |
+| Für ein anderes Mitglied kaufen | **Für andere kaufen** antippen und das Mitglied wählen. Im Protokoll steht, wer gebucht hat. |
+| Freigetränke | Kauft jemand einen Kasten, füllt das den Pool. Solange er gefüllt ist, sind passende Getränke mit **FREI** markiert. |
+| Verlauf ansehen | **Verlauf** zeigt deine letzten Transaktionen. |
+| PIN ändern | Im Menü **PIN ändern**: alten PIN, dann zweimal den neuen. |
+| Guthaben aufladen | **+ Aufladen** (wenn Kartenzahlung eingerichtet ist), Betrag wählen und den QR-Code mit dem Handy bezahlen. Sonst bucht es ein Administrator. |
+| Türschloss | Beim Anmelden öffnet es, beim Abmelden schließt es. Verwalter und Administratoren können es dauerhaft öffnen. |
+
+### 3.4 Gastverkauf
+
+1. Auf dem Startbildschirm **Gästeverkauf** antippen.
+2. Produkte wählen. Gäste sehen nur den Gastpreis.
+3. Zahlungsart wählen: bar, Kartenterminal oder QR-Code.
+4. Bei Barzahlung bestätigt ein Mitglied mit Karte oder PIN.
+
+Mit **Mitgliederpreis freigeben** kann ein Mitglied dem Gast die günstigeren Preise erlauben.
+
+> Erscheint „Keine Verbindung zum Server – Buchungen werden nicht gespeichert!“, dann nichts verkaufen, bis die Meldung weg ist.
+
+## 4 Verwaltung, Produkte und Preise
+
+Die Verwaltung öffnest du im Browser und meldest dich mit Benutzername und Passwort an. Nach 10 Minuten ohne Eingabe wirst du abgemeldet.
+
+Das **Dashboard** zeigt Umsatz von heute, Warnungen (negatives Guthaben, niedriger Bestand, Kasse offline), den Freigetränke-Pool und die verbundenen Kassen.
+
+![Dashboard der Verwaltung](screenshot-admin-dashboard.png)
+
+*Abb. 3: Dashboard*
+
+### 4.1 Kategorien anlegen
+
+Kategorien erscheinen an der Kasse als Reiter.
+
+1. **Kategorien** öffnen.
+2. Name eingeben, Farbe wählen, **Hinzufügen**.
+3. Die Reihenfolge änderst du am Computer, indem du eine Zeile mit der Maus ziehst.
+
+### 4.2 Produkte anlegen
+
+Unter **Produkte** legst du ein neues Produkt an. Name, Preis und Kategorie sind Pflicht.
+
+| Feld | Bedeutung |
+| --- | --- |
+| Preis € (Mitglied) | Wird vom Guthaben abgezogen |
+| Gastpreis € | Preis im Gastverkauf. Ohne Gastpreis können Gäste das Produkt nicht kaufen. |
+| MwSt. (%) | Steuersatz für die Auswertung |
+| EAN / Barcode | Zum Scannen an der Kasse. Mit **Scannen** direkt einlesen. |
+| Lagerbestand | Optional, zählt bei jedem Verkauf herunter |
+| Produktbild | Foto für die Kachel an der Kasse |
+
+![Produktliste](screenshot-admin-produkte.png)
+
+*Abb. 4: Produktliste, nach Kategorien geordnet*
+
+Ein Mitgliederpreis von 0 € mit gesetztem Gastpreis macht ein Produkt, das nur Gäste kaufen.
+
+### 4.3 Freigetränke
+
+1. Beim Kasten **Kasten-Produkt** einschalten und eintragen, wie viele Freigetränke er enthält (z. B. 24).
+2. Beim Getränk **Freigetränk** einschalten und unter **Aus Kasten-Pool(s) abziehen** den Kasten wählen.
+
+Kauft nun jemand den Kasten, sind so viele Getränke für alle kostenlos. Den Pool kannst du im Dashboard zurücksetzen.
+
+## 5 Mitglieder und Zugänge
+
+Mitglieder verwaltet nur ein Administrator unter **Benutzer**.
+
+![Benutzerliste](screenshot-admin-benutzer.png)
+
+*Abb. 5: Benutzerliste mit Guthaben*
+
+### 5.1 Mitglied anlegen
+
+1. **+ Neuer Benutzer** klicken.
+2. Benutzername eintragen.
+3. Optional eine Karte zuordnen: **Einlesen** klicken und die Karte innerhalb von 90 Sekunden an den Leser der **Kasse** halten.
+4. Optional E-Mail-Adresse eintragen.
+5. Rolle wählen. Verwalter und Administratoren brauchen ein Passwort mit mindestens 6 Zeichen und den Schalter **Admin-Zugang**.
+6. **Benutzer hinzufügen** klicken.
+
+Den PIN legt das Mitglied selbst an der Kasse fest.
+
+### 5.2 Viele Mitglieder auf einmal
+
+- **CSV importieren:** Datei wählen und angeben, wie die Spalten für Vorname und Nachname heißen. RFID und Mitgliedsnummer sind optional.
+- **Vereinsflieger importieren:** siehe Kapitel 10.
+
+### 5.3 Aufgaben im Alltag
+
+| Aufgabe | So geht's |
+| --- | --- |
+| Guthaben aufladen | Geldbörsen-Symbol, Betrag eingeben. Positiv lädt auf, negativ bucht ab. |
+| Kontoauszug ansehen | Beleg-Symbol, Monat wählen, bei Bedarf **Excel exportieren** |
+| PIN vergessen | Schlüssel-Symbol. Beim nächsten Anmelden wird ein neuer PIN festgelegt. |
+| Karte verloren | Mitglied bearbeiten, neue Karte einlesen oder das Feld leeren |
+| Überziehen erlauben oder begrenzen | Mitglied bearbeiten, **Maximales Minus-Guthaben** eintragen |
+| Ausgaben deckeln | Mitglied bearbeiten, **Monatsbudget** eintragen |
+| An der Kasse sperren | Mitglied bearbeiten, **Kasse aktiv** ausschalten |
+| Löschen | Papierkorb-Symbol. Lässt sich nicht rückgängig machen. |
+
+## 6 Umsätze, Storno und Abrechnung
+
+Alle Verkäufe stehen unter **Transaktionen**, nach Monaten geordnet.
+
+![Transaktionen](screenshot-admin-transaktionen.png)
+
+*Abb. 6: Buchungen eines Monats*
+
+- **Suchen:** nach Benutzer oder Produkt, filterbar nach Art der Buchung (Mitgliedskauf, Gastverkauf, für ein anderes Mitglied).
+- **Stornieren:** Buchung öffnen, **Transaktion stornieren** und bestätigen. Das lässt sich nicht rückgängig machen.
+- **Monatsabrechnung:** Monat wählen, **Monat als Excel**. Die Datei enthält alle Buchungen, verkaufte Mengen je Produkt, Umsätze je Mitglied, Gastverkäufe und eine Zusammenfassung.
+- **Tagesabschluss:** zeigt für einen Tag Gesamtumsatz, Barzahlungen, Guthabenzahlungen, Freigetränke, Mehrwertsteuer und Umsatz je Produkt und Kategorie. Auch als Excel exportierbar.
+
+**Kasse zählen:** Am Ende eines Tages mit Bargeld vergleichst du den Bestand mit den Barzahlungen im Tagesabschluss. Verkäufe von Veranstaltungen stehen dort nicht, sie haben eine eigene Abrechnung.
+
+## 7 Gutscheine
+
+Gutscheine (z. B. für Schnupperflüge) werden am eigenen Terminal verkauft, gedruckt oder per E-Mail verschickt. Das Modul schaltest du unter **Einstellungen** ein.
+
+### 7.1 Vorbereiten
+
+1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen.
+2. Mit **Design bearbeiten** Texte, Formen, QR-Code und euer Logo anordnen. Ein fertiges Design lässt sich auf andere Arten kopieren.
+3. Gültigkeit je Art einstellen. Standard ist der 31.12. drei Jahre nach Ausstellung, oder **Ohne Ablaufdatum**.
+4. Für den E-Mail-Versand unter **Gutscheine → E-Mail-Versand** den SMTP-Zugang eintragen.
+
+### 7.2 Verkaufen
+
+1. Terminal `/gutschein` öffnen, **Gutschein verkaufen**, Art wählen und ausfüllen.
+2. Bar oder mit Karte bezahlen. Barzahlung bestätigt ein Mitglied per Chip oder PIN.
+3. Gutschein drucken oder als PDF speichern.
+
+### 7.3 Einlösen
+
+1. Am Terminal **Gutschein einlösen** wählen.
+2. Code eintippen, scannen oder den QR-Code mit dem Handy fotografieren.
+3. Ein Mitglied bestätigt mit PIN oder Chip.
+
+In der Verwaltung siehst du alle verkauften Gutscheine als offen, eingelöst oder abgelaufen. Administratoren können ein versehentliches Einlösen zurücknehmen.
+
+## 8 Tankstelle
+
+Die Tankstelle erfasst Tankbelege für Flugzeuge, am Terminal oder mit dem eigenen Handy.
+
+### 8.1 Vorbereiten
+
+1. Modul unter **Einstellungen** einschalten.
+2. Unter **Tankstelle → Einstellungen** Kraftstoffsorten und Literpreise eintragen.
+3. Unter **Tankstelle → Flugzeuge** Kennzeichen anlegen (Verein, Privat oder Fremd).
+
+### 8.2 Tanken am Terminal
+
+1. Terminal `/tank` öffnen und Flugzeug wählen.
+2. Kraftstoff und Menge eingeben, entweder in Litern oder als Zählerstand nach dem Tanken.
+3. Als Pilot per Chip oder PIN bestätigen. Wer kein Mitglied ist, wählt **Kein Mitglied (Gast)** und trägt den Namen ein.
+
+### 8.3 Tanken mit dem Handy
+
+Einmalig: Unter **Tankstelle → Handy** den QR-Code erzeugen, **Aushang drucken** und an die Säule hängen. Dort muss WLAN sein.
+
+1. QR-Code scannen.
+2. Flugzeug und Menge eingeben. Mit **Zählwerk fotografieren** liest das Handy die Zahl selbst. Prüfe sie vor dem Speichern.
+3. Mit dem Kassen-PIN bestätigen.
+
+Gäste ohne Mitgliedskonto nutzen das Terminal.
+
+### 8.4 Abrechnen
+
+Unter **Tankstelle** siehst du die Belege je Monat und lädst sie mit **Excel** herunter. Mit Vereinsflieger bucht **Offene buchen** noch nicht übertragene Belege.
+
+## 9 Veranstaltungen
+
+Für Sommerfest und Co. bekommt jede Veranstaltung eine eigene Preisliste, und Helfer kassieren mit ihrem Handy.
+
+### 9.1 Vor dem Fest
+
+1. Modul unter **Einstellungen** einschalten.
+2. **Feste → Neue Veranstaltung**, Name eingeben.
+3. Preisliste aus den Kantinen-Artikeln (mit Gastpreisen) oder von einem früheren Fest übernehmen, oder leer anfangen.
+4. Preise anpassen und **Preisliste speichern**.
+
+### 9.2 Während des Fests
+
+1. Unter **Handys verbinden** den QR-Code zeigen. Das Handy muss im WLAN der Kantine sein, eine App ist nicht nötig.
+2. Der Helfer scannt, gibt seinen Namen ein und kassiert: Artikel antippen, **Kassieren**, bar (mit Wechselgeldrechner) oder Karte.
+3. Fehlbuchungen storniert der Helfer unter **Meine Kasse**.
+
+„Karte“ hält nur fest, wie bezahlt wurde. Den Betrag tippst du selbst in euer Kartenterminal.
+
+### 9.3 Nach dem Fest
+
+1. **Abrechnung** öffnen. Sie zeigt je Helfer, wie viel Bargeld abzugeben ist (ohne Wechselgeld vom Anfang), und die verkauften Artikel.
+2. Mit **Excel** herunterladen.
+3. **Veranstaltung beenden**. Der QR-Code wird ungültig, die Abrechnung bleibt.
+
+Fest-Verkäufe ändern weder Guthaben noch Lagerbestand.
+
+## 10 Anbindungen
+
+Vereinsflieger und SumUp sind optional und werden unter **Einstellungen → Integrationen** eingerichtet.
+
+### 10.1 Vereinsflieger
+
+Du brauchst einen Vereinsflieger-Account mit Administrator-Rechten.
+
+| Feld | Fundort in Vereinsflieger |
+| --- | --- |
+| Benutzername, Passwort | Dein Vereinsflieger-Zugang |
+| App-Key (32 Zeichen) | Mein Profil → API-Zugang |
+| Vereins-ID | Administration → Vereinsdaten |
+| Sachkonto | Administration → Finanzen → Sachkonten |
+| Geschäftsbereich (meist 1) | Administration → Finanzen → Geschäftsbereiche |
+
+1. Schalter **Vereinsflieger** einschalten, Daten eintragen, **Speichern**, **Verbindung testen**.
+2. Unter **Benutzer** auf **Vereinsflieger importieren** klicken.
+3. Unter **Produkte** auf **Artikel aus Vereinsflieger laden** klicken.
+
+Danach gilt:
+
+- Verkäufe werden sofort übertragen. Ohne Internet versucht die Kantine es alle 10 Minuten erneut. Wartende Buchungen stehen unter **Abgleich mit Vereinsflieger**.
+- Ein Storno wird mit negativer Menge zurückgebucht.
+- Der Mitglieder-Import legt Neue an, übernimmt geänderte Chips und deaktiviert Ausgetretene (außer Administratoren).
+- Auf Wunsch holt die Kantine stündlich den Lagerbestand.
+- Gastverkäufe werden mit Preis 0 übertragen.
+
+### 10.2 Kartenzahlung mit SumUp
+
+Du brauchst ein SumUp-Geschäftskonto, einen API-Schlüssel und für Zahlungen am Gerät ein SumUp-Terminal.
+
+1. Schlüssel unter [me.sumup.com](https://me.sumup.com/de-de/settings/api-keys) erstellen.
+2. Schalter **SumUp-Kartenzahlung** einschalten, API-Key, Händlercode und Terminal-ID eintragen, speichern, Verbindung testen.
+3. Unter **Einstellungen → Kasse** den Gästeverkauf und die gewünschten Zahlungsarten einschalten.
+4. Bei jedem Produkt für Gäste einen **Gastpreis** setzen.
+
+## 11 Einstellungen, Backup und Updates
+
+Nur Administratoren sehen **Einstellungen**. Änderungen mit Speichern-Knopf gelten erst nach dem Speichern.
+
+![Einstellungen](screenshot-admin-einstellungen.png)
+
+*Abb. 7: Einstellungen, Reiter Allgemein*
+
+| Einstellung | Wirkung |
+| --- | --- |
+| Vereinsname, Logo, Bildschirmschoner-Symbol | Aussehen von Kasse und Verwaltung |
+| Anmeldung per RFID-Karte | Ausgeschaltet geht die Anmeldung nur mit PIN |
+| Guthaben-System, Mindestguthaben | Prepaid-Guthaben der Mitglieder |
+| Gästeverkauf und Zahlungsarten | Bar, SumUp-Terminal, QR-Code. Mindestens eine muss aktiv sein. |
+| Lagerbestand verfolgen | Bestand zählt mit und warnt, wenn er niedrig ist |
+| Bestenliste | Wird auf dem Kassenbildschirm angezeigt |
+| Türschloss | GPIO-Pin und Relais-Typ, mit **Test öffnen** prüfen |
+| Tankstelle, Gutscheinverkauf, Veranstaltungen | Zusatzmodule, ab Werk aus |
+| Kassen-Geräte | Jedes weitere Gerät bekommt einen eigenen Token, einzeln widerrufbar |
+
+### 11.1 E-Mails
+
+Unter **Integrationen** richtest du das E-Mail-Konto des Vereins ein und prüfst es mit **Testmail**. Danach lassen sich einzeln einschalten: Warnung bei knappem Guthaben, monatlicher Kontoauszug an Mitglieder und ein Monatsbericht an den Vorstand.
+
+### 11.2 Backup
+
+Die Kantine sichert täglich Datenbank, Einstellungen und Bilder und behält die letzten 14 Stände. Unter **Einstellungen → System** kannst du zusätzlich auf einen USB-Stick oder per E-Mail sichern. Eine Kopie außerhalb des Pi ist wichtig, falls die Speicherkarte ausfällt.
+
+> **Wiederherstellen ersetzt alle Daten**: Mitglieder, Guthaben, Buchungen und Einstellungen. Alles nach dem Backup geht verloren. Der jetzige Stand wird vorher gesichert.
+
+Zugangsdaten für E-Mail und Schnittstellen sind nicht im Backup. Es enthält Mitgliederdaten, bewahre es entsprechend auf.
+
+### 11.3 Updates
+
+Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klicken oder tägliche automatische Updates einschalten (ab Werk aus). Vorher wird die Datenbank gesichert. Startet die neue Version nicht, kommt der alte Stand zurück.
+
+## 12 Probleme lösen
+
+| Problem | Lösung |
+| --- | --- |
+| Kasse zeigt „Keine Verbindung zum Server“ | Netzwerk prüfen. Unter **Status** den Server neu starten, sonst den Pi neu starten. |
+| Kasse fragt nach einem Kassen-Token | Token unter **Einstellungen → Geräte** kopieren und an der Kasse eingeben. |
+| „Unbekannte RFID“ | Die Karte ist niemandem zugeordnet. Unter **Benutzer** beim Mitglied einlesen. |
+| „Kasse für diesen Benutzer deaktiviert“ | Beim Mitglied **Kasse aktiv** einschalten. |
+| PIN vergessen | Administrator setzt den PIN unter **Benutzer** zurück. |
+| Gast kann ein Produkt nicht kaufen | Beim Produkt einen **Gastpreis** setzen. |
+| Gastverkauf lässt sich nicht abschließen | In den Einstellungen eine Zahlungsart einschalten. |
+| Handy erreicht die Kantine nicht (Fest, Tankstelle) | Handy ins Vereins-WLAN. Hat sich die IP des Pi geändert, neuen QR-Code erzeugen. |
+| Buchungen fehlen in Vereinsflieger | Unter **Einstellungen → Integrationen → Abgleich mit Vereinsflieger** die Fehlermeldung lesen. |
+
+### 12.1 Befehle auf dem Pi
+
+```bash
+sudo systemctl status kantine-kiosk
+sudo systemctl restart kantine-kiosk
+journalctl -u kantine-kiosk -f
+```
+
+Das Update-Protokoll liegt in `logs/autoupdate.log`.

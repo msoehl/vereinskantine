@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState, useCallback } from "react";
 import { AuthContext } from "./AuthContext";
 import { ConfirmProvider } from "./components/ui/confirm";
 import {
   Activity, ArrowLeftRight, LayoutDashboard, LogOut, Menu, Moon, Package, Settings, Sun, Tags, Users, X,
-  Fuel, Gift, PartyPopper,
+  Fuel, Gift, PartyPopper, BookOpen,
 } from "lucide-react";
 
 function CountdownTimer({ loggedIn, onTimeout }) {
@@ -111,10 +111,12 @@ import SettingsView from "./components/SettingsView";
 import CategoriesView from "./components/CategoriesView";
 import StatusView from "./components/StatusView";
 import TagesabschlussView from "./components/TagesabschlussView";
+// Handbuch samt Markdown-Bibliothek erst laden, wenn es jemand öffnet
+const HelpView = lazy(() => import("./components/HelpView"));
 // Sichtbare Views pro Rolle
 const VIEWS_BY_ROLE = {
-  Administrator: ["dashboard", "products", "transactions", "users", "categories", "fuel", "vouchers", "events", "settings", "status"],
-  Verwalter:     ["dashboard", "products", "transactions", "categories", "fuel", "vouchers", "events"],
+  Administrator: ["dashboard", "products", "transactions", "users", "categories", "fuel", "vouchers", "events", "settings", "status", "help"],
+  Verwalter:     ["dashboard", "products", "transactions", "categories", "fuel", "vouchers", "events", "help"],
 };
 
 export default function AdminPanel() {
@@ -974,6 +976,7 @@ const addProduct = async (payload) => {
     ...(eventEnabled ? [{ id: "events", label: "Feste", icon: PartyPopper }] : []),
     { id: "status",          label: "Status", icon: Activity },
     { id: "settings",        label: "Einstellungen", icon: Settings },
+    { id: "help",            label: "Hilfe", icon: BookOpen },
   ].filter(item => allowedViews.includes(item.id));
 
   if (setupNeeded) return <SetupWizard onComplete={() => {
@@ -1192,6 +1195,12 @@ const addProduct = async (payload) => {
 
       {view === "status" && (
         <StatusView />
+      )}
+
+      {view === "help" && (
+        <Suspense fallback={<p className="text-sm text-slate-500">Handbuch wird geladen…</p>}>
+          <HelpView />
+        </Suspense>
       )}
 
       </main>

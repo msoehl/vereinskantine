@@ -9,6 +9,8 @@ Kassensystem für Vereinsheime und Kantinen, gebaut für den Raspberry Pi. Mitgl
 >
 > **Keine TSE.** Eine technische Sicherheitseinrichtung nach KassenSichV ist nicht eingebaut. Kläre vor dem Einsatz mit Steuerberatung oder Finanzamt, ob du eine TSE oder eine Belegausgabe brauchst. Das kann auch bei reinem Guthabenbetrieb der Fall sein.
 
+Bedienung und Verwaltung beschreibt das [Handbuch](docs/HANDBUCH.md). In der Software findest du es unter **Hilfe**.
+
 ## Funktionen
 
 **Kasse**
