@@ -164,7 +164,7 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
         }
       >
         {fuelNames.length > 1 && (
-          <div className="px-4 sm:px-6 pt-4">
+          <div className="px-4 sm:px-6 py-4">
             <select aria-label="Nach Kraftstoff filtern" style={{ margin: 0 }} value={fuel} onChange={(e) => { setFuel(e.target.value); setPage(1); }}>
               <option value="">Alle Kraftstoffe</option>
               {fuelNames.map((n) => <option key={n} value={n}>{n}</option>)}
