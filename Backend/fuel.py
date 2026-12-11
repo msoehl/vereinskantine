@@ -3,6 +3,7 @@
 Die Routen werden über register() an die App gehängt; Anmeldung, Einstellungen und
 PIN-Prüfung kommen aus main.py.
 """
+import secrets
 import io
 import logging
 import math
@@ -20,6 +21,7 @@ import models
 import vereinsflieger
 from database import SessionLocal, get_db
 from models import get_local_now
+from phonelink import qr_link
 from textutil import clean_text, int_id, number
 
 logger = logging.getLogger(__name__)
@@ -345,6 +347,81 @@ def register(app, ctx) -> None:
             ctx.log_activity(db, "import", "aircraft", None, None,
                              f"{len(result)} Flugzeuge aus Tankbelegen angelegt", user)
         return {"created": [it["registration"] for it in result], "linked": linked}
+
+    # ── Tanken mit dem eigenen Handy ──
+    #
+    # An der Tanksäule hängt ein QR-Code. Sein Zugang erlaubt nur, einen Tankbeleg für ein
+    # Mitglied anzulegen, das sich mit seinem PIN ausweist – sonst nichts.
+
+    def phone_access(x_fuel_token: Optional[str] = Header(default=None)) -> None:
+        cfg = ctx.read_settings()
+        token = str(cfg.get("fuel_phone_token") or "")
+        if not (cfg.get("fuel_enabled") and token and x_fuel_token
+                and secrets.compare_digest(token.encode(), x_fuel_token.encode())):
+            raise HTTPException(status_code=401, detail="Dieser QR-Code ist nicht mehr gültig")
+
+    def set_phone_token(token: str) -> None:
+        with ctx.settings_update_lock:
+            cfg = ctx.read_settings()
+            cfg.pop("demo_mode", None)  # wird bei jedem Lesen neu gesetzt, nicht speichern
+            cfg["fuel_phone_token"] = token
+            ctx.write_settings(cfg)
+
+    @app.get("/fuel-phone")
+    def phone_link(origin: str, _: str = Depends(ctx.require_administrator)):
+        require_enabled()
+        token = ctx.read_settings().get("fuel_phone_token")
+        if not token:
+            return {"active": False}
+        return {"active": True, **qr_link(origin, f"/tanken#{token}")}
+
+    @app.post("/fuel-phone")
+    def new_phone_link(db: Session = Depends(get_db), user: str = Depends(ctx.require_administrator)):
+        require_enabled()
+        set_phone_token(secrets.token_urlsafe(18))
+        ctx.log_activity(db, "edit", "fuel_phone", None, None, "Tankstelle: neuer QR-Code für Handys", user)
+        return {"status": "ok"}
+
+    @app.delete("/fuel-phone")
+    def remove_phone_link(db: Session = Depends(get_db), user: str = Depends(ctx.require_administrator)):
+        require_enabled()
+        set_phone_token("")
+        ctx.log_activity(db, "delete", "fuel_phone", None, None, "Tankstelle: Handy-Zugang abgeschaltet", user)
+        return {"status": "ok"}
+
+    @app.get("/tank-api/state")
+    def phone_state(db: Session = Depends(get_db), _: None = Depends(phone_access)):
+        cfg = ctx.read_settings()
+        types = [{"name": t.get("name"), "price": number(t.get("price")) or 0} for t in cfg.get("fuel_types", [])]
+        aircraft = (db.query(models.Aircraft).filter(models.Aircraft.active.is_(True))
+                    .order_by(models.Aircraft.registration).all())
+        return {
+            "club": str(cfg.get("club_name") or ""),
+            "fuel_types": [{**t, "counter": _last_counter(db, t["name"])} for t in types],
+            "aircraft": [{"id": a.id, "registration": a.registration, "type": a.type,
+                          "fuel_type": a.fuel_type} for a in aircraft],
+        }
+
+    @app.get("/tank-api/members")
+    def phone_members(q: str, db: Session = Depends(get_db), _: None = Depends(phone_access)):
+        """Namenssuche statt Mitgliederliste: wer den QR-Code hat, soll nicht alle Namen abrufen."""
+        query = clean_text(q, 60).lower()
+        if len(query) < 2:
+            return []
+        users = db.query(models.User).filter(models.User.pos_enabled.is_(True)).order_by(models.User.username).all()
+        return [{"id": u.id, "username": u.username, "pin_set": bool(u.kassen_pin)}
+                for u in users if u.username != "Gästeverkauf" and query in u.username.lower()][:8]
+
+    @app.post("/tank-api/receipts")
+    def phone_receipt(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                      _: None = Depends(phone_access)):
+        if int_id(body.get("pilot_user_id")) is None or not body.get("pilot_pin"):
+            raise HTTPException(status_code=400, detail="Bitte wähle deinen Namen und gib deinen PIN ein")
+        allowed = ("aircraft_id", "registration", "customer_type", "fuel_type", "liters", "counter",
+                   "price_per_liter", "pilot_user_id", "pilot_pin", "force")
+        data = {k: body[k] for k in allowed if k in body}
+        data["receipt_no"] = next_receipt_number(db, None)["next"]
+        return create_fuel_receipt(data, background_tasks, db, None, None)
 
     # ── Tankbelege ──
 

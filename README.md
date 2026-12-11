@@ -117,6 +117,8 @@ Terminal unter `/tank`.
 2. Unter **Tankstelle → Flugzeuge** die Kennzeichen anlegen (Verein, Privat oder Fremd).
 3. Am Terminal Flugzeug, Kraftstoff und Menge eingeben. Mitglieder bestätigen sich als Pilot per Chip oder PIN.
 
+**Mit dem eigenen Handy:** Unter **Tankstelle → Handy** den QR-Code erzeugen, drucken und an die Tanksäule hängen. Piloten scannen ihn, wählen Flugzeug und Menge und bestätigen mit ihrem Kassen-PIN. Das Handy merkt sich Name und Flugzeug. Dafür braucht es WLAN an der Tankstelle, und der Raspberry Pi sollte im Router eine feste IP-Adresse bekommen, damit der ausgedruckte Code gültig bleibt. Gäste ohne Mitgliedskonto tragen weiterhin am Terminal ein.
+
 Im Admin-Panel siehst du die Tankbelege je Monat und exportierst sie als Excel-Datei. Die Übertragung der Belege an Vereinsflieger ist optional.
 
 ### Gutscheinverkauf

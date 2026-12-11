@@ -1348,7 +1348,7 @@ def _write_settings(data: dict) -> None:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
 # Geheimnisse aus settings.json, die GET /settings nie ausliefert
-_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", *report.SECRET_SETTINGS, *backup.SECRET_SETTINGS,
+_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", "fuel_phone_token", *report.SECRET_SETTINGS, *backup.SECRET_SETTINGS,
                          *notify.SECRET_SETTINGS)
 
 

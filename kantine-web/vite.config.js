@@ -51,6 +51,8 @@ export default defineConfig({
       '/vereinsflieger': 'http://localhost:8000',
       '/events':         'http://localhost:8000',
       '/fest-api':       'http://localhost:8000',
+      '/tank-api':       'http://localhost:8000',
+      '/fuel-phone':     'http://localhost:8000',
       '/logo-icon.svg':  'http://localhost:8000',
       '/ws':             { target: 'ws://localhost:8000', ws: true },
     },

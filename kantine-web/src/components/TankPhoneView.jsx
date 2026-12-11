@@ -1,0 +1,309 @@
+/* Tanken mit dem eigenen Handy (/tanken). Der Zugang kommt aus dem QR-Code an der Tanksäule.
+   Das Handy merkt sich Pilot und Flugzeug; gespeichert wird erst nach Eingabe des PINs. */
+import { useCallback, useEffect, useState } from "react";
+import { Flash, Message, PinDialog, S, T, btn, euro } from "./terminal/common";
+
+const TOKEN_KEY = "tankToken";
+const PILOT_KEY = "tankPilot";
+const AIRCRAFT_KEY = "tankAircraft";
+
+const num = (v) => Number(String(v).replace(",", "."));
+const fmt = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
+const digits = (v) => v.replace(/[^0-9.,]/g, "");
+
+function readToken() {
+  const fromLink = window.location.hash.slice(1);
+  if (fromLink) localStorage.setItem(TOKEN_KEY, fromLink);
+  return fromLink || localStorage.getItem(TOKEN_KEY) || "";
+}
+
+function stored(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
+const EMPTY = { fuel: "", liters: "", counter: "", price: "" };
+const BIG_INPUT = { ...S.input, height: 56, fontSize: 24, fontWeight: 700 };
+
+export default function TankPhoneView() {
+  const [token, setToken] = useState(readToken);
+  const [data, setData] = useState(null);
+  const [problem, setProblem] = useState(""); // "invalid" | "offline"
+  const [acId, setAcId] = useState(() => stored(AIRCRAFT_KEY));
+  const [otherReg, setOtherReg] = useState("");
+  const [other, setOther] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [pilot, setPilot] = useState(() => stored(PILOT_KEY));
+  const [pin, setPin] = useState(null); // { error } während der PIN-Eingabe
+  const [warnings, setWarnings] = useState(null); // { list, pin }
+  const [saved, setSaved] = useState(null);
+  const [flash, setFlash] = useState(null);
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  const api = useCallback(
+    (url, body) => fetch(url, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Fuel-Token": token, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    }),
+    [token]
+  );
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await api("/tank-api/state");
+      if (res.ok) { setData(await res.json()); setProblem(""); }
+      else setProblem(res.status === 401 ? "invalid" : "offline");
+    } catch {
+      setProblem("offline");
+    }
+  }, [api, token]);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const onHash = () => { setData(null); setProblem(""); setToken(readToken()); };
+    const onVisible = () => !document.hidden && load();
+    window.addEventListener("hashchange", onHash);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.removeEventListener("hashchange", onHash); document.removeEventListener("visibilitychange", onVisible); };
+  }, [load]);
+
+  if (!token) return <Message>Scanne den QR-Code an der Tanksäule mit der Kamera deines Handys.</Message>;
+  if (problem === "invalid") return <Message>Dieser QR-Code ist nicht mehr gültig. Scanne den aktuellen Code an der Tanksäule.</Message>;
+  if (!data) {
+    return problem
+      ? <Message>Keine Verbindung. Bist du im Vereins-WLAN? <button type="button" style={{ ...btn(true), display: "block", marginTop: 12 }} onClick={load}>Erneut versuchen</button></Message>
+      : <Message>Lade…</Message>;
+  }
+
+  const aircraft = data.aircraft.find((a) => !other && a.id === acId);
+  // Ohne eigene Wahl gilt der Kraftstoff des Flugzeugs, bei nur einer Sorte diese
+  const fuelName = form.fuel || data.fuel_types.find((f) => f.name === aircraft?.fuel_type)?.name
+    || (data.fuel_types.length === 1 ? data.fuel_types[0].name : "");
+  const fuel = data.fuel_types.find((f) => f.name === fuelName);
+  const lastCounter = fuel?.counter ?? null;
+  const fixedPrice = fuel?.price > 0 ? fuel.price : null;
+  const price = fixedPrice ?? num(form.price || 0);
+  const liters = num(form.liters);
+  const total = liters > 0 && price >= 0 ? Math.round(liters * price * 100) / 100 : 0;
+  // Zuletzt benutztes Flugzeug zuerst
+  const last = stored(AIRCRAFT_KEY);
+  const list = [...data.aircraft].sort((a, b) => (b.id === last) - (a.id === last));
+
+  const missing = !aircraft && !(other && otherReg.trim()) ? "Flugzeug wählen"
+    : !fuel ? "Kraftstoff wählen"
+    : !(liters > 0) ? "Liter eingeben"
+    : fixedPrice === null && form.price === "" ? "Preis eingeben"
+    : !pilot ? "Deinen Namen wählen"
+    : "";
+
+  /* Liter und Zählerstand hängen zusammen, sobald der letzte Zählerstand bekannt ist */
+  const onLiters = (value) => {
+    const l = digits(value);
+    set(lastCounter == null ? { liters: l } : { liters: l, counter: num(l) > 0 ? fmt(lastCounter + num(l)) : "" });
+  };
+  const onCounter = (value) => {
+    const counter = digits(value);
+    if (lastCounter == null) set({ counter });
+    else {
+      const diff = num(counter) - lastCounter;
+      set({ counter, liters: diff > 0 ? fmt(diff) : "" });
+    }
+  };
+
+  const save = async (code, force = false) => {
+    setFlash(null);
+    try {
+      const res = await api("/tank-api/receipts", {
+        aircraft_id: aircraft?.id ?? null, registration: aircraft ? "" : otherReg, customer_type: "foreign",
+        fuel_type: fuel.name, liters, price_per_liter: price,
+        counter: form.counter !== "" ? num(form.counter) : null,
+        pilot_user_id: pilot.id, pilot_pin: code, force,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (aircraft) localStorage.setItem(AIRCRAFT_KEY, JSON.stringify(aircraft.id));
+        localStorage.setItem(PILOT_KEY, JSON.stringify(pilot));
+        setPin(null);
+        setWarnings(null);
+        setSaved(body);
+        window.scrollTo(0, 0);
+      } else if (res.status === 409 && body.warnings) {
+        setPin(null);
+        setWarnings({ list: body.warnings, pin: code });
+      } else if (res.status === 401 && body.detail !== "Dieser QR-Code ist nicht mehr gültig") {
+        setWarnings(null);
+        setPin({ error: body.detail || "Falscher PIN" });
+      } else {
+        setPin(null);
+        setWarnings(null);
+        if (res.status === 401) setProblem("invalid");
+        else setFlash({ ok: false, text: typeof body.detail === "string" ? body.detail : "Speichern fehlgeschlagen" });
+      }
+    } catch {
+      setPin(null);
+      setWarnings(null);
+      setFlash({ ok: false, text: "Keine Verbindung. Bitte noch einmal versuchen. Falls der Beleg schon ankam, erscheint eine Warnung." });
+    }
+  };
+
+  const again = () => {
+    setSaved(null);
+    setForm(EMPTY);
+    setOther(false);
+    setOtherReg("");
+    setAcId(stored(AIRCRAFT_KEY));
+    load();
+  };
+
+  if (saved) {
+    return (
+      <div style={{ ...S.page, display: "flex" }}>
+        <div role="status" style={{ ...S.dialog, maxWidth: 380, textAlign: "center" }}>
+          <div style={{ fontSize: 48, color: "#4ade80", lineHeight: 1 }} aria-hidden="true">✓</div>
+          <h1 style={{ fontSize: 22, margin: "8px 0" }}>Beleg gespeichert</h1>
+          <p style={{ margin: "0 0 4px", fontSize: 18 }}>{saved.registration} · {fmt(saved.liters)} l {saved.fuel_type}</p>
+          <p style={{ margin: "0 0 4px", fontSize: 26, fontWeight: 700 }}>{euro(saved.total)}</p>
+          <p style={{ ...S.hint, margin: "0 0 16px" }}>{saved.pilot_name}{saved.receipt_no ? ` · Beleg ${saved.receipt_no}` : ""}</p>
+          <button type="button" style={{ ...btn(false), width: "100%" }} onClick={again}>Noch einen Beleg</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={S.page}>
+      <div style={{ ...S.inner, maxWidth: 480 }}>
+        <Flash flash={flash} onClose={() => setFlash(null)} />
+        <h1 style={{ margin: "0 0 12px", fontSize: 20 }}>Tanken · {data.club}</h1>
+
+        <section style={S.card}>
+          <h2 style={S.h}>Flugzeug</h2>
+          <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
+            {list.map((a) => (
+              <button key={a.id} type="button" aria-pressed={aircraft?.id === a.id} style={btn(aircraft?.id === a.id)}
+                onClick={() => { setOther(false); setAcId(a.id); setForm(EMPTY); }}>
+                {a.registration}
+                {a.type && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{a.type}</div>}
+              </button>
+            ))}
+            <button type="button" aria-pressed={other} style={btn(other)} onClick={() => { setOther(true); setForm(EMPTY); }}>Anderes</button>
+          </div>
+          {other && (
+            <input style={{ ...S.input, marginTop: 10 }} aria-label="Kennzeichen" placeholder="Kennzeichen, z. B. D-EABC" maxLength={20} autoFocus
+              value={otherReg} onChange={(e) => setOtherReg(e.target.value.toUpperCase())} />
+          )}
+        </section>
+
+        {data.fuel_types.length > 1 && (
+          <section style={S.card}>
+            <h2 style={S.h}>Kraftstoff</h2>
+            <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
+              {data.fuel_types.map((f) => (
+                <button key={f.name} type="button" aria-pressed={fuel?.name === f.name} style={btn(fuel?.name === f.name, T.amber)}
+                  onClick={() => set({ ...EMPTY, fuel: f.name })}>
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section style={S.card}>
+          <h2 style={S.h}>Menge</h2>
+          <label style={{ display: "block" }}>
+            <span style={S.label}>Liter</span>
+            <input style={BIG_INPUT} inputMode="decimal" value={form.liters} onChange={(e) => onLiters(e.target.value)} />
+          </label>
+          <label style={{ display: "block", marginTop: 10 }}>
+            <span style={S.label}>oder Zählerstand nach dem Tanken{lastCounter != null ? ` (vorher ${fmt(lastCounter)})` : " (freiwillig)"}</span>
+            <input style={S.input} inputMode="decimal" value={form.counter} onChange={(e) => onCounter(e.target.value)} />
+          </label>
+          {fuel && fixedPrice === null && (
+            <label style={{ display: "block", marginTop: 10 }}>
+              <span style={S.label}>€ pro Liter</span>
+              <input style={S.input} inputMode="decimal" value={form.price} onChange={(e) => set({ price: digits(e.target.value) })} />
+            </label>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 12 }}>
+            <span style={{ color: T.muted, fontSize: 14 }}>{fixedPrice !== null ? `${fuel.name} · ${fmt(fixedPrice)} €/l` : ""}</span>
+            <strong style={{ fontSize: 28 }} data-testid="total">{euro(total)}</strong>
+          </div>
+        </section>
+
+        <section style={S.card}>
+          <h2 style={S.h}>Pilot</h2>
+          {pilot ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0, fontSize: 20, fontWeight: 700, overflowWrap: "anywhere" }} data-testid="pilot">{pilot.username}</div>
+              <button type="button" style={btn(false)} onClick={() => { localStorage.removeItem(PILOT_KEY); setPilot(null); }}>Ändern</button>
+            </div>
+          ) : (
+            <PilotSearch api={api} onPick={setPilot} />
+          )}
+        </section>
+
+        <button type="button" disabled={!!missing} onClick={() => setPin({ error: "" })}
+          style={{ ...btn(true, T.green), width: "100%", minHeight: 60, fontSize: 20, opacity: missing ? 0.45 : 1 }}>
+          Speichern
+        </button>
+        {missing && <p style={{ ...S.hint, textAlign: "center", margin: "6px 0 0" }}>Noch offen: {missing}</p>}
+      </div>
+
+      {pin && <PinDialog name={pilot.username} error={pin.error} onSubmit={(code) => save(code)} onCancel={() => setPin(null)} />}
+
+      {warnings && (
+        <div style={S.overlay}>
+          <div role="alertdialog" aria-modal="true" aria-label="Bitte prüfen" style={{ ...S.dialog, maxWidth: 420 }}>
+            <h3 style={{ margin: "0 0 10px", color: "#fbbf24" }}>Bitte prüfen</h3>
+            {warnings.list.map((w, i) => <p key={i} style={{ margin: "0 0 8px" }}>{w}</p>)}
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button type="button" style={{ ...btn(false), flex: 1 }} onClick={() => setWarnings(null)}>Zurück</button>
+              <button type="button" style={{ ...btn(true, T.amber), flex: 1 }} onClick={() => save(warnings.pin, true)}>Trotzdem speichern</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PilotSearch({ api, onPick }) {
+  const [search, setSearch] = useState("");
+  const [matches, setMatches] = useState(null);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    setMatches(null);
+    if (search.trim().length < 2) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api(`/tank-api/members?q=${encodeURIComponent(search.trim())}`);
+        if (res.ok && current) setMatches(await res.json());
+      } catch { /* Verbindungsfehler zeigt sich beim Speichern */ }
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [search, api]);
+
+  const pick = (u) => {
+    if (u.pin_set) onPick({ id: u.id, username: u.username });
+    else setNotice(`${u.username} hat noch keinen PIN. Bitte zuerst an der Kasse einen anlegen.`);
+  };
+
+  return (
+    <>
+      <input style={S.input} aria-label="Deinen Namen suchen" placeholder="Deinen Namen eintippen …" autoComplete="off"
+        value={search} onChange={(e) => { setSearch(e.target.value); setNotice(""); }} />
+      {matches?.length > 0 && (
+        <div style={{ ...S.grid, marginTop: 8 }}>
+          {matches.map((u) => <button key={u.id} type="button" style={btn(false)} onClick={() => pick(u)}>{u.username}</button>)}
+        </div>
+      )}
+      {matches?.length === 0 && <p style={{ ...S.hint, margin: "8px 0 0" }}>Kein Mitglied gefunden.</p>}
+      {notice && <p role="alert" style={{ margin: "8px 0 0", color: "#fbbf24", fontSize: 14 }}>{notice}</p>}
+    </>
+  );
+}

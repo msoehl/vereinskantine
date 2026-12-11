@@ -6,14 +6,11 @@ tauchen nicht im Tagesabschluss der Kantine auf.
 Die Handys melden sich nicht an. Sie bekommen per QR-Code einen Zugang, der nur für dieses
 eine Fest gilt und mit dem Beenden des Fests ungültig wird. Der Schlüssel steht im Teil hinter
 dem # der Adresse und landet so in keinem Server-Log."""
-import base64
 import io
 import logging
 import re
 import secrets
-import socket
 from typing import Optional
-from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Response
 from sqlalchemy.exc import IntegrityError
@@ -22,6 +19,7 @@ from sqlalchemy.orm import Session
 import models
 from database import get_db
 from models import get_local_now
+from phonelink import qr_link
 from textutil import clean_text
 
 logger = logging.getLogger("kantine")
@@ -34,7 +32,6 @@ _MAX_ITEMS = 100
 _MAX_LINES = 50
 _MAX_AMOUNT = 999
 _MAX_PRICE_CENTS = 100_000
-_ORIGIN = re.compile(r"https?://[A-Za-z0-9.\-\[\]:]{1,200}")
 _CLIENT_ID = re.compile(r"[A-Za-z0-9\-]{8,64}")
 
 
@@ -103,32 +100,6 @@ def _event_out(event: models.Event) -> dict:
         "total": stats["total"],
         "count": stats["count"],
     }
-
-
-def _lan_ip() -> Optional[str]:
-    try:
-        # Es wird nichts gesendet; das System verrät so nur die eigene Adresse im Netz
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            ip = s.getsockname()[0]
-    except OSError:
-        return None
-    return None if ip.startswith("127.") else ip
-
-
-def _phone_origin(origin: str) -> tuple:
-    """Adresse für den QR-Code. Läuft das Admin-Panel direkt am Pi (localhost), wäre diese
-    Adresse für ein Handy nutzlos – dann steht dort die Adresse des Pi im WLAN.
-    Rückgabe: (Adresse, für Handys erreichbar)."""
-    if not _ORIGIN.fullmatch(origin or ""):
-        raise HTTPException(status_code=400, detail="Ungültige Adresse")
-    parts = urlsplit(origin)
-    if parts.hostname not in ("localhost", "127.0.0.1", "::1"):
-        return origin, True
-    ip = _lan_ip()
-    if not ip:
-        return origin, False
-    return f"{parts.scheme}://{ip}" + (f":{parts.port}" if parts.port else ""), True
 
 
 def register(app, ctx) -> None:
@@ -276,13 +247,7 @@ def register(app, ctx) -> None:
         event = get_event(db, event_id)
         if event.closed_at:
             raise HTTPException(status_code=400, detail="Die Veranstaltung ist beendet")
-        base, reachable = _phone_origin(origin)
-        url = f"{base}/fest#{event.token}"
-        import qrcode
-        buf = io.BytesIO()
-        qrcode.make(url, border=2).save(buf, format="PNG")
-        return {"url": url, "reachable": reachable,
-                "qr_image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
+        return qr_link(origin, f"/fest#{event.token}")
 
     @app.get("/events/{event_id}/export")
     def export_event(event_id: int, _: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
