@@ -46,7 +46,7 @@ from services import (
     adjust_balance,
     process_transaction,
     monthly_spent,
-    export_transaction_to_vereinsflieger,
+    refresh_stock_from_vereinsflieger,
     import_users_from_vereinsflieger,
     sync_articles_from_vereinsflieger,
 )
@@ -57,6 +57,7 @@ import report
 import backup
 import notify
 import events
+import vf_queue
 
 load_dotenv()
 
@@ -294,6 +295,7 @@ DEFAULT_SETTINGS: dict = {
     **backup.DEFAULT_SETTINGS,
     **notify.DEFAULT_SETTINGS,
     **events.DEFAULT_SETTINGS,
+    **vf_queue.DEFAULT_SETTINGS,
 }
 
 
@@ -1183,6 +1185,7 @@ _EDITABLE_SETTINGS = {
     "sumup_enabled", "sumup_terminal_enabled", "sumup_checkout_enabled", "guest_cash_enabled",
     "guest_member_price_enabled", "auto_update_enabled",
     *fuel.EDITABLE_SETTINGS, *vouchers.EDITABLE_SETTINGS, *events.EDITABLE_SETTINGS,
+    *vf_queue.EDITABLE_SETTINGS,
 }
 
 
@@ -1911,6 +1914,14 @@ def delete_transaction(
     db: Session = Depends(get_db),
     admin_user: str = Depends(_require_administrator),
 ):
+    # Solange storniert wird, darf der Verkauf nicht gleichzeitig an Vereinsflieger gehen
+    with vf_queue.locked():
+        result = _cancel_transaction(transaction_id, db, admin_user)
+    manager.broadcast_sync("users_changed")
+    return result
+
+
+def _cancel_transaction(transaction_id: int, db: Session, admin_user: str) -> dict:
     txn = db.get(Transaction, transaction_id)
     if not txn:
         raise HTTPException(status_code=404, detail="Transaktion nicht gefunden")
@@ -1950,12 +1961,12 @@ def delete_transaction(
             adjust_balance(db, txn_user.id, txn.total)
 
     db.delete(txn)
+    vf_queue.cancel(db, transaction_id)
     db.commit()
 
     log_activity(db, "delete", "transaction", transaction_id, str(transaction_id),
                  f'Transaktion #{transaction_id} storniert (€ {txn.total:.2f})',
                  user=admin_user)
-    manager.broadcast_sync("users_changed")
     return {"message": f"Transaktion #{transaction_id} storniert"}
 
 
@@ -2321,7 +2332,7 @@ def create_transaction(
             if _last_transaction.get(trans.user_id, (0, ""))[1] == items_key:
                 _last_transaction.pop(trans.user_id, None)
         raise HTTPException(status_code=400, detail=str(e))
-    background_tasks.add_task(export_transaction_to_vereinsflieger, trans, SessionLocal)
+    background_tasks.add_task(vf_queue.send_open, _read_settings(), _DEMO_MODE)
     manager.broadcast_sync("users_changed")
     return {"message": "Transaktion gespeichert", "transaction_id": txn_id}
 
@@ -2856,10 +2867,14 @@ def import_users_from_vereinsflieger_endpoint(request: Request, db: Session = De
         log_activity(db, "import", "user", None, None, f'{len(imported)} Demo-Benutzer importiert', user=admin_user)
         return {"imported": imported}
     try:
-        imported = import_users_from_vereinsflieger(db)
-        log_activity(db, "import", "user", None, None, f'{len(imported)} Benutzer von Vereinsflieger importiert', user=admin_user)
+        result = import_users_from_vereinsflieger(db)
+        summary = (f'Vereinsflieger-Abgleich: {len(result["created"])} neu, {len(result["updated"])} aktualisiert, '
+                   f'{len(result["deactivated"])} deaktiviert')
+        if result["deactivated"]:
+            summary += f' ({", ".join(result["deactivated"])})'
+        log_activity(db, "import", "user", None, None, summary[:500], user=admin_user)
         manager.broadcast_sync("users_changed")
-        return {"imported": imported}
+        return {"imported": result["created"], "updated": result["updated"], "deactivated": result["deactivated"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -3150,6 +3165,18 @@ report.register(app, _feature_context)
 backup.register(app, _feature_context)
 notify.register(app, _feature_context)
 events.register(app, _feature_context)
+
+
+def _refresh_vf_stock() -> None:
+    db = SessionLocal()
+    try:
+        if refresh_stock_from_vereinsflieger(db):
+            manager.broadcast_sync("products_changed")
+    finally:
+        db.close()
+
+
+vf_queue.register(app, _feature_context, _refresh_vf_stock)
 
 
 # SPA-Fallback: alle unbekannten GET-Routen liefern index.html (React Router)

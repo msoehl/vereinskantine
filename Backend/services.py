@@ -15,7 +15,10 @@ logger = logging.getLogger("kantine")
 from models import get_local_now
 import models, schemas
 from models import Transaction, TransactionItem, User, Product, FreedrinkPool
-from vereinsflieger import get_vereinsflieger_token, export_sale
+import vereinsflieger
+import vf_queue
+from textutil import number
+from vereinsflieger import get_vereinsflieger_token
 
 
 _SETTINGS_DEFAULTS: dict = {
@@ -128,7 +131,7 @@ def _user_lock(user_id: int) -> threading.Lock:
 
 def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
     """Save transaction to DB and apply pool logic. Returns transaction ID.
-    Vereinsflieger export is NOT done here — call export_transaction_to_vereinsflieger separately.
+    Für Vereinsflieger wird der Verkauf nur vorgemerkt; gesendet wird über vf_queue.send_open.
     """
     with _user_lock(trans.user_id):
         db_user = db.get(User, trans.user_id)
@@ -165,6 +168,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
                 raise ValueError(f"Nicht genug Guthaben. Aktuell: {current:.2f} €, Limit: {floor:.2f} €")
 
         # 2) group items by (product_id, price)
+        vf_lines = []
         for (product_id, _price), data in _group_items(trans.items).items():
             item = data["item"]
             amount = data["amount"]
@@ -179,6 +183,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
                 amount=amount,
             )
             db.add(db_item)
+            vf_lines.append((db_product, db_item.product_name, item.price, amount))
 
             # free drink pool logic + stock decrement
 
@@ -215,63 +220,34 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
                     db.rollback()
                     raise ValueError(f"Nicht genügend Freigetränke für „{db_product.name}“ verfügbar")
 
+        if _vereinsflieger_enabled_from_settings():
+            vf_queue.enqueue(db, db_trans.id, db_user, vf_lines, trans.comment)
+
         db.commit()
         return int(db_trans.id)
 
 
-def export_transaction_to_vereinsflieger(trans: schemas.TransactionIn, db_factory: Any) -> None:
-    """Export transaction items to Vereinsflieger in the background.
-    Uses its own DB session so it can run independently after the HTTP response.
-    """
-    if not _vereinsflieger_enabled_from_settings():
-        return
-
-    db: Session = db_factory()
-    try:
-        db_user = db.query(User).filter(User.id == trans.user_id).first()
-
-        is_gastverkauf = db_user and db_user.username == "Gästeverkauf"
-        if is_gastverkauf:
-            memberid = (
-                int(db_user.ext_memberid)
-                if db_user.ext_memberid is not None
-                else None
-            )
-        else:
-            memberid = (
-                int(db_user.ext_memberid) if db_user and db_user.ext_memberid is not None else None
-            )
-
-        if not memberid:
-            return
-
-        accesstoken = get_vereinsflieger_token()
-
-        for (product_id, _price), data in _group_items(trans.items).items():
-            item = data["item"]
-            amount = data["amount"]
-            if item.price == 0:
-                comment = "Kantinenkauf: (Bestand - Freigetränk)"
-            elif trans.comment:
-                comment = trans.comment
-            else:
-                comment = "Kantinenkauf: " + get_local_now().strftime("%H:%M:%S")
-            try:
-                price = 0 if is_gastverkauf else item.price
-                export_sale(accesstoken, product_id, amount, price, memberid, comment, db)
-            except Exception as e:
-                logger.error(f"Vereinsflieger Export fehlgeschlagen für Produkt {product_id}: {e}")
-    except Exception as e:
-        logger.error(f"Vereinsflieger Hintergrund-Export abgebrochen: {e}")
-    finally:
-        db.close()
+def _rfid_of(member: dict) -> Optional[str]:
+    for key in member.get("keymanagement", []) or []:
+        if isinstance(key, dict) and key.get("title") == "Schlüssel 2":
+            return str(key.get("keyname") or "").strip() or None
+    return None
 
 
-def import_users_from_vereinsflieger(db: Session) -> List[str]:
-    """Importiert alle Mitglieder mit der Rolle "VereinsKantine" aus Vereinsflieger.
+def _has_left(member: dict) -> bool:
+    end = str(member.get("memberend") or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", end) or end.startswith("0000"):
+        return False
+    return end < get_local_now().date().isoformat()
 
-    RFID wird übernommen wenn vorhanden, ist aber keine Pflicht.
-    Bereits existierende Benutzernamen werden übersprungen.
+
+def import_users_from_vereinsflieger(db: Session) -> dict:
+    """Gleicht die Mitglieder mit Vereinsflieger ab.
+
+    Neu angelegt werden Mitglieder mit der Rolle "VereinsKantine". Bei vorhandenen werden ein
+    geänderter Chip übernommen und fehlende Angaben ergänzt. Wer ausgetreten ist (Austrittsdatum
+    in der Vergangenheit), wird deaktiviert – außer Administratoren.
+    Rückgabe: {"created": [Namen], "updated": [Namen], "deactivated": [Namen]}.
     """
     base_url = "https://www.vereinsflieger.de/interface/rest"
     accesstoken = get_vereinsflieger_token()
@@ -284,54 +260,64 @@ def import_users_from_vereinsflieger(db: Session) -> List[str]:
 
     if not isinstance(raw_data, dict):
         raise ValueError("Mitgliederliste ist kein Dictionary")
-    members = list(raw_data.values())
+    members = [m for m in raw_data.values() if isinstance(m, dict)]
 
-    created_users: List[str] = []
+    result: dict = {"created": [], "updated": [], "deactivated": []}
     for m in members:
-        if not isinstance(m, dict):
+        firstname = str(m.get("firstname") or "").strip()
+        lastname = str(m.get("lastname") or "").strip()
+        username = f"{firstname} {lastname}".strip()
+        raw_id = str(m.get("memberid") or "").strip()
+        memberid = int(raw_id) if raw_id.isdigit() and int(raw_id) > 0 else None
+        by_id = db.query(User).filter(User.ext_memberid == memberid).first() if memberid else None
+        # Das Gästekonto trägt oft eine Mitgliedsnummer für die Buchung – es ist kein Mitglied
+        if by_id and by_id.username == "Gästeverkauf":
+            by_id = None
+
+        if _has_left(m):
+            # Nur über die Mitgliedsnummer: bei Namensgleichheit träfe es sonst den Falschen
+            if by_id and by_id.role != "Administrator" and (by_id.pos_enabled or by_id.admin_enabled):
+                by_id.pos_enabled = False
+                by_id.admin_enabled = False
+                result["deactivated"].append(by_id.username)
             continue
+
         roles = m.get("roles", [])
         if not isinstance(roles, list) or "VereinsKantine" not in roles:
             continue
-        firstname = m.get("firstname", "").strip()
-        lastname = m.get("lastname", "").strip()
-        if not firstname or not lastname:
+        if not firstname or not lastname or not m.get("uid"):
             continue
-        username = f"{firstname} {lastname}"
-        uid = m.get("uid")
-        if not uid:
-            continue
-        rfid = None
-        keymanagement = m.get("keymanagement", []) or []
-        for key in keymanagement:
-            if key.get("title") == "Schlüssel 2":
-                candidate = str(key.get("keyname") or "").strip()
-                if candidate:
-                    rfid = candidate
-                break
+        rfid = _rfid_of(m)
         email = str(m.get("email") or "").strip()
         if not re.fullmatch(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+", email):
             email = None
-        existing = db.query(User).filter_by(username=username).first()
-        if existing:
-            if email and not existing.email:  # fehlende Adresse nachtragen, vorhandene nie überschreiben
-                existing.email = email
+
+        user = by_id or db.query(User).filter_by(username=username).first()
+        if user:
+            changed = False
+            if rfid and rfid != user.rfid:
+                owner = db.query(User).filter_by(rfid=rfid).first()
+                if not owner:
+                    user.rfid = rfid
+                    changed = True
+            if email and not user.email:  # fehlende Adresse nachtragen, vorhandene nie überschreiben
+                user.email = email
+                changed = True
+            if memberid and not user.ext_memberid:
+                user.ext_memberid = memberid
+                changed = True
+            if changed:
+                db.flush()
+                result["updated"].append(user.username)
             continue
         # RFID-Eindeutigkeitscheck: schon vergeben → nicht setzen
         if rfid and db.query(User).filter_by(rfid=rfid).first():
             rfid = None
-        user = User(
-            username=username,
-            rfid=rfid,
-            password=None,
-            ext_memberid=m.get("memberid"),
-            email=email,
-        )
-        db.add(user)
+        db.add(User(username=username, rfid=rfid, password=None, ext_memberid=memberid, email=email))
         db.flush()  # gleichnamige Mitglieder sonst doppelt → IntegrityError beim Commit
-        created_users.append(username)
+        result["created"].append(username)
     db.commit()
-    return created_users
+    return result
 
 
 def sync_articles_from_vereinsflieger(db: Session) -> int:
@@ -340,6 +326,7 @@ def sync_articles_from_vereinsflieger(db: Session) -> int:
     Only articles matching the configured account are processed.
     Returns the number of articles added/updated.
     """
+    with_stock = bool(_get_settings().get("vereinsflieger_stock_enabled"))
     base_url = "https://www.vereinsflieger.de/interface/rest"
     account = os.getenv("VEREINSFLIEGER_ACC") or os.getenv("VFL_ACC")
     accesstoken = get_vereinsflieger_token()
@@ -370,38 +357,53 @@ def sync_articles_from_vereinsflieger(db: Session) -> int:
             continue
         name = art.get("designation")
         category = art.get("description")
-        prices = art.get("prices")
-        if not isinstance(prices, list) or len(prices) == 0:
+        current = vereinsflieger.current_price(art.get("prices"))
+        if not current:
             continue
-        first_price = prices[0]
-        if not isinstance(first_price, dict) or "unitprice" not in first_price:
+        price = number(current["unitprice"])
+        if price is None or price < 0:
             continue
-        price = first_price["unitprice"]
+        salestax = number(current.get("salestax"))
+        if salestax is None:
+            salestax = 7
         existing = db.query(Product).filter_by(name=name).first()
         if existing:
             existing.price = price  # type: ignore[assignment]
             existing.category = category  # type: ignore[assignment]
             existing.vereinsflieger_articleid = art.get("articleid")  # type: ignore[assignment]
-            sp = art.get("prices")
-            if isinstance(sp, list) and len(sp) > 0 and isinstance(sp[0], dict):
-                existing.salestax = sp[0].get("salestax", 7)  # type: ignore[assignment]
-            else:
-                existing.salestax = 7  # type: ignore[assignment]
+            existing.salestax = salestax  # type: ignore[assignment]
         else:
-            sp = art.get("prices")
-            salestax_val = 7
-            if isinstance(sp, list) and len(sp) > 0 and isinstance(sp[0], dict):
-                salestax_val = sp[0].get("salestax", 7)
-            db.add(
-                Product(
-                    name=name,
-                    price=price,
-                    category=category,
-                    salestax=salestax_val,
-                    vereinsflieger_articleid=art.get("articleid"),
-                )
-            )
+            existing = Product(name=name, price=price, category=category, salestax=salestax,
+                               vereinsflieger_articleid=art.get("articleid"))
+            db.add(existing)
             db.flush()  # doppelte Bezeichnung in der Liste → beim zweiten Mal aktualisieren
+        if with_stock:
+            _apply_stock(db, existing, art)
         synced_count += 1
     db.commit()
     return synced_count
+
+
+def _apply_stock(db: Session, product: Product, article: dict) -> bool:
+    """Übernimmt den Bestand eines Bestandsartikels. Noch nicht übertragene Verkäufe kennt
+    Vereinsflieger nicht, sie werden abgezogen."""
+    stock = number(article.get("stock"))
+    if str(article.get("stockarticle")) != "1" or stock is None:
+        return False
+    new = max(0, int(stock) - vf_queue.open_amount(db, product.id))
+    changed = new != product.stock
+    product.stock = new
+    return changed
+
+
+def refresh_stock_from_vereinsflieger(db: Session) -> int:
+    """Holt nur die Lagerbestände der verknüpften Produkte. Rückgabe: Anzahl Änderungen."""
+    articles = {str(a.get("articleid")): a for a in vereinsflieger.fetch_articles(get_vereinsflieger_token())}
+    changed = 0
+    products = db.query(Product).filter(Product.vereinsflieger_articleid.isnot(None), Product.deleted_at.is_(None))
+    for product in products.all():
+        article = articles.get(str(product.vereinsflieger_articleid))
+        if article and _apply_stock(db, product, article):
+            changed += 1
+    db.commit()
+    return changed

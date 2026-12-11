@@ -1,0 +1,97 @@
+import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { useAuth } from "../AuthContext";
+import { SectionCard } from "./ui/section-card";
+import { Button } from "./ui/button";
+import { IconButton } from "./ui/icon-button";
+import { useConfirm } from "./ui/confirm";
+import { apiError } from "./ui/list-helpers";
+import ToggleSwitch from "./ToggleSwitch";
+
+const when = (ts) => new Date(ts).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/* Abgleich mit Vereinsflieger: wartende Kantinenverkäufe und Lagerbestand */
+export default function VereinsfliegerSync() {
+  const authFetch = useAuth();
+  const confirm = useConfirm();
+  const [queue, setQueue] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null); // { ok, text }
+
+  const load = async () => {
+    const [q, s] = await Promise.all([authFetch("/vereinsflieger/queue"), fetch("/settings")]);
+    if (q.ok) setQueue(await q.json());
+    if (s.ok) setSettings(await s.json());
+  };
+  useEffect(() => { load().catch(() => {}); }, []);
+
+  const send = async () => {
+    setBusy(true);
+    setMessage(null);
+    const res = await authFetch("/vereinsflieger/queue/send", { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      setQueue(data);
+      setMessage(data.open
+        ? { ok: false, text: `${data.sent} übertragen, ${data.open} ${data.open === 1 ? "wartet" : "warten"} noch.` }
+        : { ok: true, text: `${data.sent} übertragen.` });
+    } else setMessage({ ok: false, text: await apiError(res, "Übertragung fehlgeschlagen.") });
+    setBusy(false);
+  };
+
+  const discard = async (entry) => {
+    if (!(await confirm({
+      title: "Eintrag verwerfen?",
+      message: `${entry.amount}× ${entry.product} wird dann nicht nach Vereinsflieger gebucht. Du musst das dort selbst nachtragen.`,
+      confirmLabel: "Verwerfen", danger: true,
+    }))) return;
+    const res = await authFetch(`/vereinsflieger/queue/${entry.id}`, { method: "DELETE" });
+    if (res.ok) setQueue(await res.json());
+    else setMessage({ ok: false, text: await apiError(res, "Verwerfen fehlgeschlagen.") });
+  };
+
+  const toggleStock = async () => {
+    const value = !settings.vereinsflieger_stock_enabled;
+    const res = await authFetch("/settings", { method: "POST", body: JSON.stringify({ vereinsflieger_stock_enabled: value }) });
+    if (res.ok) setSettings({ ...settings, vereinsflieger_stock_enabled: value });
+  };
+
+  if (!queue || !settings) return null;
+  return (
+    <SectionCard title="Abgleich mit Vereinsflieger"
+      description="Verkäufe werden sofort übertragen. Klappt das nicht, versucht die Kantine es alle zehn Minuten erneut.">
+      <p className="text-sm m-0 mb-2" data-testid="vf-queue">
+        {queue.open
+          ? <strong className="text-amber-600">{queue.open === 1 ? "1 Buchung wartet" : `${queue.open} Buchungen warten`} auf die Übertragung.</strong>
+          : "Alle Verkäufe sind übertragen."}
+      </p>
+      {queue.entries.length > 0 && (
+        <ul className="list-none m-0 mb-3 p-0 max-w-xl divide-y divide-slate-200 dark:divide-slate-800">
+          {queue.entries.map((e) => (
+            <li key={e.id} className="flex items-start gap-2 py-2 text-sm">
+              <span className="flex-1 min-w-0">
+                <span className="block break-words">{when(e.time)} · {e.amount}× {e.product} · Mitglied {e.memberid}</span>
+                {e.error && <span className="block text-red-500 text-xs break-words">{e.error}</span>}
+              </span>
+              <IconButton icon={Trash2} danger label={`${e.product} verwerfen`} onClick={() => discard(e)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-2 flex-wrap mb-4">
+        {queue.open > 0 && <Button size="sm" disabled={busy} onClick={send}>{busy ? "Übertrage…" : "Jetzt übertragen"}</Button>}
+        {message && <span role="status" className={`text-sm ${message.ok ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{message.text}</span>}
+      </div>
+
+      <ToggleSwitch checked={!!settings.vereinsflieger_stock_enabled} onChange={toggleStock}>
+        Lagerbestand aus Vereinsflieger übernehmen
+      </ToggleSwitch>
+      <p className="text-xs text-slate-400 mt-2 mb-0 max-w-xl">
+        Stündlich wird der Bestand aller Bestandsartikel geholt und der Bestand in der Kantine überschrieben.
+        {!settings.stock_enabled && " Damit er angezeigt wird, schalte unter Funktionen den Lagerbestand ein."}
+        {" "}Gästeverkäufe zählen in Vereinsflieger nur, wenn das Gästekonto eine Mitgliedsnummer hat.
+      </p>
+    </SectionCard>
+  );
+}

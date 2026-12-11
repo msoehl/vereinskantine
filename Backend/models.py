@@ -233,3 +233,23 @@ class EventSaleLine(Base):
     name = Column(String, nullable=False)
     price_cents = Column(Integer, nullable=False)
     amount = Column(Integer, nullable=False)
+
+
+class VfSale(Base):
+    """Kantinenverkauf, der nach Vereinsflieger gebucht werden soll (siehe vf_queue.py)."""
+    __tablename__ = "vf_sales"
+    id = Column(Integer, primary_key=True)
+    transaction_id = Column(Integer, nullable=True, index=True)
+    reverses = Column(Integer, nullable=True)  # Gegenbuchung zu diesem Eintrag
+    product_id = Column(Integer, nullable=True)
+    product_name = Column(String, nullable=False)
+    amount = Column(Integer, nullable=False)
+    price = Column(Float, nullable=False)
+    salestax = Column(Float, nullable=True)
+    memberid = Column(Integer, nullable=False)
+    comment = Column(String, nullable=False)
+    bookingdate = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    sent_at = Column(DateTime, nullable=True, index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    error = Column(String, nullable=True)

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import ToggleSwitch from "./ToggleSwitch";
 import UpdateSection from "./UpdateSection";
 import { MailSettings, MemberMailSettings, ReportSettings } from "./EmailSettings";
+import VereinsfliegerSync from "./VereinsfliegerSync";
 import BackupSettings from "./BackupSettings";
 import { Button } from "./ui/button";
 import { Modal, ModalBody } from "./ui/modal";
@@ -809,6 +810,8 @@ export default function SettingsView({
           </div>
         </SectionCard>
       )}
+
+      {!isDemo && useVereinsfl && <VereinsfliegerSync />}
 
       {/* ── SumUp ── */}
       {sumupEnabled && (

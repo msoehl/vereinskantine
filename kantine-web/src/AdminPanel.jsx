@@ -369,7 +369,10 @@ const saveScreensaverIcon = (icon) => {
     const res = await fetch("/import-users/vereinsflieger", { method: "POST", headers: adminHeaders() });
     if (res.ok) {
       const result = await res.json();
-      showToast(`${result.imported.length} Benutzer importiert.`);
+      const parts = [`${result.imported.length} neu`];
+      if (result.updated?.length) parts.push(`${result.updated.length} aktualisiert`);
+      if (result.deactivated?.length) parts.push(`${result.deactivated.length} ausgetreten und deaktiviert`);
+      showToast(`Mitglieder abgeglichen: ${parts.join(", ")}.`);
       fetchUsers();
     } else {
       showToast("Fehler beim Import.", "error");

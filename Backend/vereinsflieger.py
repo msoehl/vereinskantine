@@ -67,59 +67,37 @@ def get_vereinsflieger_token() -> str:
     return updated_token
 
 
-def export_sale(
-    accesstoken: str,
-    product_id: int,
-    amount: int,
-    price: float,
-    memberid: int,
-    comment: str,
-    db: Session,
-) -> None:
-    """Send a sale record to Vereinsflieger."""
-    product = db.query(Product).filter(Product.id == product_id).first()
-    salestax = product.salestax if product else 7
-    articleid = product.vereinsflieger_articleid if product else str(product_id)
-
-    payload = {
-        "accesstoken": accesstoken,
-        "bookingdate": datetime.now(timezone.utc).date().isoformat(),
-        "articleid": articleid,
-        "amount": amount,
-        "memberid": int(memberid),
-        "comment": comment,
-        "spid": int(_getenv("VEREINSFLIEGER_SPHERE") or "1"),
-        "totalprice": price * amount,
-        "salestax": salestax,
-    }
-
+def send_sale(accesstoken: str, fields: dict) -> Optional[str]:
+    """Legt einen Verkauf an (sale/add). Gibt None bei Erfolg, sonst die Fehlermeldung zurück."""
     try:
-        response = requests.post(
-            "https://www.vereinsflieger.de/interface/rest/sale/add",
-            json=payload,
-            timeout=_TIMEOUT,
-        )
+        response = requests.post("https://www.vereinsflieger.de/interface/rest/sale/add",
+                                 json={"accesstoken": accesstoken, **fields}, timeout=_TIMEOUT)
         if response.status_code == 200:
-            logger.debug(f"Vereinsflieger Export Antwort: {response.status_code}")
-            return
-        error = f"HTTP {response.status_code}: {response.text[:200]}"
+            return None
+        return f"HTTP {response.status_code}: {response.text[:200]}"
     except Exception as e:
-        error = str(e)
-    # Fehlgeschlagene Buchung im Aktivitätsprotokoll sichtbar machen, damit sie nachgebucht werden kann
-    name = product.name if product else f"Produkt {product_id}"
-    logger.error(f"Vereinsflieger Export fehlgeschlagen ({name} x{amount}, Mitglied {memberid}): {error}")
-    try:
-        db.add(models.ActivityLog(
-            action_type="export_error",
-            entity_type="transaction",
-            entity_name=name,
-            description=f"Vereinsflieger-Export fehlgeschlagen: {name} x{amount} für Mitglied {memberid} – {error}",
-            timestamp=models.get_local_now(),
-        ))
-        db.commit()
-    except Exception as log_err:
-        db.rollback()
-        logger.error(f"Export-Fehler konnte nicht protokolliert werden: {log_err}")
+        return str(e)
+
+
+def current_price(prices, today: Optional[str] = None) -> Optional[dict]:
+    """Der heute gültige Eintrag aus der Preisliste eines Artikels. Gilt keiner, dann der zuletzt
+    gültige, bei nur künftigen Preisen der nächste. None, wenn es keinen Preis gibt."""
+    today = today or datetime.now().date().isoformat()
+    if isinstance(prices, dict):
+        prices = list(prices.values())
+    entries = [p for p in prices or [] if isinstance(p, dict) and p.get("unitprice") not in (None, "")]
+    if not entries:
+        return None
+
+    def day(p: dict, key: str) -> str:
+        value = str(p.get(key) or "")[:10]
+        return "" if value.startswith("0000") else value
+
+    started = [p for p in entries if day(p, "validfrom") <= today]
+    valid = [p for p in started if not day(p, "validto") or day(p, "validto") >= today]
+    if valid or started:
+        return max(valid or started, key=lambda p: day(p, "validfrom"))
+    return min(entries, key=lambda p: day(p, "validfrom"))
 
 
 def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid: int, comment: str,

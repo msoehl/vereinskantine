@@ -623,7 +623,7 @@ def register(app, ctx) -> None:
             if len(last) == 2 and last[1].lower() in suffixes:
                 base, ctype = last[0].strip(), suffixes[last[1].lower()]
             try:
-                price = number((a.get("prices") or [{}])[0].get("unitprice")) or 0.0
+                price = number((vereinsflieger.current_price(a.get("prices")) or {}).get("unitprice")) or 0.0
             except (AttributeError, IndexError, KeyError, TypeError):
                 price = 0.0
             current = assigned.get(aid)
