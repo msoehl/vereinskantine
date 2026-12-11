@@ -568,10 +568,52 @@ def register(app, ctx) -> None:
         return Response(render(v, "pdf"), media_type="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="{v.code}.pdf"', "Cache-Control": "no-store"})
 
+    def by_code(db: Session, raw) -> models.Voucher:
+        """Sucht auch bei Kleinschreibung, fehlendem „GS-“ oder einem Scanner mit anderer Tastaturbelegung."""
+        letters = re.sub(r"[^A-Za-z0-9]", "", clean_text(raw, 40)).upper()
+        if len(letters) == 10 and letters.startswith("GS"):
+            letters = letters[2:]
+        v = db.query(models.Voucher).filter(models.Voucher.code == f"GS-{letters}").first() if len(letters) == 8 else None
+        if not v:
+            raise HTTPException(status_code=404, detail="Zu diesem Code gibt es keinen Gutschein")
+        return v
+
+    def for_terminal(v: models.Voucher) -> dict:
+        """Nur was zum Einlösen nötig ist, ohne Adresse, Telefon und E-Mail."""
+        out = _out(v)
+        data = {k: out[k] for k in ("code", "product_name", "value", "buyer_name", "recipient_name", "guest_name",
+                                    "extra", "created_at", "redeemed_at")}
+        data["valid_until"] = f"{v.created_at.year + 3}-12-31"
+        return data
+
+    @app.post("/vouchers/lookup")
+    def lookup(body: dict, db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        require_enabled()
+        return for_terminal(by_code(db, body.get("code")))
+
+    @app.post("/vouchers/redeem")
+    def redeem_at_terminal(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                           authorization: Optional[str] = Header(default=None),
+                           _: None = Depends(ctx.require_kasse_or_admin)):
+        """Einlösen am Terminal. Wie beim Barverkauf muss ein Mitglied bestätigen."""
+        require_enabled()
+        session = ctx.get_session(authorization)
+        if session:
+            user = session["username"]
+        else:
+            user = ctx.verify_member(db, body.get("seller_user_id"), body.get("seller_pin"), body.get("seller_rfid")).username
+        v = by_code(db, body.get("code"))
+        mark_redeemed(db, v, user, background_tasks)
+        return for_terminal(v)
+
     @app.post("/vouchers/{voucher_id}/redeem")
     def redeem(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
                user: str = Depends(ctx.require_admin)):
         v = get_voucher(db, voucher_id)
+        mark_redeemed(db, v, user, background_tasks)
+        return _out(v)
+
+    def mark_redeemed(db: Session, v: models.Voucher, user: str, background_tasks: BackgroundTasks) -> None:
         # Bedingtes UPDATE: zwei gleichzeitige Einlösungen können nicht beide gewinnen
         claimed = db.query(models.Voucher).filter(
             models.Voucher.id == v.id, models.Voucher.redeemed_at.is_(None)
@@ -582,7 +624,6 @@ def register(app, ctx) -> None:
         db.refresh(v)
         ctx.log_activity(db, "edit", "voucher", v.id, v.code, f"Gutschein {v.code} eingelöst", user)
         background_tasks.add_task(export_vouchers, [v.id])
-        return _out(v)
 
     @app.delete("/vouchers/{voucher_id}")
     def delete_voucher(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),

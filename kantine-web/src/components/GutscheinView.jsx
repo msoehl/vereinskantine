@@ -1,9 +1,10 @@
-/* Gutschein-Terminal (/gutschein): Art wählen, Angaben erfassen, bezahlen, drucken. */
+/* Gutschein-Terminal (/gutschein): verkaufen (Art wählen, Angaben erfassen, bezahlen, drucken) und einlösen. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivationScreen, Flash, MemberPicker, Message, S, T, btn, euro,
   useIdleReset, useKasseToken, useSettings,
 } from "./terminal/common";
+import { readQrCode } from "../lib/qr";
 
 const EMPTY_FORM = { buyer_name: "", buyer_firstname: "", buyer_lastname: "", recipient_name: "", guest_name: "", street: "", phone: "", email: "", recipient_email: "" };
 const FIELDS = [
@@ -15,6 +16,9 @@ const FIELDS = [
 const SPLIT_FIELDS = [["buyer_firstname", "Vorname Käufer", "text"], ["buyer_lastname", "Nachname Käufer *", "text"], ...FIELDS.slice(1)];
 const LIMITS = { buyer_firstname: 60, buyer_lastname: 60, phone: 50, email: 200, recipient_email: 200 };
 const PAY_TIMEOUT_MS = 180000;
+// Foto-Knopf nur auf Handys und Tablets, die Kasse selbst hat keine Kamera
+const HAS_CAMERA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const day = (ts) => new Date(ts).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 const detail = async (res, fallback) => {
   const body = await res.json().catch(() => ({}));
@@ -33,14 +37,16 @@ export default function GutscheinView() {
   const [issued, setIssued] = useState(null);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(null);
+  const [code, setCode] = useState("");          // eingegebener oder gescannter Gutscheincode
+  const [found, setFound] = useState(null);      // Gutschein, der gerade eingelöst werden soll
 
   const enabled = settings?.voucher_enabled === true;
   const splitName = !!(settings?.vereinsflieger_enabled && settings?.voucher_export_enabled);
 
   useEffect(() => {
-    if (missing || !enabled || !cash) return;
+    if (missing || !enabled || (!cash && !found)) return;
     api("/users").then((r) => (r.ok ? r.json() : null)).then((d) => d && setUsers(d)).catch(() => {});
-  }, [missing, enabled, cash, api]);
+  }, [missing, enabled, cash, found, api]);
 
   const reset = useCallback(() => {
     setType(null);
@@ -51,11 +57,13 @@ export default function GutscheinView() {
     setIssued(null);
     setBusy(false);
     setFlash(null);
+    setCode("");
+    setFound(null);
     reloadSettings();
   }, [reloadSettings]);
 
   // Während eine Zahlung läuft, nicht zurücksetzen
-  useIdleReset(!!(type || issued) && !pay?.checkoutId, reset);
+  useIdleReset(!!(type || issued || code || found) && !pay?.checkoutId, reset);
 
   const payload = () => ({ voucher_type: type.name, extra, ...form });
 
@@ -92,6 +100,58 @@ export default function GutscheinView() {
         setExtra({});
       } else {
         setFlash({ ok: false, text: await detail(res, "Verkauf fehlgeschlagen") });
+      }
+    } catch {
+      setFlash({ ok: false, text: "Keine Verbindung zum Server" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const check = async (value) => {
+    if (!value.trim()) { setFlash({ ok: false, text: "Bitte den Gutscheincode eingeben." }); return; }
+    setBusy(true);
+    setFlash(null);
+    try {
+      const res = await api("/vouchers/lookup", { method: "POST", body: JSON.stringify({ code: value }) });
+      if (!res.ok) { setFlash({ ok: false, text: await detail(res, "Gutschein konnte nicht geprüft werden") }); return; }
+      const v = await res.json();
+      if (v.redeemed_at) setFlash({ ok: false, text: `${v.code} wurde schon am ${day(v.redeemed_at)} eingelöst.` });
+      else setFound(v);
+    } catch {
+      setFlash({ ok: false, text: "Keine Verbindung zum Server" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const photo = async (input) => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    const text = (await readQrCode(file).catch(() => "")).trim();
+    if (!text) { setFlash({ ok: false, text: "Kein QR-Code erkannt. Bitte näher herangehen und erneut fotografieren." }); return; }
+    setCode(text);
+    check(text);
+  };
+
+  const redeem = async (member) => {
+    setBusy(true);
+    try {
+      const res = await api("/vouchers/redeem", {
+        method: "POST",
+        body: JSON.stringify({
+          code: found.code,
+          seller_user_id: member.rfid ? null : member.id, seller_pin: member.pin, seller_rfid: member.rfid,
+        }),
+      });
+      if (res.ok) {
+        setFlash({ ok: true, text: `Gutschein ${found.code} eingelöst.` });
+        setFound(null);
+        setCode("");
+      } else {
+        setFlash({ ok: false, text: await detail(res, "Einlösen fehlgeschlagen") });
+        setFound(null);
       }
     } catch {
       setFlash({ ok: false, text: "Keine Verbindung zum Server" });
@@ -186,6 +246,7 @@ export default function GutscheinView() {
         {issued ? (
           <Issued voucher={issued} api={api} onDone={reset} />
         ) : !type ? (
+          <>
           <section style={S.card}>
             <h2 style={S.h}>Gutschein verkaufen</h2>
             <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}>
@@ -199,6 +260,21 @@ export default function GutscheinView() {
             </div>
             {types.length === 0 && <p style={S.hint}>Noch keine Gutscheinarten. Bitte im Admin-Panel unter „Gutscheine“ anlegen.</p>}
           </section>
+          <form style={{ ...S.card, marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); check(code); }} noValidate>
+            <h2 style={S.h}>Gutschein einlösen</h2>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "stretch" }}>
+              <input style={{ ...S.input, flex: "3 1 200px", width: "auto", margin: 0 }} aria-label="Gutscheincode" placeholder="Code, z. B. GS-ABCD2345"
+                maxLength={40} autoComplete="off" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} />
+              <button type="submit" style={{ ...btn(true), flex: "1 1 120px" }} disabled={busy}>Prüfen</button>
+              {HAS_CAMERA && (
+                <label style={{ ...btn(false), flex: "1 1 160px", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>
+                  QR-Code scannen
+                  <input type="file" accept="image/*" capture="environment" aria-label="QR-Code fotografieren" className="sr-only" onChange={(e) => photo(e.target)} />
+                </label>
+              )}
+            </div>
+          </form>
+          </>
         ) : (
           <form style={S.card} onSubmit={(e) => e.preventDefault()} noValidate>
             <h2 style={S.h}>{type.name} · {euro(type.price)}</h2>
@@ -240,6 +316,25 @@ export default function GutscheinView() {
             {busy ? <p style={S.hint}>Gutschein wird angelegt…</p>
               : <MemberPicker api={api} users={users} rfidEnabled={!!settings.rfid_enabled} onMember={sellCash} />}
             <button type="button" style={{ ...btn(false), width: "100%", marginTop: 12 }} disabled={busy} onClick={() => setCash(false)}>Zurück</button>
+          </div>
+        </div>
+      )}
+
+      {found && (
+        <div style={S.overlay}>
+          <div role="dialog" aria-modal="true" aria-label="Gutschein einlösen" style={{ ...S.dialog, maxWidth: 440, maxHeight: "calc(100dvh - 24px)", overflowY: "auto" }}>
+            <h3 style={{ margin: "0 0 4px" }}>{found.product_name} · {euro(found.value)}</h3>
+            <p style={{ ...S.hint, margin: "0 0 4px" }}>
+              {[found.code, `Käufer: ${found.buyer_name}`, found.recipient_name && `für ${found.recipient_name}`, found.guest_name && `Fluggast: ${found.guest_name}`,
+                ...found.extra.map((e) => `${e.label}: ${e.value}`)].filter(Boolean).join(" · ")}
+            </p>
+            {new Date(`${found.valid_until}T23:59:59`) < new Date()
+              ? <p role="alert" style={{ color: "#f87171", fontWeight: 700 }}>Abgelaufen seit {day(found.valid_until)}</p>
+              : <p style={{ ...S.hint, margin: "0 0 4px" }}>Gültig bis {day(found.valid_until)}</p>}
+            <p style={S.hint}>Zum Einlösen bestätigt ein Mitglied. Das lässt sich nicht rückgängig machen.</p>
+            {busy ? <p style={S.hint}>Wird eingelöst…</p>
+              : <MemberPicker api={api} users={users} rfidEnabled={!!settings.rfid_enabled} onMember={redeem} />}
+            <button type="button" style={{ ...btn(false), width: "100%", marginTop: 12 }} disabled={busy} onClick={() => setFound(null)}>Zurück</button>
           </div>
         </div>
       )}

@@ -123,7 +123,7 @@ Im Admin-Panel siehst du die Tankbelege je Monat und exportierst sie als Excel-D
 
 Terminal unter `/gutschein`.
 
-1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen. Über **Design bearbeiten** verschiebst du Texte, Formen, Datentabelle, QR-Code und eigene Bilder (zum Beispiel dein Logo) mit Maus oder Finger. Alle Farben sind änderbar, Schritte lassen sich rückgängig machen, und ein fertiges Design kann auf andere Gutscheinarten kopiert werden. Das Textfeld **Gültig bis** zeigt den 31.12. drei Jahre nach dem Ausstellungsjahr. Zum Einlösen fotografierst du im Admin-Panel unter **QR scannen** den QR-Code mit dem Handy. Du startest mit dem Standard-Design oder lädst ein eigenes Hintergrundbild (PNG/JPG) hoch.
+1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen. Über **Design bearbeiten** verschiebst du Texte, Formen, Datentabelle, QR-Code und eigene Bilder (zum Beispiel dein Logo) mit Maus oder Finger. Alle Farben sind änderbar, Schritte lassen sich rückgängig machen, und ein fertiges Design kann auf andere Gutscheinarten kopiert werden. Das Textfeld **Gültig bis** zeigt den 31.12. drei Jahre nach dem Ausstellungsjahr. Einlösen geht am Gutschein-Terminal (`/gutschein`): Code eintippen, mit einem Scanner lesen oder auf dem Handy den QR-Code fotografieren, dann bestätigt ein Mitglied mit PIN oder Chip. Im Admin-Panel geht es auch, dort unter **QR scannen**. Du startest mit dem Standard-Design oder lädst ein eigenes Hintergrundbild (PNG/JPG) hoch.
 2. Am Terminal den Gutschein ausfüllen. Barverkäufe bestätigt ein Mitglied per Chip oder PIN. Kartenzahlung läuft per SumUp-QR-Code.
 3. Den Gutschein drucken oder als PDF speichern.
 
