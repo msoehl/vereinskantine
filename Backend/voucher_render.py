@@ -96,9 +96,38 @@ def render_voucher(v: dict, club_name: str = "") -> Image.Image:
     return img
 
 
+def _text_value(v: dict, element: dict, stamp: str) -> str:
+    key = element["key"]
+    if key.startswith("field:"):
+        return next((e["value"] for e in v.get("extra") or [] if e["label"] == key[6:]), "")
+    if key == "value":
+        return f"{v['value']:.2f}".replace(".", ",") + " €"
+    return {"name": v.get("product_name"), "buyer": v.get("buyer_name"), "recipient": v.get("recipient_name"),
+            "guest": v.get("guest_name"), "code": v.get("code"), "date": stamp, "custom": element.get("text")}.get(key) or ""
+
+
+def _draw_text(d: ImageDraw.ImageDraw, image_size: tuple, element: dict, text: str) -> None:
+    """Ein Textelement zeichnen. x ist der linke Rand (bei `center` die Mitte), y die Oberkante.
+    Zu lange Texte werden verkleinert, damit sie nicht aus dem Bild laufen."""
+    if not text:
+        return
+    iw, ih = image_size
+    size = max(8, int(iw * element["size"] / 100))
+    x = iw * element["x"] / 100
+    middle = ih * element["y"] / 100 + size / 2
+    center = element.get("center")
+    max_w = 2 * min(x, iw - x) if center else iw - x
+    font = _font(size, element.get("bold"))
+    while size > 8 and d.textlength(text, font=font) > max_w:
+        size = max(8, int(size * 0.92))
+        font = _font(size, element.get("bold"))
+    d.text((x, middle), text, font=font, fill=element["color"], anchor="mm" if center else "lm")
+
+
 def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image:
-    """Schreibt die Gutscheindaten als Tabelle (graue Zellen, Beschriftung links, Wert rechts) auf ein hochgeladenes
-    Hintergrundbild. Position und Breite der Tabelle kommen als Prozent der Bildgröße aus `layout`."""
+    """Schreibt die Gutscheindaten auf ein hochgeladenes Hintergrundbild: eine Tabelle (graue Zellen, Beschriftung
+    links, Wert rechts), einzelne frei platzierte Texte und einen QR-Code. Alle Positionen und Größen kommen als
+    Prozent der Bildgröße aus `layout`."""
     img = Image.open(template_path).convert("RGB")
     d = ImageDraw.Draw(img)
     iw, ih = img.size
@@ -115,13 +144,16 @@ def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image
     label_w = int(w * 0.46)
     font = _font(int(row_h * 0.46))
     grey = (217, 217, 217)
-    for i, (label, value) in enumerate(rows):
+    for i, (label, value) in enumerate(rows if layout.get("table", True) else []):
         top = y + i * row_h
         d.rectangle([x, top, x + label_w - 3, top + row_h - 3], fill=grey)
         d.rectangle([x + label_w, top, x + w, top + row_h - 3], fill=grey)
         d.text((x + row_h * 0.25, top + (row_h - 3) / 2), label, font=font, fill=(40, 40, 40), anchor="lm")
         d.text((x + label_w + row_h * 0.25, top + (row_h - 3) / 2), value, font=_fit(d, value, w - label_w - row_h // 2, int(row_h * 0.46), True),
                fill=(15, 23, 42), anchor="lm")
+
+    for element in layout.get("texts") or []:
+        _draw_text(d, img.size, element, _text_value(v, element, stamp))
 
     qr_size = int(iw * layout.get("qr_size", 0) / 100)
     if qr_size >= 40:

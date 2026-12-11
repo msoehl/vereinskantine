@@ -11,13 +11,10 @@ import { FieldLabel } from "./ui/field";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { useConfirm } from "./ui/confirm";
 import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
+import VoucherTemplateEditor from "./VoucherTemplateEditor";
 
 const PAGE_SIZE = 15;
-const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0 };
-const LAYOUT_LABELS = [
-  ["x", "Tabelle von links"], ["y", "Tabelle von oben"], ["w", "Tabellenbreite"],
-  ["qr_x", "QR-Code von links"], ["qr_y", "QR-Code von oben"], ["qr_size", "QR-Code Größe (0 = aus)"],
-];
+const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [] };
 
 const euro = (v) => `${Number(v || 0).toFixed(2).replace(".", ",")} €`;
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
@@ -189,13 +186,15 @@ function VoucherList({ isAdministrator, showToast }) {
 
 /* ── Gutscheinarten ─────────────────────────────────────────────────── */
 
+const splitFields = (text) => [...new Set(text.split(",").map((f) => f.trim()).filter(Boolean))].slice(0, 6);
+
 // Formularwerte → das Format, das der Server speichert
 const toPayload = (t) => ({
   name: t.name.trim(),
   price: num(t.price) || 0,
-  fields: t.fields.split(",").map((f) => f.trim()).filter(Boolean),
+  fields: splitFields(t.fields),
   template: t.template,
-  layout: Object.fromEntries(Object.entries(t.layout).map(([k, v]) => [k, num(v) || 0])),
+  layout: t.layout,
 });
 const toForm = (t) => ({
   name: t.name || "", price: t.price ? String(t.price).replace(".", ",") : "",
@@ -206,6 +205,7 @@ function VoucherTypes({ showToast }) {
   const authFetch = useAuth();
   const [types, setTypes] = useState(null);
   const [preview, setPreview] = useState(null); // { name, url }
+  const [editing, setEditing] = useState(null); // Index der Gutscheinart im Vorlagen-Editor
 
   useEffect(() => {
     fetch("/settings").then((r) => r.json()).then((c) => setTypes((c.voucher_types || []).map(toForm))).catch(() => {});
@@ -231,7 +231,7 @@ function VoucherTypes({ showToast }) {
     const res = await authFetch("/voucher-templates", { method: "POST", body });
     if (!res.ok) { showToast(await apiError(res, "Upload fehlgeschlagen."), "error"); return; }
     change(i, { template: (await res.json()).template });
-    showToast("Vorlage hochgeladen. Zum Übernehmen noch speichern.");
+    setEditing(i);
   };
 
   const show = async (t) => {
@@ -258,16 +258,10 @@ function VoucherTypes({ showToast }) {
                 <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => upload(i, e.target)} />
               </label>
               <Badge variant={t.template ? "blue" : "default"}>{t.template ? "eigene Vorlage" : "Standard-Design"}</Badge>
+              {t.template && <Button size="sm" onClick={() => setEditing(i)}>Vorlage bearbeiten</Button>}
               {t.template && <Button variant="secondary" size="sm" onClick={() => change(i, { template: "" })}>Vorlage entfernen</Button>}
               <Button variant="secondary" size="sm" onClick={() => show(t)}>Vorschau</Button>
             </div>
-            {t.template && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {LAYOUT_LABELS.map(([key, label]) => (
-                  <div key={key}><FieldLabel>{label} %</FieldLabel><input aria-label={label} inputMode="decimal" style={{ width: "100%", margin: 0 }} value={t.layout[key]} onChange={(e) => change(i, { layout: { ...t.layout, [key]: e.target.value } })} /></div>
-                ))}
-              </div>
-            )}
           </fieldset>
         ))}
       </div>
@@ -275,6 +269,12 @@ function VoucherTypes({ showToast }) {
         <Button variant="secondary" onClick={() => setTypes((l) => [...l, toForm({})])}>Gutscheinart hinzufügen</Button>
         <Button onClick={save}>Speichern</Button>
       </div>
+
+      {editing !== null && types[editing]?.template && (
+        <VoucherTemplateEditor title={types[editing].name.trim()} price={num(types[editing].price) || 0} template={types[editing].template} layout={types[editing].layout}
+          fields={splitFields(types[editing].fields)} showToast={showToast} onClose={() => setEditing(null)}
+          onApply={(layout) => { change(editing, { layout }); setEditing(null); showToast("Vorlage übernommen. Bitte noch speichern."); }} />
+      )}
 
       {preview && (
         <Modal title={`Vorschau: ${preview.name}`} onClose={() => setPreview(null)} width={800}>

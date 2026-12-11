@@ -36,6 +36,10 @@ _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne I, O, 0, 1
 _EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
 _DEFAULT_LAYOUT = {"x": 50.0, "y": 30.0, "w": 45.0, "qr_x": 0.0, "qr_y": 0.0, "qr_size": 0.0}
 _GRANT_SECONDS = 15 * 60
+# Frei platzierbare Texte auf einer eigenen Vorlage; "field:<Name>" steht für eine Zusatzangabe
+_TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "custom"}
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+_MAX_TEXTS = 20
 
 DEFAULT_SETTINGS = {
     "voucher_enabled": False,
@@ -68,6 +72,28 @@ def _has_grant(voucher_id: int, key: str) -> bool:
                    for k, until in _grants.get(voucher_id, []))
 
 
+def _clean_text_element(e) -> Optional[dict]:
+    """Ein Textelement der Vorlage: Position und Schriftgröße in Prozent (Größe bezogen auf die Bildbreite)."""
+    if not isinstance(e, dict):
+        return None
+    key = str(e.get("key") or "")
+    if key.startswith("field:"):
+        label = clean_text(key[6:], 40)
+        key = f"field:{label}" if label else ""
+    if key not in _TEXT_KEYS and not key.startswith("field:"):
+        return None
+    text = clean_text(e.get("text"), 80) if key == "custom" else ""
+    if key == "custom" and not text:
+        return None
+    pos = {}
+    for k, default, low, high in (("x", 10.0, 0.0, 100.0), ("y", 10.0, 0.0, 100.0), ("size", 3.0, 1.0, 20.0)):
+        value = number(e.get(k))
+        pos[k] = default if value is None else min(max(value, low), high)
+    color = str(e.get("color") or "")
+    return {"key": key, **pos, "color": color if _HEX_COLOR.fullmatch(color) else "#0f172a",
+            "bold": e.get("bold") is True, "center": e.get("center") is True, "text": text}
+
+
 def clean_voucher_type(t) -> Optional[dict]:
     """Gutscheinart prüfen und bereinigen (Name, Preis, Zusatzfelder, Vorlage, Layout); None wenn unbrauchbar."""
     if not isinstance(t, dict):
@@ -89,6 +115,9 @@ def clean_voucher_type(t) -> Optional[dict]:
             # Die Tabelle braucht eine Mindestbreite, sonst lässt sie sich nicht zeichnen
             low = 10.0 if key == "w" else 0.0
             layout[key] = min(max(value, low), 60.0 if key == "qr_size" else 100.0)
+    layout["table"] = given.get("table") is not False
+    raw_texts = given.get("texts") if isinstance(given.get("texts"), list) else []
+    layout["texts"] = [e for e in (_clean_text_element(e) for e in raw_texts[:_MAX_TEXTS]) if e]
     return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout}
 
 
@@ -462,6 +491,15 @@ def register(app, ctx) -> None:
             raise HTTPException(status_code=400, detail="Das Bild konnte nicht gelesen werden. Erlaubt sind PNG und JPG.")
         return {"template": name}
 
+    @app.get("/voucher-templates/{name}")
+    def get_template(name: str, _: str = Depends(ctx.require_administrator)):
+        """Hintergrundbild für den Vorlagen-Editor."""
+        path = os.path.join(TEMPLATES_DIR, name)
+        if not _TEMPLATE_NAME.fullmatch(name) or not os.path.exists(path):
+            raise HTTPException(status_code=404, detail="Vorlage nicht gefunden")
+        with open(path, "rb") as f:
+            return Response(f.read(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
     @app.post("/voucher-templates/preview")
     def preview_template(body: dict, _: str = Depends(ctx.require_administrator)):
         """Vorschau mit Beispieldaten; die Gutscheinart muss noch nicht gespeichert sein."""
@@ -470,7 +508,7 @@ def register(app, ctx) -> None:
         if not cfg:
             raise HTTPException(status_code=400, detail="Bitte Name und Preis der Gutscheinart eintragen")
         sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": cfg["price"],
-                  "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "",
+                  "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "Anna Beispiel",
                   "created_at": get_local_now(), "extra": [{"label": f, "value": "…"} for f in cfg["fields"]]}
         png = voucher_render.render_png(sample, str(ctx.read_settings().get("club_name") or ""), template_for(cfg))
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
