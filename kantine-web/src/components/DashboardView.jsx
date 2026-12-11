@@ -157,6 +157,7 @@ export default function DashboardView() {
     { label: "Lagerbestand",              active: !!settings.stock_enabled },
     { label: "Bestenliste",               active: !!settings.leaderboard_enabled },
     { label: "SumUp",                     active: !!settings.sumup_enabled },
+    { label: "Veranstaltungen",           active: !!settings.event_enabled },
     ...(settings.vereinsflieger_enabled !== undefined
       ? [{ label: "Vereinsflieger",       active: !!settings.vereinsflieger_enabled }]
       : []),

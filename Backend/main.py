@@ -56,6 +56,7 @@ import vouchers
 import report
 import backup
 import notify
+import events
 
 load_dotenv()
 
@@ -292,6 +293,7 @@ DEFAULT_SETTINGS: dict = {
     **report.DEFAULT_SETTINGS,
     **backup.DEFAULT_SETTINGS,
     **notify.DEFAULT_SETTINGS,
+    **events.DEFAULT_SETTINGS,
 }
 
 
@@ -1180,7 +1182,7 @@ _EDITABLE_SETTINGS = {
     "leaderboard_enabled", "min_balance", "screensaver_icon",
     "sumup_enabled", "sumup_terminal_enabled", "sumup_checkout_enabled", "guest_cash_enabled",
     "guest_member_price_enabled", "auto_update_enabled",
-    *fuel.EDITABLE_SETTINGS, *vouchers.EDITABLE_SETTINGS,
+    *fuel.EDITABLE_SETTINGS, *vouchers.EDITABLE_SETTINGS, *events.EDITABLE_SETTINGS,
 }
 
 
@@ -3147,6 +3149,7 @@ vouchers.register(app, _feature_context)
 report.register(app, _feature_context)
 backup.register(app, _feature_context)
 notify.register(app, _feature_context)
+events.register(app, _feature_context)
 
 
 # SPA-Fallback: alle unbekannten GET-Routen liefern index.html (React Router)

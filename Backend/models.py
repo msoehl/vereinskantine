@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, UniqueConstraint
 from sqlalchemy.orm import relationship, DeclarativeBase
 from datetime import datetime, timezone, timedelta
 
@@ -192,3 +192,44 @@ class PendingVoucher(Base):
     data        = Column(String, nullable=False)                   # JSON der geprüften Angaben
     created_at  = Column(DateTime, default=lambda: get_local_now(), index=True)
     voucher_id  = Column(Integer, nullable=True)                   # gesetzt, sobald bezahlt
+
+
+class Event(Base):
+    """Veranstaltung mit eigener Preisliste. Handys kassieren über den Zugang `token`."""
+    __tablename__ = "events"
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False)
+    token = Column(String, nullable=False, unique=True)
+    created_at = Column(DateTime, nullable=False)
+    closed_at = Column(DateTime, nullable=True)
+    items = relationship("EventItem", cascade="all, delete-orphan")
+    sales = relationship("EventSale", cascade="all, delete-orphan")
+
+class EventItem(Base):
+    __tablename__ = "event_items"
+    id = Column(Integer, primary_key=True)
+    event_id = Column(Integer, ForeignKey("events.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    price_cents = Column(Integer, nullable=False)
+    sort_order = Column(Integer, default=0)
+
+class EventSale(Base):
+    __tablename__ = "event_sales"
+    __table_args__ = (UniqueConstraint("event_id", "client_id"),)
+    id = Column(Integer, primary_key=True)
+    event_id = Column(Integer, ForeignKey("events.id"), nullable=False, index=True)
+    client_id = Column(String, nullable=False)  # vom Handy vergeben, verhindert Doppelbuchungen
+    cashier = Column(String, nullable=False)
+    payment = Column(String, nullable=False)    # "bar" oder "karte"
+    total_cents = Column(Integer, nullable=False)
+    timestamp = Column(DateTime, nullable=False)
+    voided_at = Column(DateTime, nullable=True)
+    lines = relationship("EventSaleLine", cascade="all, delete-orphan")
+
+class EventSaleLine(Base):
+    __tablename__ = "event_sale_lines"
+    id = Column(Integer, primary_key=True)
+    sale_id = Column(Integer, ForeignKey("event_sales.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    price_cents = Column(Integer, nullable=False)
+    amount = Column(Integer, nullable=False)

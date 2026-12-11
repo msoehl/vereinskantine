@@ -107,7 +107,7 @@ journalctl -u kantine-kiosk -f
 
 ## Zusatzmodule
 
-Beide Module schaltest du im Admin-Panel unter **Einstellungen** ein. Jedes hat ein eigenes Terminal, das wie die Kasse einmalig mit dem Kassen-Token aktiviert wird. Für die Texteingabe braucht das Terminal eine Tastatur oder eine Bildschirmtastatur, zum Beispiel auf einem Tablet oder Smartphone.
+Die Module schaltest du im Admin-Panel unter **Einstellungen** ein. Tankstelle und Gutscheinverkauf haben je ein eigenes Terminal, das wie die Kasse einmalig mit dem Kassen-Token aktiviert wird. Für die Texteingabe braucht das Terminal eine Tastatur oder eine Bildschirmtastatur, zum Beispiel auf einem Tablet oder Smartphone.
 
 ### Tankstelle für Flugzeuge
 
@@ -132,6 +132,17 @@ Terminal unter `/gutschein`.
 Mit Vereinsflieger kannst du unter **Gutscheine → Vereinsflieger** die automatische Übertragung einschalten. Verkaufte Gutscheine erscheinen dann in der Gutscheinverwaltung von Vereinsflieger, eingelöste und gelöschte bekommen dort den passenden Status.
 
 Für den Versand per E-Mail trägst du unter **Gutscheine → E-Mail-Versand** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
+
+### Veranstaltungen
+
+Für Sommerfest & Co.: eigene Preisliste, mehrere Handys als Kassen, Abrechnung je Fest.
+
+1. Unter **Feste → Neue Veranstaltung** einen Namen vergeben. Die Preisliste übernimmst du aus den Artikeln der Kantine (mit Gastpreisen), von einem früheren Fest oder fängst leer an.
+2. Unter **Handys verbinden** erscheint ein QR-Code. Helfer scannen ihn, geben ihren Namen ein und kassieren, bar (mit Wechselgeldrechner) oder mit Karte. Verkäufe können sie unter **Meine Kasse** selbst stornieren.
+3. Unter **Abrechnung** siehst du die Einnahmen je Helfer und je Artikel und lädst alles als Excel-Datei herunter.
+4. Mit **Veranstaltung beenden** wird der QR-Code ungültig.
+
+Die Handys müssen im selben WLAN sein wie der Raspberry Pi. Eine App oder Anmeldung brauchen sie nicht. „Karte“ hält nur fest, dass mit Karte bezahlt wurde, den Betrag gibst du selbst in dein Kartenterminal ein. Fest-Verkäufe ändern weder Guthaben noch Lagerbestand und stehen nicht im Tagesabschluss der Kantine.
 
 ## Backup
 

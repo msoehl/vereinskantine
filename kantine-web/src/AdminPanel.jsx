@@ -3,7 +3,7 @@ import { AuthContext } from "./AuthContext";
 import { ConfirmProvider } from "./components/ui/confirm";
 import {
   Activity, ArrowLeftRight, LayoutDashboard, LogOut, Menu, Moon, Package, Settings, Sun, Tags, Users, X,
-  Fuel, Gift,
+  Fuel, Gift, PartyPopper,
 } from "lucide-react";
 
 function CountdownTimer({ loggedIn, onTimeout }) {
@@ -105,6 +105,7 @@ import ProductsView from "./components/ProductsView";
 import TransactionsView from "./components/TransactionsView";
 import TankstelleView from "./components/TankstelleView";
 import GutscheineView from "./components/GutscheineView";
+import EventsView from "./components/EventsView";
 import UsersView from "./components/UsersView";
 import SettingsView from "./components/SettingsView";
 import CategoriesView from "./components/CategoriesView";
@@ -112,8 +113,8 @@ import StatusView from "./components/StatusView";
 import TagesabschlussView from "./components/TagesabschlussView";
 // Sichtbare Views pro Rolle
 const VIEWS_BY_ROLE = {
-  Administrator: ["dashboard", "products", "transactions", "users", "categories", "fuel", "vouchers", "settings", "status"],
-  Verwalter:     ["dashboard", "products", "transactions", "categories", "fuel", "vouchers"],
+  Administrator: ["dashboard", "products", "transactions", "users", "categories", "fuel", "vouchers", "events", "settings", "status"],
+  Verwalter:     ["dashboard", "products", "transactions", "categories", "fuel", "vouchers", "events"],
 };
 
 export default function AdminPanel() {
@@ -143,6 +144,7 @@ export default function AdminPanel() {
   const [leaderboardEnabled, setLeaderboardEnabled] = useState(() => localStorage.getItem("leaderboardEnabled") === "true");
   const [fuelEnabled, setFuelEnabled] = useState(() => localStorage.getItem("fuelEnabled") === "true");
   const [voucherEnabled, setVoucherEnabled] = useState(() => localStorage.getItem("voucherEnabled") === "true");
+  const [eventEnabled, setEventEnabled] = useState(() => localStorage.getItem("eventEnabled") === "true");
   const [minBalance, setMinBalance] = useState(() => parseFloat(localStorage.getItem("minBalance") ?? "0"));
   const [screensaverIcon, setScreensaverIcon] = useState(() => localStorage.getItem("screensaverIcon") || "🍺");
   const [sumupEnabled, setSumupEnabled] = useState(() => localStorage.getItem("sumupEnabled") === "true");
@@ -249,6 +251,7 @@ const _saveSettings = (patch = {}) => {
       sumup_checkout_enabled: patch.sumup_checkout_enabled ?? sumupCheckoutEnabled,
       fuel_enabled:           patch.fuel_enabled           ?? fuelEnabled,
       voucher_enabled:        patch.voucher_enabled        ?? voucherEnabled,
+      event_enabled:          patch.event_enabled          ?? eventEnabled,
     }),
   });
 };
@@ -296,6 +299,10 @@ const toggleSetting = (key, value) => {
   if (key === "voucher_enabled") {
     setVoucherEnabled(newValue);
     localStorage.setItem("voucherEnabled", String(newValue));
+  }
+  if (key === "event_enabled") {
+    setEventEnabled(newValue);
+    localStorage.setItem("eventEnabled", String(newValue));
   }
   if (key === "sumup_enabled") {
     setSumupEnabled(newValue);
@@ -896,6 +903,8 @@ const addProduct = async (payload) => {
           setVoucherEnabled(!!cfg.voucher_enabled);
           localStorage.setItem("fuelEnabled", String(!!cfg.fuel_enabled));
           localStorage.setItem("voucherEnabled", String(!!cfg.voucher_enabled));
+          setEventEnabled(!!cfg.event_enabled);
+          localStorage.setItem("eventEnabled", String(!!cfg.event_enabled));
           localStorage.setItem("vereinsflEnabled",   String(!!cfg.vereinsflieger_enabled));
           localStorage.setItem("guestEnabled", String(!!cfg.guest_enabled));
           const guestCash = cfg.guest_cash_enabled !== false;
@@ -959,6 +968,7 @@ const addProduct = async (payload) => {
     { id: "categories",      label: "Kategorien", icon: Tags },
     ...(fuelEnabled ? [{ id: "fuel", label: "Tankstelle", icon: Fuel }] : []),
     ...(voucherEnabled ? [{ id: "vouchers", label: "Gutscheine", icon: Gift }] : []),
+    ...(eventEnabled ? [{ id: "events", label: "Feste", icon: PartyPopper }] : []),
     { id: "status",          label: "Status", icon: Activity },
     { id: "settings",        label: "Einstellungen", icon: Settings },
   ].filter(item => allowedViews.includes(item.id));
@@ -1083,6 +1093,7 @@ const addProduct = async (payload) => {
           leaderboardEnabled={leaderboardEnabled}
           fuelEnabled={fuelEnabled}
           voucherEnabled={voucherEnabled}
+          eventEnabled={eventEnabled}
           clubName={clubName}
           sumupEnabled={sumupEnabled}
           sumupTerminalEnabled={sumupTerminalEnabled}
@@ -1170,6 +1181,10 @@ const addProduct = async (payload) => {
 
       {view === "vouchers" && voucherEnabled && (
         <GutscheineView isAdministrator={userRole === "Administrator"} vereinsflieger={useVereinsfl} showToast={showToast} />
+      )}
+
+      {view === "events" && eventEnabled && (
+        <EventsView isAdministrator={userRole === "Administrator"} showToast={showToast} />
       )}
 
       {view === "status" && (

@@ -86,6 +86,7 @@ export default function SettingsView({
   useGuest,
   fuelEnabled,
   voucherEnabled,
+  eventEnabled,
   guestCashEnabled,
   guestMemberPriceEnabled,
   rfidEnabled,
@@ -560,6 +561,9 @@ export default function SettingsView({
           </ToggleSwitch>
           <ToggleSwitch checked={!!voucherEnabled} onChange={() => toggleSetting("voucher_enabled", voucherEnabled)}>
             Gutscheinverkauf (Terminal unter /gutschein)
+          </ToggleSwitch>
+          <ToggleSwitch checked={!!eventEnabled} onChange={() => toggleSetting("event_enabled", eventEnabled)}>
+            Veranstaltungen (Handys als Kassen beim Fest)
           </ToggleSwitch>
         </div>
       </SectionCard>
