@@ -124,11 +124,26 @@ def _draw_text(d: ImageDraw.ImageDraw, image_size: tuple, element: dict, text: s
     d.text((x, middle), text, font=font, fill=element["color"], anchor="mm" if center else "lm")
 
 
+def _paste_image(img: Image.Image, path: str, element: dict) -> None:
+    """Eingefügtes Bild (mit Transparenz) auf die Vorlage setzen; es wird höchstens so hoch wie die Vorlage."""
+    if not os.path.exists(path):
+        return
+    with Image.open(path) as source:
+        overlay = source.convert("RGBA")
+    iw, ih = img.size
+    scale = min(iw * element["w"] / 100 / overlay.width, ih / overlay.height)
+    overlay = overlay.resize((max(1, round(overlay.width * scale)), max(1, round(overlay.height * scale))), Image.LANCZOS)
+    img.paste(overlay, (int(iw * element["x"] / 100), int(ih * element["y"] / 100)), overlay)
+
+
 def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image:
     """Schreibt die Gutscheindaten auf ein hochgeladenes Hintergrundbild: eine Tabelle (graue Zellen, Beschriftung
-    links, Wert rechts), einzelne frei platzierte Texte und einen QR-Code. Alle Positionen und Größen kommen als
-    Prozent der Bildgröße aus `layout`."""
+    links, Wert rechts), einzelne frei platzierte Texte, eingefügte Bilder und einen QR-Code. Alle Positionen und
+    Größen kommen als Prozent der Bildgröße aus `layout`."""
     img = Image.open(template_path).convert("RGB")
+    # Zuerst die Bilder, damit Texte und QR-Code darüber liegen
+    for element in layout.get("images") or []:
+        _paste_image(img, os.path.join(os.path.dirname(template_path), element["file"]), element)
     d = ImageDraw.Draw(img)
     iw, ih = img.size
     created = v.get("created_at")

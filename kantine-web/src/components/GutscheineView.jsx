@@ -14,7 +14,7 @@ import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import VoucherTemplateEditor from "./VoucherTemplateEditor";
 
 const PAGE_SIZE = 15;
-const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [] };
+const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [], images: [] };
 
 const euro = (v) => `${Number(v || 0).toFixed(2).replace(".", ",")} €`;
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");

@@ -40,6 +40,7 @@ _GRANT_SECONDS = 15 * 60
 _TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "custom"}
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 _MAX_TEXTS = 20
+_MAX_IMAGES = 10
 
 DEFAULT_SETTINGS = {
     "voucher_enabled": False,
@@ -94,6 +95,17 @@ def _clean_text_element(e) -> Optional[dict]:
             "bold": e.get("bold") is True, "center": e.get("center") is True, "text": text}
 
 
+def _clean_image_element(e) -> Optional[dict]:
+    """Ein eingefügtes Bild: Position und Breite in Prozent, die Höhe folgt dem Seitenverhältnis."""
+    if not isinstance(e, dict) or not _TEMPLATE_NAME.fullmatch(str(e.get("file") or "")):
+        return None
+    pos = {}
+    for k, default, low in (("x", 5.0, 0.0), ("y", 5.0, 0.0), ("w", 25.0, 2.0)):
+        value = number(e.get(k))
+        pos[k] = default if value is None else min(max(value, low), 100.0)
+    return {"file": e["file"], **pos}
+
+
 def clean_voucher_type(t) -> Optional[dict]:
     """Gutscheinart prüfen und bereinigen (Name, Preis, Zusatzfelder, Vorlage, Layout); None wenn unbrauchbar."""
     if not isinstance(t, dict):
@@ -118,6 +130,8 @@ def clean_voucher_type(t) -> Optional[dict]:
     layout["table"] = given.get("table") is not False
     raw_texts = given.get("texts") if isinstance(given.get("texts"), list) else []
     layout["texts"] = [e for e in (_clean_text_element(e) for e in raw_texts[:_MAX_TEXTS]) if e]
+    raw_images = given.get("images") if isinstance(given.get("images"), list) else []
+    layout["images"] = [e for e in (_clean_image_element(e) for e in raw_images[:_MAX_IMAGES]) if e]
     return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout}
 
 
@@ -491,9 +505,30 @@ def register(app, ctx) -> None:
             raise HTTPException(status_code=400, detail="Das Bild konnte nicht gelesen werden. Erlaubt sind PNG und JPG.")
         return {"template": name}
 
+    @app.post("/voucher-templates/image")
+    def upload_image(file: UploadFile = File(...), _: str = Depends(ctx.require_administrator)):
+        """Logo oder anderes Bild, das auf einer Vorlage platziert wird. Transparenz bleibt erhalten."""
+        from PIL import Image, ImageOps
+        contents = file.file.read()
+        if len(contents) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Datei zu groß (max. 10 MB).")
+        try:
+            img = Image.open(io.BytesIO(contents))
+            if img.width * img.height > 40_000_000:
+                raise HTTPException(status_code=400, detail="Bild zu groß (max. 40 Megapixel).")
+            img = ImageOps.exif_transpose(img).convert("RGBA")  # Handyfotos richtig herum
+            img.thumbnail((2000, 2000), Image.LANCZOS)
+            name = secrets.token_hex(8) + ".png"
+            img.save(os.path.join(TEMPLATES_DIR, name), format="PNG")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="Das Bild konnte nicht gelesen werden. Erlaubt sind PNG und JPG.")
+        return {"file": name}
+
     @app.get("/voucher-templates/{name}")
     def get_template(name: str, _: str = Depends(ctx.require_administrator)):
-        """Hintergrundbild für den Vorlagen-Editor."""
+        """Hintergrundbild oder eingefügtes Bild für den Vorlagen-Editor."""
         path = os.path.join(TEMPLATES_DIR, name)
         if not _TEMPLATE_NAME.fullmatch(name) or not os.path.exists(path):
             raise HTTPException(status_code=404, detail="Vorlage nicht gefunden")

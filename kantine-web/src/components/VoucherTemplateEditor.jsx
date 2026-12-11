@@ -19,6 +19,8 @@ const TEXT_TYPES = [
   ["guest", "Fluggast", "Anna Beispiel"],
 ];
 const MAX_TEXTS = 20;
+const MAX_IMAGES = 10;
+const imageIndex = (id) => (String(id).startsWith("img:") ? Number(id.slice(4)) : null);
 const clamp = (v, low, high) => Math.round(Math.min(Math.max(v, low), Math.max(low, high)) * 10) / 10;
 
 const textName = (e) => (e.key === "custom" ? "Eigener Text" : e.key.startsWith("field:") ? e.key.slice(6) : TEXT_TYPES.find(([k]) => k === e.key)?.[1] || e.key);
@@ -30,8 +32,11 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
   const authFetch = useAuth();
   const [url, setUrl] = useState(null);
   const [size, setSize] = useState(null); // Pixelgröße der Vorlage
-  const [layout, setLayout] = useState(() => ({ ...initial, table: initial.table !== false, texts: initial.texts || [] }));
-  const [selected, setSelected] = useState(null); // "table" | "qr" | Index eines Textes
+  const [layout, setLayout] = useState(() => ({ ...initial, table: initial.table !== false, texts: initial.texts || [], images: initial.images || [] }));
+  const [selected, setSelected] = useState(null); // "table" | "qr" | "img:<Index>" | Index eines Textes
+  const [pictures, setPictures] = useState({}); // Dateiname → { url, ratio (Höhe/Breite) }
+  const [uploading, setUploading] = useState(false);
+  const objectUrls = useRef([]);
   const stage = useRef(null);
   const drag = useRef(null);
 
@@ -48,7 +53,26 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
     return () => { gone = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [template]);
 
+  // Eingefügte Bilder nachladen; das Seitenverhältnis braucht der Editor für die Grenzen
+  const loadPicture = async (file) => {
+    const res = await authFetch(`/voucher-templates/${file}`);
+    if (!res.ok) return null;
+    const pictureUrl = URL.createObjectURL(await res.blob());
+    objectUrls.current.push(pictureUrl);
+    const image = new Image();
+    image.src = pictureUrl;
+    await image.decode();
+    const picture = { url: pictureUrl, ratio: image.naturalHeight / image.naturalWidth };
+    setPictures((p) => ({ ...p, [file]: picture }));
+    return picture;
+  };
+  useEffect(() => {
+    [...new Set((initial.images || []).map((i) => i.file))].forEach(loadPicture);
+    return () => objectUrls.current.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
+
   const ratio = size ? size.w / size.h : 1;
+  const imageMax = (file) => Math.min(100, Math.floor(1000 / ((pictures[file]?.ratio || 1) * ratio)) / 10);
   const rows = ["Ausstellungsdatum", ...fields, "Gutscheinnummer"];
   const rowHeight = (w) => Math.max(size ? 2400 / size.w : 0, w * 0.075); // in Prozent der Bildbreite
   const qrMin = size ? Math.max(5, Math.ceil(4000 / size.w)) : 5;
@@ -66,6 +90,18 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
       const s = clamp(n.qr_size, qrMin, qrMax);
       return { ...l, qr_size: s, qr_x: clamp(n.qr_x, 0, 100 - s), qr_y: clamp(n.qr_y, 0, 100 - s * ratio) };
     }
+    const img = imageIndex(id);
+    if (img !== null) {
+      return {
+        ...l,
+        images: l.images.map((e, i) => {
+          if (i !== img) return e;
+          const n = { ...e, ...patch };
+          const w = clamp(n.w, 2, imageMax(e.file));
+          return { ...n, w, x: clamp(n.x, 0, 100 - w), y: clamp(n.y, 0, 100 - w * (pictures[e.file]?.ratio || 1) * ratio) };
+        }),
+      };
+    }
     return {
       ...l,
       texts: l.texts.map((t, i) => {
@@ -80,8 +116,9 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
 
   const values = (l, id) => (id === "table" ? { x: Number(l.x), y: Number(l.y), size: Number(l.w) }
     : id === "qr" ? { x: Number(l.qr_x), y: Number(l.qr_y), size: Number(l.qr_size) }
-      : { x: l.texts[id].x, y: l.texts[id].y, size: l.texts[id].size });
-  const keys = (id) => (id === "table" ? { x: "x", y: "y", size: "w" } : id === "qr" ? { x: "qr_x", y: "qr_y", size: "qr_size" } : { x: "x", y: "y", size: "size" });
+      : imageIndex(id) !== null ? { x: l.images[imageIndex(id)].x, y: l.images[imageIndex(id)].y, size: l.images[imageIndex(id)].w }
+        : { x: l.texts[id].x, y: l.texts[id].y, size: l.texts[id].size });
+  const keys = (id) => (id === "table" || imageIndex(id) !== null ? { x: "x", y: "y", size: "w" } : id === "qr" ? { x: "qr_x", y: "qr_y", size: "qr_size" } : { x: "x", y: "y", size: "size" });
 
   const start = (e, id, mode) => {
     e.preventDefault();
@@ -140,10 +177,38 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
     setSelected(null);
   };
 
+  const addImage = async (input) => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await authFetch("/voucher-templates/image", { method: "POST", body });
+      if (!res.ok) { showToast(await apiError(res, "Upload fehlgeschlagen."), "error"); return; }
+      const { file: name } = await res.json();
+      const picture = await loadPicture(name);
+      if (!picture) { showToast("Bild konnte nicht geladen werden.", "error"); return; }
+      const w = clamp(25, 2, Math.min(100, 50 / (picture.ratio * ratio))); // höchstens halbe Vorlagenhöhe
+      setLayout((l) => ({ ...l, images: [...l.images, { file: name, x: 5, y: 5, w }] }));
+      setSelected(`img:${layout.images.length}`);
+    } finally {
+      setUploading(false);
+    }
+  };
+  const removeImage = (i) => {
+    setLayout((l) => ({ ...l, images: l.images.filter((_, j) => j !== i) }));
+    setSelected(null);
+  };
+
   const used = new Set(layout.texts.map((t) => t.key));
   const options = [...TEXT_TYPES.map(([k, label]) => [k, label]), ...fields.map((f) => [`field:${f}`, f])].filter(([k]) => !used.has(k));
   const text = typeof selected === "number" ? layout.texts[selected] : null;
   const qrOn = Number(layout.qr_size) > 0;
+  const picked = imageIndex(selected);
+  const sizeRange = selected === "table" ? [10, 100] : selected === "qr" ? [qrMin, qrMax]
+    : picked !== null && layout.images[picked] ? [2, imageMax(layout.images[picked].file)] : [1, 20];
 
   // Rahmen mit Anfasser unten rechts, für alle Elementarten gleich
   const element = (id, label, style, children) => (
@@ -181,6 +246,12 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
             {options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             <option value="custom">Eigener Text</option>
           </select>
+          {size && layout.images.length < MAX_IMAGES && (
+            <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline focus-within:outline focus-within:outline-2">
+              {uploading ? "Lade hoch…" : "Bild einfügen"}
+              <input type="file" accept="image/png,image/jpeg" aria-label="Bild einfügen" className="sr-only" disabled={uploading} onChange={(e) => addImage(e.target)} />
+            </label>
+          )}
           {check("Tabelle", layout.table, toggleTable)}
           {check("QR-Code", qrOn, toggleQr)}
         </div>
@@ -191,6 +262,9 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
             style={{ position: "relative", containerType: "inline-size", width: `min(100%, calc(55dvh * ${ratio}))`, margin: "0 auto", flexShrink: 0, background: "#fff", boxShadow: "0 0 0 1px rgba(148,163,184,.5)" }}>
             <img src={url} alt="Vorlage" draggable={false} onLoad={(e) => setSize({ w: e.target.naturalWidth, h: e.target.naturalHeight })}
               style={{ display: "block", width: "100%", pointerEvents: "none" }} />
+
+            {size && layout.images.map((e, i) => pictures[e.file] && element(`img:${i}`, `Bild ${i + 1}`, { left: `${e.x}%`, top: `${e.y}%`, width: `${e.w}%`, aspectRatio: `${1 / pictures[e.file].ratio}` },
+              <img src={pictures[e.file].url} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", pointerEvents: "none" }} />))}
 
             {size && layout.table && element("table", "Tabelle", { left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.w}%` },
               rows.map((r, i) => (
@@ -218,15 +292,16 @@ export default function VoucherTemplateEditor({ title, price, template, layout: 
           {text?.key === "custom" && (
             <div><FieldLabel>Text</FieldLabel><input aria-label="Text" maxLength={80} value={text.text} onChange={(e) => update(selected, { text: e.target.value })} style={{ margin: 0 }} /></div>
           )}
-          {selected !== null && (text || selected === "table" || selected === "qr") && (
+          {selected !== null && (
             <div>
               <FieldLabel>Größe</FieldLabel>
               <input type="range" aria-label="Größe" step="0.5"
-                min={selected === "table" ? 10 : selected === "qr" ? qrMin : 1} max={selected === "table" ? 100 : selected === "qr" ? qrMax : 20}
+                min={sizeRange[0]} max={sizeRange[1]}
                 value={values(layout, selected).size} onChange={(e) => update(selected, { [keys(selected).size]: Number(e.target.value) })}
                 style={{ width: 160, margin: 0, padding: 0, display: "block", height: 36 }} />
             </div>
           )}
+          {picked !== null && <Button variant="secondary" size="sm" onClick={() => removeImage(picked)}>Bild entfernen</Button>}
           {text && (
             <>
               <div><FieldLabel>Farbe</FieldLabel><input type="color" aria-label="Farbe" value={text.color} onChange={(e) => update(selected, { color: e.target.value })} style={{ width: 48, height: 36, margin: 0, padding: 2, display: "block" }} /></div>
