@@ -38,12 +38,12 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, max_w: int, size: int, bold: bool
     return _font(28, bold)
 
 
-def _plane(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int) -> None:
+def _plane(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, color=GOLD) -> None:
     """Einfaches Flugzeug-Symbol (nach oben fliegend), damit kein Sonderzeichen in der Schrift nötig ist."""
     pts = [(0, -1.0), (0.12, -0.7), (0.12, -0.15), (1.0, 0.35), (1.0, 0.5), (0.12, 0.25), (0.1, 0.75),
            (0.4, 0.9), (0.4, 1.0), (0, 0.9), (-0.4, 1.0), (-0.4, 0.9), (-0.1, 0.75), (-0.12, 0.25),
            (-1.0, 0.5), (-1.0, 0.35), (-0.12, -0.15), (-0.12, -0.7)]
-    d.polygon([(cx + x * r, cy + y * r) for x, y in pts], fill=GOLD)
+    d.polygon([(cx + x * r, cy + y * r) for x, y in pts], fill=color)
 
 
 def render_voucher(v: dict, club_name: str = "") -> Image.Image:
@@ -97,25 +97,27 @@ def render_voucher(v: dict, club_name: str = "") -> Image.Image:
 
 
 def starter_background() -> bytes:
-    """Hintergrund des Standard-Designs ohne jede Schrift, als Ausgangspunkt für den Design-Editor."""
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    band = 520
-    d.rectangle([0, 0, band, H], fill=NAVY)
-    d.rectangle([band, 0, band + 14, H], fill=GOLD)
-    _plane(d, band // 2, 240, 150)
-    d.rectangle([band + 140, 350, band + 400, 362], fill=GOLD)
-    d.line([band + 140, H - 250, W - 140, H - 250], fill=(203, 213, 225), width=3)
+    """Leeres A5-Blatt für den Design-Editor; Farben und Formen kommen aus dem Layout."""
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    Image.new("RGB", (W, H), PAPER).save(buf, format="PNG")
     return buf.getvalue()
 
 
 def starter_layout(club_name: str) -> dict:
-    """Passende Elemente zu `starter_background`; alle lassen sich im Editor verschieben oder entfernen."""
+    """Das Standard-Design aus einzelnen Elementen; alle lassen sich im Editor ändern oder entfernen."""
     def text(key, x, y, size, color="#0f172a", bold=False, center=False, content=""):
         return {"key": key, "x": x, "y": y, "size": size, "color": color, "bold": bold, "center": center, "text": content}
 
+    def shape(kind, x, y, w, h, color):
+        return {"kind": kind, "x": x, "y": y, "w": w, "h": h, "color": color}
+
+    shapes = [
+        shape("rect", 0, 0, 21, 100, "#0f172a"),         # linkes Farbband
+        shape("rect", 21, 0, 0.6, 100, "#eab308"),
+        shape("plane", 4.4, 5.1, 12.1, 17.2, "#eab308"),
+        shape("rect", 26.6, 20, 10.5, 0.7, "#eab308"),   # Strich unter der Überschrift
+        shape("rect", 26.6, 85.7, 67.7, 0.2, "#cbd5e1"),
+    ]
     texts = [
         text("custom", 26.6, 9, 6, bold=True, content="GUTSCHEIN"),
         text("name", 26.6, 26, 4, "#1e293b", bold=True),
@@ -125,7 +127,9 @@ def starter_layout(club_name: str) -> dict:
     ]
     if club_name:
         texts.append(text("custom", 10.5, 26, 2, "#ffffff", bold=True, center=True, content=club_name[:80]))
-    return {"table": True, "x": 26.6, "y": 61, "w": 42, "qr_x": 72, "qr_y": 25, "qr_size": 22, "texts": texts, "images": []}
+    return {"table": True, "x": 26.6, "y": 61, "w": 42, "qr_x": 72, "qr_y": 25, "qr_size": 22,
+            "texts": texts, "images": [], "shapes": shapes, "bg": "#ffffff",
+            "table_bg": "#d9d9d9", "table_color": "#0f172a"}
 
 
 def _text_value(v: dict, element: dict, stamp: str) -> str:
@@ -168,12 +172,30 @@ def _paste_image(img: Image.Image, path: str, element: dict) -> None:
     img.paste(overlay, (int(iw * element["x"] / 100), int(ih * element["y"] / 100)), overlay)
 
 
+def _draw_shape(d: ImageDraw.ImageDraw, image_size: tuple, element: dict) -> None:
+    iw, ih = image_size
+    x, y = iw * element["x"] / 100, ih * element["y"] / 100
+    w = max(1.0, iw * element["w"] / 100)
+    if element["kind"] == "plane":
+        _plane(d, x + w / 2, y + w / 2, w / 2, element["color"])
+        return
+    box = [x, y, x + w - 1, y + max(1.0, ih * element["h"] / 100) - 1]
+    if element["kind"] == "ellipse":
+        d.ellipse(box, fill=element["color"])
+    else:
+        d.rectangle(box, fill=element["color"])
+
+
 def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image:
     """Schreibt die Gutscheindaten auf ein hochgeladenes Hintergrundbild: eine Tabelle (graue Zellen, Beschriftung
     links, Wert rechts), einzelne frei platzierte Texte, eingefügte Bilder und einen QR-Code. Alle Positionen und
     Größen kommen als Prozent der Bildgröße aus `layout`."""
     img = Image.open(template_path).convert("RGB")
-    # Zuerst die Bilder, damit Texte und QR-Code darüber liegen
+    if layout.get("bg"):  # Hintergrundfarbe statt Bild
+        img = Image.new("RGB", img.size, layout["bg"])
+    for element in layout.get("shapes") or []:
+        _draw_shape(ImageDraw.Draw(img), img.size, element)
+    # Dann die Bilder, damit Texte und QR-Code darüber liegen
     for element in layout.get("images") or []:
         _paste_image(img, os.path.join(os.path.dirname(template_path), element["file"]), element)
     d = ImageDraw.Draw(img)
@@ -190,14 +212,15 @@ def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image
     row_h = max(24, int(w * 0.075))
     label_w = int(w * 0.46)
     font = _font(int(row_h * 0.46))
-    grey = (217, 217, 217)
+    cell = layout.get("table_bg") or "#d9d9d9"
+    ink = layout.get("table_color") or "#0f172a"
     for i, (label, value) in enumerate(rows if layout.get("table", True) else []):
         top = y + i * row_h
-        d.rectangle([x, top, x + label_w - 3, top + row_h - 3], fill=grey)
-        d.rectangle([x + label_w, top, x + w, top + row_h - 3], fill=grey)
-        d.text((x + row_h * 0.25, top + (row_h - 3) / 2), label, font=font, fill=(40, 40, 40), anchor="lm")
+        d.rectangle([x, top, x + label_w - 3, top + row_h - 3], fill=cell)
+        d.rectangle([x + label_w, top, x + w, top + row_h - 3], fill=cell)
+        d.text((x + row_h * 0.25, top + (row_h - 3) / 2), label, font=font, fill=ink, anchor="lm")
         d.text((x + label_w + row_h * 0.25, top + (row_h - 3) / 2), value, font=_fit(d, value, w - label_w - row_h // 2, int(row_h * 0.46), True),
-               fill=(15, 23, 42), anchor="lm")
+               fill=ink, anchor="lm")
 
     for element in layout.get("texts") or []:
         _draw_text(d, img.size, element, _text_value(v, element, stamp))

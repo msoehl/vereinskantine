@@ -43,6 +43,8 @@ _TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "c
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 _MAX_TEXTS = 20
 _MAX_IMAGES = 10
+_MAX_SHAPES = 20
+_SHAPES = {"rect", "ellipse", "plane"}
 
 DEFAULT_SETTINGS = {
     "voucher_enabled": False,
@@ -112,6 +114,22 @@ def _clean_image_element(e) -> Optional[dict]:
     return {"file": e["file"], **pos}
 
 
+def _color(value, default: str) -> str:
+    value = str(value or "")
+    return value if _HEX_COLOR.fullmatch(value) else default
+
+
+def _clean_shape_element(e) -> Optional[dict]:
+    """Farbige Form: x/w in Prozent der Bildbreite, y/h in Prozent der Bildhöhe. Das Flugzeug ist immer quadratisch."""
+    if not isinstance(e, dict) or str(e.get("kind")) not in _SHAPES:
+        return None
+    pos = {}
+    for k, default, low in (("x", 10.0, 0.0), ("y", 10.0, 0.0), ("w", 20.0, 0.2), ("h", 10.0, 0.1)):
+        value = number(e.get(k))
+        pos[k] = default if value is None else min(max(value, low), 100.0)
+    return {"kind": e["kind"], **pos, "color": _color(e.get("color"), "#0f172a")}
+
+
 def clean_voucher_type(t) -> Optional[dict]:
     """Gutscheinart prüfen und bereinigen (Name, Preis, Zusatzfelder, Vorlage, Layout); None wenn unbrauchbar."""
     if not isinstance(t, dict):
@@ -138,6 +156,11 @@ def clean_voucher_type(t) -> Optional[dict]:
     layout["texts"] = [e for e in (_clean_text_element(e) for e in raw_texts[:_MAX_TEXTS]) if e]
     raw_images = given.get("images") if isinstance(given.get("images"), list) else []
     layout["images"] = [e for e in (_clean_image_element(e) for e in raw_images[:_MAX_IMAGES]) if e]
+    raw_shapes = given.get("shapes") if isinstance(given.get("shapes"), list) else []
+    layout["shapes"] = [e for e in (_clean_shape_element(e) for e in raw_shapes[:_MAX_SHAPES]) if e]
+    layout["bg"] = _color(given.get("bg"), "")  # leer = Hintergrundbild zeigen
+    layout["table_bg"] = _color(given.get("table_bg"), "#d9d9d9")
+    layout["table_color"] = _color(given.get("table_color"), "#0f172a")
     return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout}
 
 

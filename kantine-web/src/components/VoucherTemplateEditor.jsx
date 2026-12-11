@@ -21,6 +21,16 @@ const TEXT_TYPES = [
 const MAX_TEXTS = 20;
 const MAX_IMAGES = 10;
 const imageIndex = (id) => (String(id).startsWith("img:") ? Number(id.slice(4)) : null);
+const shapeIndex = (id) => (String(id).startsWith("shape:") ? Number(id.slice(6)) : null);
+const MAX_SHAPES = 20;
+const SHAPES = { rect: "Rechteck", ellipse: "Kreis", plane: "Flugzeug" };
+// Dieselben Punkte wie beim Server (voucher_render._plane)
+const PLANE = "0,-1 .12,-.7 .12,-.15 1,.35 1,.5 .12,.25 .1,.75 .4,.9 .4,1 0,.9 -.4,1 -.4,.9 -.1,.75 -.12,.25 -1,.5 -1,.35 -.12,-.15 -.12,-.7";
+const shapeName = (shapes, i) => {
+  const kind = shapes[i].kind;
+  const same = shapes.slice(0, i + 1).filter((s) => s.kind === kind).length;
+  return `${SHAPES[kind]} ${same}`;
+};
 const clamp = (v, low, high) => Math.round(Math.min(Math.max(v, low), Math.max(low, high)) * 10) / 10;
 
 const textName = (e) => (e.key === "custom" ? "Eigener Text" : e.key.startsWith("field:") ? e.key.slice(6) : TEXT_TYPES.find(([k]) => k === e.key)?.[1] || e.key);
@@ -33,8 +43,11 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const authFetch = useAuth();
   const [url, setUrl] = useState(null);
   const [size, setSize] = useState(null); // Pixelgröße der Vorlage
-  const [layout, setLayout] = useState(() => ({ ...initial, table: initial.table !== false, texts: initial.texts || [], images: initial.images || [] }));
-  const [selected, setSelected] = useState(null); // "table" | "qr" | "img:<Index>" | Index eines Textes
+  const [layout, setLayout] = useState(() => ({
+    ...initial, table: initial.table !== false, texts: initial.texts || [], images: initial.images || [], shapes: initial.shapes || [],
+    bg: initial.bg || "", table_bg: initial.table_bg || "#d9d9d9", table_color: initial.table_color || "#0f172a",
+  }));
+  const [selected, setSelected] = useState(null); // "table" | "qr" | "img:<Index>" | "shape:<Index>" | Index eines Textes
   const [pictures, setPictures] = useState({}); // Dateiname → { url, ratio (Höhe/Breite) }
   const [uploading, setUploading] = useState(false);
   const objectUrls = useRef([]);
@@ -91,6 +104,20 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
       const s = clamp(n.qr_size, qrMin, qrMax);
       return { ...l, qr_size: s, qr_x: clamp(n.qr_x, 0, 100 - s), qr_y: clamp(n.qr_y, 0, 100 - s * ratio) };
     }
+    const shape = shapeIndex(id);
+    if (shape !== null) {
+      return {
+        ...l,
+        shapes: l.shapes.map((e, i) => {
+          if (i !== shape) return e;
+          const n = { ...e, ...patch };
+          const plane = e.kind === "plane"; // quadratisch, die Höhe folgt der Breite
+          const w = clamp(n.w, 0.2, plane ? Math.min(100, Math.floor(1000 / ratio) / 10) : 100);
+          const h = plane ? clamp(w * ratio, 0.1, 100) : clamp(n.h, 0.1, 100);
+          return { ...n, w, h, x: clamp(n.x, 0, 100 - w), y: clamp(n.y, 0, 100 - h) };
+        }),
+      };
+    }
     const img = imageIndex(id);
     if (img !== null) {
       return {
@@ -118,8 +145,9 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const values = (l, id) => (id === "table" ? { x: Number(l.x), y: Number(l.y), size: Number(l.w) }
     : id === "qr" ? { x: Number(l.qr_x), y: Number(l.qr_y), size: Number(l.qr_size) }
       : imageIndex(id) !== null ? { x: l.images[imageIndex(id)].x, y: l.images[imageIndex(id)].y, size: l.images[imageIndex(id)].w }
-        : { x: l.texts[id].x, y: l.texts[id].y, size: l.texts[id].size });
-  const keys = (id) => (id === "table" || imageIndex(id) !== null ? { x: "x", y: "y", size: "w" } : id === "qr" ? { x: "qr_x", y: "qr_y", size: "qr_size" } : { x: "x", y: "y", size: "size" });
+        : shapeIndex(id) !== null ? { x: l.shapes[shapeIndex(id)].x, y: l.shapes[shapeIndex(id)].y, size: l.shapes[shapeIndex(id)].w, height: l.shapes[shapeIndex(id)].h }
+          : { x: l.texts[id].x, y: l.texts[id].y, size: l.texts[id].size });
+  const keys = (id) => (id === "table" || imageIndex(id) !== null || shapeIndex(id) !== null ? { x: "x", y: "y", size: "w" } : id === "qr" ? { x: "qr_x", y: "qr_y", size: "qr_size" } : { x: "x", y: "y", size: "size" });
 
   const start = (e, id, mode) => {
     e.preventDefault();
@@ -140,7 +168,9 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
     } else {
       // Texte wachsen mit der Höhe des Griffs, Tabelle und QR-Code mit der Breite
       const delta = typeof d.id === "number" ? ((e.clientY - d.py) / box.width) * 100 : dx;
-      update(d.id, { [k.size]: d.from.size + delta });
+      const patch = { [k.size]: d.from.size + delta };
+      if (shapeIndex(d.id) !== null) patch.h = d.from.height + ((e.clientY - d.py) / box.height) * 100;
+      update(d.id, patch);
     }
   };
   const stop = () => { drag.current = null; };
@@ -217,9 +247,22 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
       setSize(null);
       setUrl(null);
       setTemplate(next);
+      setLayout((l) => ({ ...l, bg: "" })); // sonst würde die Hintergrundfarbe das neue Bild verdecken
     } finally {
       setUploading(false);
     }
+  };
+
+  const addShape = (kind) => {
+    if (!kind) return;
+    const w = kind === "plane" ? 12 : 20;
+    const element = { kind, x: 40, y: 40, w, h: kind === "rect" ? 8 : w * ratio, color: kind === "plane" ? "#eab308" : "#2563eb" };
+    setLayout((l) => ({ ...l, shapes: [...l.shapes, element] }));
+    setSelected(`shape:${layout.shapes.length}`);
+  };
+  const removeShape = (i) => {
+    setLayout((l) => ({ ...l, shapes: l.shapes.filter((_, j) => j !== i) }));
+    setSelected(null);
   };
 
   const used = new Set(layout.texts.map((t) => t.key));
@@ -227,18 +270,23 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const text = typeof selected === "number" ? layout.texts[selected] : null;
   const qrOn = Number(layout.qr_size) > 0;
   const picked = imageIndex(selected);
-  const sizeRange = selected === "table" ? [10, 100] : selected === "qr" ? [qrMin, qrMax]
+  const shapeAt = shapeIndex(selected);
+  const shape = shapeAt !== null ? layout.shapes[shapeAt] : null;
+  const sizeRange = shape ? [0.2, 100] : selected === "table" ? [10, 100] : selected === "qr" ? [qrMin, qrMax]
     : picked !== null && layout.images[picked] ? [2, imageMax(layout.images[picked].file)] : [1, 20];
 
   // Rahmen mit Anfasser unten rechts, für alle Elementarten gleich
   const element = (id, label, style, children) => (
+    // Formen bleiben beim Auswählen hinten, sonst verdeckt ein Farbband alles darauf
     <div key={id} data-element={id} role="group" tabIndex={0} aria-label={label}
       onPointerDown={(e) => start(e, id, "move")} onKeyDown={(e) => onKey(e, id)} onFocus={() => setSelected(id)}
-      style={{ position: "absolute", cursor: "move", touchAction: "none", userSelect: "none", outline: selected === id ? "2px solid #2563eb" : "1px dashed rgba(37,99,235,.7)", outlineOffset: 1, zIndex: selected === id ? 2 : 1, ...style }}>
+      style={{ position: "absolute", cursor: "move", touchAction: "none", userSelect: "none", outline: selected === id ? "2px solid #2563eb" : "1px dashed rgba(37,99,235,.7)", outlineOffset: 1, zIndex: shapeIndex(id) !== null ? "auto" : selected === id ? 2 : 1, ...style }}>
+      {/* größere Greiffläche für dünne Linien */}
+      {shapeIndex(id) !== null && <div style={{ position: "absolute", inset: -6 }} />}
       {children}
       {selected === id && (
         <div data-resize aria-hidden="true" onPointerDown={(e) => start(e, id, "resize")}
-          style={{ position: "absolute", right: -14, bottom: -14, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "nwse-resize", touchAction: "none" }}>
+          style={{ position: "absolute", right: -14, bottom: -14, zIndex: 3, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "nwse-resize", touchAction: "none" }}>
           <div style={{ width: 14, height: 14, borderRadius: 7, background: "#2563eb", border: "2px solid #fff" }} />
         </div>
       )}
@@ -250,6 +298,17 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 18, height: 18, margin: 0, padding: 0 }} />
       {label}
     </label>
+  );
+
+  const colorField = (label, value, onChange) => (
+    <div><FieldLabel>{label}</FieldLabel><input type="color" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} style={{ width: 48, height: 36, margin: 0, padding: 2, display: "block" }} /></div>
+  );
+  const slider = (label, value, [min, max], onChange) => (
+    <div>
+      <FieldLabel>{label}</FieldLabel>
+      <input type="range" aria-label={label} step="0.1" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))}
+        style={{ width: 160, margin: 0, padding: 0, display: "block", height: 36 }} />
+    </div>
   );
 
   const rowCqw = rowHeight(Number(layout.w));
@@ -266,6 +325,10 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
             {options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             <option value="custom">Eigener Text</option>
           </select>
+          <select aria-label="Form hinzufügen" value="" disabled={!size || layout.shapes.length >= MAX_SHAPES} onChange={(e) => addShape(e.target.value)} style={{ margin: 0, maxWidth: "100%" }}>
+            <option value="">+ Form hinzufügen</option>
+            {Object.entries(SHAPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
           {size && layout.images.length < MAX_IMAGES && (
             <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline focus-within:outline focus-within:outline-2">
               {uploading ? "Lade hoch…" : "Bild einfügen"}
@@ -274,10 +337,14 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           )}
           {check("Tabelle", layout.table, toggleTable)}
           {check("QR-Code", qrOn, toggleQr)}
+          <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+            <input type="color" aria-label="Hintergrundfarbe" value={layout.bg || "#ffffff"} onChange={(e) => setLayout((l) => ({ ...l, bg: e.target.value }))} style={{ width: 40, height: 30, margin: 0, padding: 2 }} />
+            Hintergrundfarbe
+          </label>
           {size && (
             <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline focus-within:outline focus-within:outline-2">
-              Hintergrund ändern
-              <input type="file" accept="image/png,image/jpeg" aria-label="Hintergrund ändern" className="sr-only" disabled={uploading} onChange={(e) => changeBackground(e.target)} />
+              Hintergrundbild hochladen
+              <input type="file" accept="image/png,image/jpeg" aria-label="Hintergrundbild hochladen" className="sr-only" disabled={uploading} onChange={(e) => changeBackground(e.target)} />
             </label>
           )}
         </div>
@@ -285,18 +352,25 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
         {url && (
           <div ref={stage} data-testid="template-stage" onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
             onPointerDown={() => setSelected(null)}
-            style={{ position: "relative", containerType: "inline-size", width: `min(100%, calc(55dvh * ${ratio}))`, margin: "0 auto", flexShrink: 0, background: "#fff", boxShadow: "0 0 0 1px rgba(148,163,184,.5)" }}>
+            style={{ position: "relative", containerType: "inline-size", width: `min(100%, calc(55dvh * ${ratio}))`, margin: "0 auto", flexShrink: 0, overflow: "visible", background: layout.bg || "#fff", boxShadow: "0 0 0 1px rgba(148,163,184,.5)" }}>
             <img src={url} alt="Vorlage" draggable={false} onLoad={(e) => setSize({ w: e.target.naturalWidth, h: e.target.naturalHeight })}
-              style={{ display: "block", width: "100%", pointerEvents: "none" }} />
+              style={{ display: "block", width: "100%", pointerEvents: "none", opacity: layout.bg ? 0 : 1 }} />
+
+            {size && layout.shapes.map((e, i) => element(`shape:${i}`, shapeName(layout.shapes, i), {
+              left: `${e.x}%`, top: `${e.y}%`, width: `${e.w}%`,
+              ...(e.kind === "plane" ? { aspectRatio: "1" } : { height: `${e.h}%`, background: e.color, borderRadius: e.kind === "ellipse" ? "50%" : 0 }),
+            }, e.kind === "plane" && (
+              <svg viewBox="-1 -1 2 2" style={{ position: "relative", display: "block", width: "100%", height: "100%" }} aria-hidden="true"><polygon points={PLANE} fill={e.color} /></svg>
+            )))}
 
             {size && layout.images.map((e, i) => pictures[e.file] && element(`img:${i}`, `Bild ${i + 1}`, { left: `${e.x}%`, top: `${e.y}%`, width: `${e.w}%`, aspectRatio: `${1 / pictures[e.file].ratio}` },
               <img src={pictures[e.file].url} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", pointerEvents: "none" }} />))}
 
             {size && layout.table && element("table", "Tabelle", { left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.w}%` },
               rows.map((r, i) => (
-                <div key={i} style={{ display: "flex", gap: `${gap}cqw`, height: `${rowCqw - gap}cqw`, marginBottom: `${gap}cqw`, fontSize: `${rowCqw * 0.46}cqw`, lineHeight: 1, color: "#282828" }}>
+                <div key={i} style={{ display: "flex", gap: `${gap}cqw`, height: `${rowCqw - gap}cqw`, marginBottom: `${gap}cqw`, fontSize: `${rowCqw * 0.46}cqw`, lineHeight: 1, color: layout.table_color }}>
                   {[`${r}:`, i === 0 ? textSample({ key: "date" }) : i === rows.length - 1 ? "GS-ABCD2345" : "…"].map((cell, j) => (
-                    <div key={j} style={{ width: j ? "54%" : "46%", background: "#d9d9d9", display: "flex", alignItems: "center", paddingLeft: `${rowCqw * 0.25}cqw`, overflow: "hidden", whiteSpace: "nowrap", fontWeight: j ? 700 : 400 }}>{cell}</div>
+                    <div key={j} style={{ width: j ? "54%" : "46%", background: layout.table_bg, display: "flex", alignItems: "center", paddingLeft: `${rowCqw * 0.25}cqw`, overflow: "hidden", whiteSpace: "nowrap", fontWeight: j ? 700 : 400 }}>{cell}</div>
                   ))}
                 </div>
               )))}
@@ -318,19 +392,24 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           {text?.key === "custom" && (
             <div><FieldLabel>Text</FieldLabel><input aria-label="Text" maxLength={80} value={text.text} onChange={(e) => update(selected, { text: e.target.value })} style={{ margin: 0 }} /></div>
           )}
-          {selected !== null && (
-            <div>
-              <FieldLabel>Größe</FieldLabel>
-              <input type="range" aria-label="Größe" step="0.5"
-                min={sizeRange[0]} max={sizeRange[1]}
-                value={values(layout, selected).size} onChange={(e) => update(selected, { [keys(selected).size]: Number(e.target.value) })}
-                style={{ width: 160, margin: 0, padding: 0, display: "block", height: 36 }} />
-            </div>
+          {selected !== null && slider(shape && shape.kind !== "plane" ? "Breite" : "Größe", values(layout, selected).size, sizeRange, (v) => update(selected, { [keys(selected).size]: v }))}
+          {shape && shape.kind !== "plane" && slider("Höhe", shape.h, [0.1, 100], (v) => update(selected, { h: v }))}
+          {shape && (
+            <>
+              {colorField("Farbe", shape.color, (v) => update(selected, { color: v }))}
+              <Button variant="secondary" size="sm" onClick={() => removeShape(shapeAt)}>Form entfernen</Button>
+            </>
+          )}
+          {selected === "table" && (
+            <>
+              {colorField("Zellenfarbe", layout.table_bg, (v) => setLayout((l) => ({ ...l, table_bg: v })))}
+              {colorField("Schriftfarbe", layout.table_color, (v) => setLayout((l) => ({ ...l, table_color: v })))}
+            </>
           )}
           {picked !== null && <Button variant="secondary" size="sm" onClick={() => removeImage(picked)}>Bild entfernen</Button>}
           {text && (
             <>
-              <div><FieldLabel>Farbe</FieldLabel><input type="color" aria-label="Farbe" value={text.color} onChange={(e) => update(selected, { color: e.target.value })} style={{ width: 48, height: 36, margin: 0, padding: 2, display: "block" }} /></div>
+              {colorField("Farbe", text.color, (v) => update(selected, { color: v }))}
               <div className="flex items-center gap-3 h-9">
                 {check("Fett", text.bold, (v) => update(selected, { bold: v }))}
                 {check("Zentriert", text.center, (v) => update(selected, { center: v }))}
