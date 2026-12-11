@@ -202,6 +202,7 @@ class Event(Base):
     token = Column(String, nullable=False, unique=True)
     created_at = Column(DateTime, nullable=False)
     closed_at = Column(DateTime, nullable=True)
+    track_stock = Column(Boolean, nullable=False, default=False)
     items = relationship("EventItem", cascade="all, delete-orphan")
     sales = relationship("EventSale", cascade="all, delete-orphan")
 
@@ -212,6 +213,7 @@ class EventItem(Base):
     name = Column(String, nullable=False)
     price_cents = Column(Integer, nullable=False)
     sort_order = Column(Integer, default=0)
+    stock = Column(Integer, nullable=True)  # mitgebrachte Menge, leer = wird nicht gezählt
 
 class EventSale(Base):
     __tablename__ = "event_sales"
@@ -230,6 +232,7 @@ class EventSaleLine(Base):
     __tablename__ = "event_sale_lines"
     id = Column(Integer, primary_key=True)
     sale_id = Column(Integer, ForeignKey("event_sales.id"), nullable=False, index=True)
+    item_id = Column(Integer, nullable=True)  # für den Bestand, bleibt beim Umbenennen gültig
     name = Column(String, nullable=False)
     price_cents = Column(Integer, nullable=False)
     amount = Column(Integer, nullable=False)

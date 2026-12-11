@@ -153,7 +153,7 @@ export default function FestView() {
   const total = lines.reduce((s, l) => s + cents(l.price) * l.amount, 0) / 100;
 
   if (screen === "mine") {
-    return <MyTill api={api} cashier={cashier} onBack={() => setScreen("sell")} onRename={() => setScreen("name")} />;
+    return <MyTill api={api} cashier={cashier} onBack={() => setScreen("sell")} onRename={() => setScreen("name")} onChanged={load} />;
   }
 
   if (screen === "pay" && lines.length) {
@@ -170,6 +170,7 @@ export default function FestView() {
             setCart({});
             setDone(res.data);
             setScreen("sell");
+            load(); // Restbestand auffrischen
             return "";
           }
           if (res.status === 409) { saleId.current = null; await load(); }
@@ -203,6 +204,11 @@ export default function FestView() {
                 : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"}`}>
               <span className="text-base font-semibold leading-tight break-words max-w-full">{item.name}</span>
               <span className="text-sm text-slate-500 dark:text-slate-400">{formatEuro(item.price)}</span>
+              {item.remaining != null && (
+                <span className={`text-xs font-medium ${item.remaining <= 0 ? "text-red-600" : "text-slate-500 dark:text-slate-400"}`}>
+                  {item.remaining > 0 ? `noch ${item.remaining}` : "ausverkauft"}
+                </span>
+              )}
             </button>
             {cart[item.id] > 0 && (
               <>
@@ -313,7 +319,7 @@ function Pay({ lines, total, onChange, onBack, onPay }) {
   );
 }
 
-function MyTill({ api, cashier, onBack, onRename }) {
+function MyTill({ api, cashier, onBack, onRename, onChanged }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [asking, setAsking] = useState(null); // Verkauf, dessen Storno noch bestätigt werden muss
@@ -328,7 +334,7 @@ function MyTill({ api, cashier, onBack, onRename }) {
   const voidSale = async (sale) => {
     const res = await api(`/fest-api/sales/${sale.id}/void`, { cashier });
     setAsking(null);
-    if (res.ok) load();
+    if (res.ok) { load(); onChanged(); }
     else setError(res.data.detail || "Stornieren hat nicht geklappt.");
   };
 

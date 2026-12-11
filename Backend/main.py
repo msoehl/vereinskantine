@@ -357,6 +357,9 @@ def _migrate_db(db: Session):
         "ALTER TABLE users ADD COLUMN mail_statement BOOLEAN NOT NULL DEFAULT 1",
         "ALTER TABLE users ADD COLUMN lowbalance_warned BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN statement_month TEXT",
+        "ALTER TABLE events ADD COLUMN track_stock BOOLEAN NOT NULL DEFAULT 0",
+        "ALTER TABLE event_items ADD COLUMN stock INTEGER",
+        "ALTER TABLE event_sale_lines ADD COLUMN item_id INTEGER",
     ]
     for sql in migrations:
         try:

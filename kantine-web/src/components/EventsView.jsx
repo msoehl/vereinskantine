@@ -20,7 +20,7 @@ export default function EventsView({ isAdministrator, showToast }) {
   const authFetch = useAuth();
   const [events, setEvents] = useState(null);
   const [openId, setOpenId] = useState(null);
-  const [create, setCreate] = useState(null); // { name, source, busy }
+  const [create, setCreate] = useState(null); // { name, source, trackStock, busy }
 
   const load = async () => {
     const res = await authFetch("/events");
@@ -32,7 +32,7 @@ export default function EventsView({ isAdministrator, showToast }) {
   const submit = async (e) => {
     e.preventDefault();
     setCreate((c) => ({ ...c, busy: true }));
-    const res = await authFetch("/events", { method: "POST", body: JSON.stringify({ name: create.name, source: create.source }) });
+    const res = await authFetch("/events", { method: "POST", body: JSON.stringify({ name: create.name, source: create.source, track_stock: create.trackStock }) });
     if (!res.ok) {
       showToast(await apiError(res, "Anlegen fehlgeschlagen."), "error");
       setCreate((c) => ({ ...c, busy: false }));
@@ -52,7 +52,7 @@ export default function EventsView({ isAdministrator, showToast }) {
     <>
       <PageHeader title="Feste" description="Eigene Preisliste je Veranstaltung. Helfer kassieren mit ihrem Handy."
         actions={isAdministrator && (
-          <Button onClick={() => setCreate({ name: "", source: "products", busy: false })}>
+          <Button onClick={() => setCreate({ name: "", source: "products", trackStock: false, busy: false })}>
             <Plus size={16} aria-hidden="true" /> Neue Veranstaltung
           </Button>
         )} />
@@ -91,6 +91,11 @@ export default function EventsView({ isAdministrator, showToast }) {
                 <option value="">Leer anfangen</option>
               </select>
               <p className="text-xs text-slate-400 mt-2 mb-0">Du kannst die Preisliste danach ändern. Die Kantine bleibt unverändert.</p>
+              <label className="flex items-center gap-2 mt-3 text-sm cursor-pointer">
+                <input type="checkbox" checked={create.trackStock} onChange={(e) => setCreate((c) => ({ ...c, trackStock: e.target.checked }))} style={{ width: "auto", margin: 0 }} />
+                Lagerbestand führen
+              </label>
+              <p className="text-xs text-slate-400 mt-1 mb-0">Du trägst je Artikel die mitgebrachte Menge ein, die Handys zeigen den Rest. Der Bestand der Kantine bleibt unverändert.</p>
             </ModalBody>
             <ModalFooter>
               <Button type="button" variant="secondary" onClick={() => setCreate(null)}>Abbrechen</Button>
@@ -207,6 +212,8 @@ function Stats({ event, showToast }) {
     URL.revokeObjectURL(url);
   };
 
+  const stocked = event.items.filter((i) => i.stock != null);
+
   return (
     <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
@@ -217,6 +224,15 @@ function Stats({ event, showToast }) {
           </div>
         ))}
       </div>
+      {event.track_stock && (
+        <SectionCard title="Bestand" description={stocked.length ? undefined : "Trage in der Preisliste je Artikel die mitgebrachte Menge ein."} bodyClassName="">
+          {stocked.length > 0 && (
+            <Table head={["Artikel", "Mitgebracht", "Verkauft", "Rest"]}
+              rows={stocked.map((i) => [i.name, i.stock, i.stock - i.remaining,
+                <span className={i.remaining <= 0 ? "text-red-500 font-semibold" : ""}>{i.remaining}</span>])} />
+          )}
+        </SectionCard>
+      )}
       {!s.count ? (
         <p className="text-sm text-slate-500">Noch keine Verkäufe.{s.voided ? ` ${s.voided} storniert.` : ""}</p>
       ) : (
@@ -237,7 +253,7 @@ function Stats({ event, showToast }) {
 }
 
 let rowKey = 0;
-const toRow = (i) => ({ key: ++rowKey, id: i.id, name: i.name, price: i.price.toFixed(2).replace(".", ",") });
+const toRow = (i) => ({ key: ++rowKey, id: i.id, name: i.name, price: i.price.toFixed(2).replace(".", ","), stock: i.stock ?? "" });
 
 function PriceList({ event, showToast, onSaved }) {
   const authFetch = useAuth();
@@ -255,9 +271,16 @@ function PriceList({ event, showToast, onSaved }) {
 
   const save = async (e) => {
     e.preventDefault();
-    const items = rows.map((r) => ({ id: r.id, name: r.name.trim(), price: Number(r.price.replace(",", ".")) }));
+    const items = rows.map((r) => ({
+      id: r.id, name: r.name.trim(), price: Number(r.price.replace(",", ".")),
+      ...(event.track_stock ? { stock: String(r.stock).trim() === "" ? null : Number(r.stock) } : {}),
+    }));
     const bad = items.find((i, n) => !i.name || !rows[n].price.trim() || !Number.isFinite(i.price) || i.price < 0);
     if (bad) { showToast("Jeder Artikel braucht einen Namen und einen Preis.", "error"); return; }
+    if (items.some((i) => i.stock != null && (!Number.isInteger(i.stock) || i.stock < 0))) {
+      showToast("Der Bestand muss eine ganze Zahl sein.", "error");
+      return;
+    }
     setBusy(true);
     const res = await authFetch(`/events/${event.id}`, { method: "PUT", body: JSON.stringify({ items }) });
     setBusy(false);
@@ -269,20 +292,23 @@ function PriceList({ event, showToast, onSaved }) {
   };
 
   return (
-    <SectionCard title="Preisliste" description="Gilt nur für diese Veranstaltung. Die Handys übernehmen Änderungen innerhalb von 30 Sekunden.">
+    <SectionCard title="Preisliste" description={`Gilt nur für diese Veranstaltung. Die Handys übernehmen Änderungen innerhalb von 30 Sekunden.${event.track_stock ? " Bestand ist die insgesamt mitgebrachte Menge. Bei Nachschub erhöhst du die Zahl. Leer lassen, wenn du einen Artikel nicht zählen willst." : ""}`}>
       <form onSubmit={save} style={{ maxWidth: 620 }}>
         {rows.map((r, i) => (
           <div key={r.key} className="flex items-center gap-1 flex-wrap sm:flex-nowrap mb-2">
             <input aria-label={`Artikel ${i + 1}: Name`} placeholder="Artikel" maxLength={60} value={r.name} onChange={(e) => set(i, "name", e.target.value)} className="flex-1 min-w-0 basis-full sm:basis-0" style={{ margin: 0 }} />
             <input aria-label={`Artikel ${i + 1}: Preis in Euro`} placeholder="0,00" inputMode="decimal" value={r.price} onChange={(e) => set(i, "price", e.target.value)} style={{ margin: 0, width: 90, textAlign: "right" }} />
             <span className="text-sm text-slate-500 mr-auto sm:mr-2">€</span>
+            {event.track_stock && (
+              <input aria-label={`Artikel ${i + 1}: Bestand`} placeholder="Bestand" inputMode="numeric" value={r.stock} onChange={(e) => set(i, "stock", e.target.value)} style={{ margin: 0, width: 90, textAlign: "right" }} />
+            )}
             <IconButton icon={ArrowUp} label={`Artikel ${i + 1} nach oben`} disabled={!i} onClick={() => move(i, -1)} />
             <IconButton icon={ArrowDown} label={`Artikel ${i + 1} nach unten`} disabled={i === rows.length - 1} onClick={() => move(i, 1)} />
             <IconButton icon={Trash2} danger label={`Artikel ${i + 1} entfernen`} onClick={() => update(rows.filter((_, n) => n !== i))} />
           </div>
         ))}
         <div className="flex gap-2 flex-wrap mt-3">
-          <Button type="button" variant="secondary" size="sm" onClick={() => update([...rows, { key: ++rowKey, name: "", price: "" }])}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => update([...rows, { key: ++rowKey, name: "", price: "", stock: "" }])}>
             <Plus size={16} aria-hidden="true" /> Artikel hinzufügen
           </Button>
           <Button type="submit" size="sm" disabled={!dirty || busy}>Preisliste speichern</Button>

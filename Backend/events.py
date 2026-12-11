@@ -1,7 +1,10 @@
 """Veranstaltungsmodus: eigene Preisliste je Fest, Handys als Kassen, Abrechnung je Fest.
 
-Fest-Verkäufe liegen in eigenen Tabellen. Sie ändern weder Guthaben noch Lagerbestand und
-tauchen nicht im Tagesabschluss der Kantine auf.
+Fest-Verkäufe liegen in eigenen Tabellen. Sie ändern weder Guthaben noch den Lagerbestand der
+Kantine und tauchen nicht im Tagesabschluss der Kantine auf.
+
+Auf Wunsch führt ein Fest einen eigenen Bestand: je Artikel die mitgebrachte Menge. Der Rest
+ergibt sich aus den nicht stornierten Verkäufen. Verkauft werden kann auch bei Rest 0.
 
 Die Handys melden sich nicht an. Sie bekommen per QR-Code einen Zugang, der nur für dieses
 eine Fest gilt und mit dem Beenden des Fests ungültig wird. Der Schlüssel steht im Teil hinter
@@ -32,6 +35,7 @@ _MAX_ITEMS = 100
 _MAX_LINES = 50
 _MAX_AMOUNT = 999
 _MAX_PRICE_CENTS = 100_000
+_MAX_STOCK = 100_000
 _CLIENT_ID = re.compile(r"[A-Za-z0-9\-]{8,64}")
 
 
@@ -45,9 +49,34 @@ def _cents(value) -> int:
     return cents
 
 
+def _stock(value) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    if type(value) is not int or not 0 <= value <= _MAX_STOCK:
+        raise HTTPException(status_code=400, detail=f"Der Bestand muss eine ganze Zahl von 0 bis {_MAX_STOCK} sein")
+    return value
+
+
+def _sold(event: models.Event) -> dict:
+    """Verkaufte Stück je Artikel-ID, ohne stornierte Verkäufe."""
+    sold: dict = {}
+    for sale in event.sales:
+        if sale.voided_at is None:
+            for line in sale.lines:
+                sold[line.item_id] = sold.get(line.item_id, 0) + line.amount
+    return sold
+
+
 def _items_out(event: models.Event) -> list:
-    return [{"id": i.id, "name": i.name, "price": i.price_cents / 100}
-            for i in sorted(event.items, key=lambda i: (i.sort_order, i.id))]
+    sold = _sold(event) if event.track_stock else {}
+    result = []
+    for i in sorted(event.items, key=lambda i: (i.sort_order, i.id)):
+        row = {"id": i.id, "name": i.name, "price": i.price_cents / 100}
+        if event.track_stock:
+            row["stock"] = i.stock
+            row["remaining"] = None if i.stock is None else i.stock - sold.get(i.id, 0)
+        result.append(row)
+    return result
 
 
 def _sale_out(sale: models.EventSale) -> dict:
@@ -97,6 +126,7 @@ def _event_out(event: models.Event) -> dict:
         "name": event.name,
         "created": event.created_at.isoformat(),
         "closed": event.closed_at.isoformat() if event.closed_at else None,
+        "track_stock": bool(event.track_stock),
         "total": stats["total"],
         "count": stats["count"],
     }
@@ -143,7 +173,7 @@ def register(app, ctx) -> None:
     def create_event(data: dict, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
         require_enabled()
         event = models.Event(name=clean_name(data.get("name")), token=secrets.token_urlsafe(18),
-                             created_at=get_local_now())
+                             created_at=get_local_now(), track_stock=data.get("track_stock") is True)
         source = str(data.get("source") or "")
         if source == "products":
             # Gäste zahlen den Gastpreis, falls es einen gibt
@@ -155,7 +185,8 @@ def register(app, ctx) -> None:
                            for i, (n, v) in enumerate(rows)]
         elif source.isdigit():
             old = get_event(db, int(source))
-            event.items = [models.EventItem(name=i.name, price_cents=i.price_cents, sort_order=i.sort_order)
+            event.items = [models.EventItem(name=i.name, price_cents=i.price_cents, sort_order=i.sort_order,
+                                            stock=i.stock if event.track_stock else None)
                            for i in old.items]
         db.add(event)
         db.commit()
@@ -192,6 +223,8 @@ def register(app, ctx) -> None:
                 row_id = row.get("id")
                 item = (existing.pop(row_id, None) if isinstance(row_id, int) else None) or models.EventItem()
                 item.name, item.price_cents, item.sort_order = name, _cents(row.get("price")), position
+                if event.track_stock and "stock" in row:
+                    item.stock = _stock(row.get("stock"))
                 items.append(item)
             event.items = items  # übrige werden gelöscht, Verkäufe behalten Name und Preis
         db.commit()
@@ -278,6 +311,11 @@ def register(app, ctx) -> None:
               + [["Summe", stats["count"], stats["bar"], stats["karte"], stats["total"]]], money=(3, 4, 5))
         sheet(wb.create_sheet("Artikel"), ["Artikel", "Preis", "Anzahl", "Umsatz"],
               [[i["name"], i["price"], i["amount"], i["total"]] for i in stats["items"]], money=(2, 4))
+        if event.track_stock:
+            sold = _sold(event)
+            sheet(wb.create_sheet("Bestand"), ["Artikel", "Mitgebracht", "Verkauft", "Rest"],
+                  [[i["name"], i["stock"], sold.get(i["id"], 0), i["remaining"]]
+                   for i in _items_out(event) if i["stock"] is not None])
         sheet(wb.create_sheet("Verkäufe"), ["Zeit", "Kassiert von", "Zahlart", "Artikel", "Betrag", "Storniert"],
               [[s.timestamp.strftime("%d.%m.%Y %H:%M"), s.cashier, PAYMENTS[s.payment],
                 ", ".join(f"{l.amount}× {l.name}" for l in s.lines), s.total_cents / 100,
@@ -348,7 +386,7 @@ def register(app, ctx) -> None:
             item = items.get(item_id) if type(item_id) is int else None
             if not item:
                 raise HTTPException(status_code=409, detail="Die Preisliste wurde geändert. Bitte Warenkorb prüfen.")
-            lines.append(models.EventSaleLine(name=item.name, price_cents=item.price_cents, amount=amount))
+            lines.append(models.EventSaleLine(item_id=item.id, name=item.name, price_cents=item.price_cents, amount=amount))
         total = sum(l.price_cents * l.amount for l in lines)
         # Das Handy zeigt sonst einen anderen Betrag an, als gebucht wird
         if _cents_or_none(data.get("total")) != total:

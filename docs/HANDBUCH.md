@@ -278,7 +278,16 @@ Für Sommerfest und Co. bekommt jede Veranstaltung eine eigene Preisliste, und H
 2. Mit **Excel** herunterladen.
 3. **Veranstaltung beenden**. Der QR-Code wird ungültig, die Abrechnung bleibt.
 
-Fest-Verkäufe ändern weder Guthaben noch Lagerbestand.
+Fest-Verkäufe ändern weder Guthaben noch den Lagerbestand der Kantine.
+
+### 9.4 Lagerbestand beim Fest
+
+Wenn du wissen willst, wie viel noch da ist, setzt du beim Anlegen den Haken **Lagerbestand führen**. Nachträglich lässt er sich nicht setzen.
+
+1. In der **Preisliste** je Artikel die mitgebrachte Menge unter **Bestand** eintragen. Leere Felder werden nicht gezählt.
+2. Die Handys zeigen je Artikel „noch 12“ oder „ausverkauft“. Verkaufen kannst du trotzdem weiter.
+3. Kommt Nachschub, erhöhst du die Menge.
+4. Unter **Abrechnung** und im Excel-Export steht je Artikel, wie viel mitgebracht, verkauft und übrig ist. Stornos zählen nicht als verkauft.
 
 ## 10 Anbindungen
 
