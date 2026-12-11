@@ -44,7 +44,8 @@ _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 _MAX_TEXTS = 20
 _MAX_IMAGES = 10
 _MAX_SHAPES = 20
-_SHAPES = {"rect", "ellipse", "plane"}
+with open(os.path.join(os.path.dirname(__file__), "voucher_symbols.json"), encoding="utf-8") as _f:
+    _SHAPES = {"rect", "ellipse", *json.load(_f)}
 
 DEFAULT_SETTINGS = {
     "voucher_enabled": False,
@@ -120,7 +121,7 @@ def _color(value, default: str) -> str:
 
 
 def _clean_shape_element(e) -> Optional[dict]:
-    """Farbige Form: x/w in Prozent der Bildbreite, y/h in Prozent der Bildhöhe. Das Flugzeug ist immer quadratisch."""
+    """Farbige Form: x/w in Prozent der Bildbreite, y/h in Prozent der Bildhöhe. Symbole sind immer quadratisch."""
     if not isinstance(e, dict) or str(e.get("kind")) not in _SHAPES:
         return None
     pos = {}

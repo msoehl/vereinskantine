@@ -1,5 +1,6 @@
 """Rendert einen Gutschein als Bild/PDF (A5 quer, 300 dpi) mit QR-Code. Nur Pillow und qrcode, keine weiteren Abhängigkeiten."""
 import io
+import json
 import os
 from typing import Optional
 
@@ -8,6 +9,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H = 2480, 1748  # A5 quer bei 300 dpi
 NAVY, GOLD, INK, MUTED, PAPER = (15, 23, 42), (234, 179, 8), (30, 41, 59), (100, 116, 139), (255, 255, 255)
+
+with open(os.path.join(os.path.dirname(__file__), "voucher_symbols.json"), encoding="utf-8") as _f:
+    SYMBOLS = json.load(_f)  # liest auch der Design-Editor der Oberfläche
 
 _FONT_DIRS = [
     os.path.join(os.path.dirname(__file__), "fonts"),
@@ -38,12 +42,21 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, max_w: int, size: int, bold: bool
     return _font(28, bold)
 
 
-def _plane(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, color=GOLD) -> None:
-    """Einfaches Flugzeug-Symbol (nach oben fliegend), damit kein Sonderzeichen in der Schrift nötig ist."""
-    pts = [(0, -1.0), (0.12, -0.7), (0.12, -0.15), (1.0, 0.35), (1.0, 0.5), (0.12, 0.25), (0.1, 0.75),
-           (0.4, 0.9), (0.4, 1.0), (0, 0.9), (-0.4, 1.0), (-0.4, 0.9), (-0.1, 0.75), (-0.12, 0.25),
-           (-1.0, 0.5), (-1.0, 0.35), (-0.12, -0.15), (-0.12, -0.7)]
-    d.polygon([(cx + x * r, cy + y * r) for x, y in pts], fill=color)
+def _draw_symbol(img: Image.Image, kind: str, x: float, y: float, size: float, color) -> None:
+    """Zeichnet ein Symbol in das Quadrat ab (x, y). Größer gezeichnet und verkleinert, damit die Kanten glatt sind."""
+    size = max(1, round(size))
+    big = size * max(1, min(4, 3000 // size))
+    mask = Image.new("L", (big, big), 0)
+    d = ImageDraw.Draw(mask)
+    at = lambda v: (v + 1) / 2 * big
+    for part in SYMBOLS[kind]["parts"]:
+        if "c" in part:
+            cx, cy, r = part["c"]
+            d.ellipse([at(cx - r), at(cy - r), at(cx + r), at(cy + r)], fill=255)
+        else:
+            p = part["p"]
+            d.polygon([(at(p[i]), at(p[i + 1])) for i in range(0, len(p), 2)], fill=255)
+    img.paste(Image.new("RGB", (size, size), color), (round(x), round(y)), mask.resize((size, size), Image.LANCZOS))
 
 
 def render_voucher(v: dict, club_name: str = "") -> Image.Image:
@@ -54,7 +67,7 @@ def render_voucher(v: dict, club_name: str = "") -> Image.Image:
     band = 520
     d.rectangle([0, 0, band, H], fill=NAVY)
     d.rectangle([band, 0, band + 14, H], fill=GOLD)
-    _plane(d, band // 2, 240, 150)
+    _draw_symbol(img, "plane", band // 2 - 150, 90, 300, GOLD)
     if club_name:
         f = _fit(d, club_name, band - 80, 56, True)
         d.text((band // 2, 480), club_name, font=f, fill=PAPER, anchor="mm")
@@ -172,13 +185,14 @@ def _paste_image(img: Image.Image, path: str, element: dict) -> None:
     img.paste(overlay, (int(iw * element["x"] / 100), int(ih * element["y"] / 100)), overlay)
 
 
-def _draw_shape(d: ImageDraw.ImageDraw, image_size: tuple, element: dict) -> None:
-    iw, ih = image_size
+def _draw_shape(img: Image.Image, element: dict) -> None:
+    iw, ih = img.size
     x, y = iw * element["x"] / 100, ih * element["y"] / 100
     w = max(1.0, iw * element["w"] / 100)
-    if element["kind"] == "plane":
-        _plane(d, x + w / 2, y + w / 2, w / 2, element["color"])
+    if element["kind"] in SYMBOLS:
+        _draw_symbol(img, element["kind"], x, y, w, element["color"])
         return
+    d = ImageDraw.Draw(img)
     box = [x, y, x + w - 1, y + max(1.0, ih * element["h"] / 100) - 1]
     if element["kind"] == "ellipse":
         d.ellipse(box, fill=element["color"])
@@ -194,7 +208,7 @@ def render_on_template(v: dict, template_path: str, layout: dict) -> Image.Image
     if layout.get("bg"):  # Hintergrundfarbe statt Bild
         img = Image.new("RGB", img.size, layout["bg"])
     for element in layout.get("shapes") or []:
-        _draw_shape(ImageDraw.Draw(img), img.size, element)
+        _draw_shape(img, element)
     # Dann die Bilder, damit Texte und QR-Code darüber liegen
     for element in layout.get("images") or []:
         _paste_image(img, os.path.join(os.path.dirname(template_path), element["file"]), element)

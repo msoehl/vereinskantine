@@ -5,6 +5,7 @@ import { Button } from "./ui/button";
 import { FieldLabel } from "./ui/field";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { apiError } from "./ui/list-helpers";
+import SYMBOLS from "../../../Backend/voucher_symbols.json";
 
 /* Visueller Editor für eigene Gutschein-Vorlagen. Alle Positionen und Größen sind Prozentwerte des Bildes
    (Breiten und Schriftgrößen bezogen auf die Bildbreite), genau so zeichnet sie auch der Server. */
@@ -23,9 +24,14 @@ const MAX_IMAGES = 10;
 const imageIndex = (id) => (String(id).startsWith("img:") ? Number(id.slice(4)) : null);
 const shapeIndex = (id) => (String(id).startsWith("shape:") ? Number(id.slice(6)) : null);
 const MAX_SHAPES = 20;
-const SHAPES = { rect: "Rechteck", ellipse: "Kreis", plane: "Flugzeug" };
-// Dieselben Punkte wie beim Server (voucher_render._plane)
-const PLANE = "0,-1 .12,-.7 .12,-.15 1,.35 1,.5 .12,.25 .1,.75 .4,.9 .4,1 0,.9 -.4,1 -.4,.9 -.1,.75 -.12,.25 -1,.5 -1,.35 -.12,-.15 -.12,-.7";
+// Dieselben Symbole zeichnet auch der Server (voucher_render._draw_symbol)
+const SHAPES = { rect: "Rechteck", ellipse: "Kreis", ...Object.fromEntries(Object.entries(SYMBOLS).map(([k, v]) => [k, v.label])) };
+const isSymbol = (kind) => kind in SYMBOLS;
+const ShapeSymbol = ({ kind, color }) => (
+  <svg viewBox="-1 -1 2 2" fill={color} style={{ position: "relative", display: "block", width: "100%", height: "100%" }} aria-hidden="true">
+    {SYMBOLS[kind].parts.map((p, i) => (p.c ? <circle key={i} cx={p.c[0]} cy={p.c[1]} r={p.c[2]} /> : <polygon key={i} points={p.p.join(" ")} />))}
+  </svg>
+);
 const shapeName = (shapes, i) => {
   const kind = shapes[i].kind;
   const same = shapes.slice(0, i + 1).filter((s) => s.kind === kind).length;
@@ -47,6 +53,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
     ...initial, table: initial.table !== false, texts: initial.texts || [], images: initial.images || [], shapes: initial.shapes || [],
     bg: initial.bg || "", table_bg: initial.table_bg || "#d9d9d9", table_color: initial.table_color || "#0f172a",
   }));
+  const [palette, setPalette] = useState(false);
   const [selected, setSelected] = useState(null); // "table" | "qr" | "img:<Index>" | "shape:<Index>" | Index eines Textes
   const [pictures, setPictures] = useState({}); // Dateiname → { url, ratio (Höhe/Breite) }
   const [uploading, setUploading] = useState(false);
@@ -111,9 +118,9 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
         shapes: l.shapes.map((e, i) => {
           if (i !== shape) return e;
           const n = { ...e, ...patch };
-          const plane = e.kind === "plane"; // quadratisch, die Höhe folgt der Breite
-          const w = clamp(n.w, 0.2, plane ? Math.min(100, Math.floor(1000 / ratio) / 10) : 100);
-          const h = plane ? clamp(w * ratio, 0.1, 100) : clamp(n.h, 0.1, 100);
+          const square = isSymbol(e.kind); // die Höhe folgt der Breite
+          const w = clamp(n.w, 0.2, square ? Math.min(100, Math.floor(1000 / ratio) / 10) : 100);
+          const h = square ? clamp(w * ratio, 0.1, 100) : clamp(n.h, 0.1, 100);
           return { ...n, w, h, x: clamp(n.x, 0, 100 - w), y: clamp(n.y, 0, 100 - h) };
         }),
       };
@@ -254,9 +261,9 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   };
 
   const addShape = (kind) => {
-    if (!kind) return;
-    const w = kind === "plane" ? 12 : 20;
-    const element = { kind, x: 40, y: 40, w, h: kind === "rect" ? 8 : w * ratio, color: kind === "plane" ? "#eab308" : "#2563eb" };
+    const w = isSymbol(kind) ? 12 : 20;
+    const element = { kind, x: 40, y: 40, w, h: kind === "rect" ? 8 : w * ratio, color: isSymbol(kind) ? "#eab308" : "#2563eb" };
+    setPalette(false);
     setLayout((l) => ({ ...l, shapes: [...l.shapes, element] }));
     setSelected(`shape:${layout.shapes.length}`);
   };
@@ -325,10 +332,9 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
             {options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             <option value="custom">Eigener Text</option>
           </select>
-          <select aria-label="Form hinzufügen" value="" disabled={!size || layout.shapes.length >= MAX_SHAPES} onChange={(e) => addShape(e.target.value)} style={{ margin: 0, maxWidth: "100%" }}>
-            <option value="">+ Form hinzufügen</option>
-            {Object.entries(SHAPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
+          <Button variant="secondary" size="sm" aria-expanded={palette} disabled={!size || layout.shapes.length >= MAX_SHAPES} onClick={() => setPalette((v) => !v)}>
+            + Form oder Symbol
+          </Button>
           {size && layout.images.length < MAX_IMAGES && (
             <label className="inline-flex items-center cursor-pointer text-sm text-blue-600 dark:text-blue-400 underline focus-within:outline focus-within:outline-2">
               {uploading ? "Lade hoch…" : "Bild einfügen"}
@@ -349,6 +355,19 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           )}
         </div>
 
+        {palette && (
+          <div role="group" aria-label="Formen und Symbole" style={{ display: "flex", flexWrap: "wrap", gap: 6, flexShrink: 0 }}>
+            {Object.entries(SHAPES).map(([k, label]) => (
+              <button key={k} type="button" aria-label={label} title={label} onClick={() => addShape(k)}
+                className="border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                style={{ width: 44, height: 44, padding: 9, margin: 0, borderRadius: 8, cursor: "pointer", display: "block" }}>
+                {isSymbol(k) ? <ShapeSymbol kind={k} color="currentColor" />
+                  : <span style={{ display: "block", width: "100%", height: k === "rect" ? "60%" : "100%", background: "currentColor", borderRadius: k === "ellipse" ? "50%" : 2 }} />}
+              </button>
+            ))}
+          </div>
+        )}
+
         {url && (
           <div ref={stage} data-testid="template-stage" onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
             onPointerDown={() => setSelected(null)}
@@ -358,10 +377,8 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
 
             {size && layout.shapes.map((e, i) => element(`shape:${i}`, shapeName(layout.shapes, i), {
               left: `${e.x}%`, top: `${e.y}%`, width: `${e.w}%`,
-              ...(e.kind === "plane" ? { aspectRatio: "1" } : { height: `${e.h}%`, background: e.color, borderRadius: e.kind === "ellipse" ? "50%" : 0 }),
-            }, e.kind === "plane" && (
-              <svg viewBox="-1 -1 2 2" style={{ position: "relative", display: "block", width: "100%", height: "100%" }} aria-hidden="true"><polygon points={PLANE} fill={e.color} /></svg>
-            )))}
+              ...(isSymbol(e.kind) ? { aspectRatio: "1" } : { height: `${e.h}%`, background: e.color, borderRadius: e.kind === "ellipse" ? "50%" : 0 }),
+            }, isSymbol(e.kind) && <ShapeSymbol kind={e.kind} color={e.color} />))}
 
             {size && layout.images.map((e, i) => pictures[e.file] && element(`img:${i}`, `Bild ${i + 1}`, { left: `${e.x}%`, top: `${e.y}%`, width: `${e.w}%`, aspectRatio: `${1 / pictures[e.file].ratio}` },
               <img src={pictures[e.file].url} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", pointerEvents: "none" }} />))}
@@ -392,8 +409,8 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           {text?.key === "custom" && (
             <div><FieldLabel>Text</FieldLabel><input aria-label="Text" maxLength={80} value={text.text} onChange={(e) => update(selected, { text: e.target.value })} style={{ margin: 0 }} /></div>
           )}
-          {selected !== null && slider(shape && shape.kind !== "plane" ? "Breite" : "Größe", values(layout, selected).size, sizeRange, (v) => update(selected, { [keys(selected).size]: v }))}
-          {shape && shape.kind !== "plane" && slider("Höhe", shape.h, [0.1, 100], (v) => update(selected, { h: v }))}
+          {selected !== null && slider(shape && !isSymbol(shape.kind) ? "Breite" : "Größe", values(layout, selected).size, sizeRange, (v) => update(selected, { [keys(selected).size]: v }))}
+          {shape && !isSymbol(shape.kind) && slider("Höhe", shape.h, [0.1, 100], (v) => update(selected, { h: v }))}
           {shape && (
             <>
               {colorField("Farbe", shape.color, (v) => update(selected, { color: v }))}
