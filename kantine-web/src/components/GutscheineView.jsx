@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Check, FileDown, Gift, Mail, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, FileDown, Gift, Mail, ScanQrCode, Trash2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { PageHeader } from "./ui/page-header";
 import { SectionCard } from "./ui/section-card";
@@ -13,6 +13,7 @@ import { useConfirm } from "./ui/confirm";
 import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import VoucherTemplateEditor from "./VoucherTemplateEditor";
 import ToggleSwitch from "./ToggleSwitch";
+import { readQrCode } from "../lib/qr";
 
 const PAGE_SIZE = 15;
 const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [], images: [], shapes: [], bg: "", table_bg: "#d9d9d9", table_color: "#0f172a" };
@@ -52,11 +53,15 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   const [mail, setMail] = useState(null); // { voucher, to, busy, error }
   const [exportOn, setExportOn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const camera = useRef(null);
 
   const load = async () => {
     const res = await authFetch("/vouchers");
-    if (res.ok) setVouchers(await res.json());
-    else showToast(await apiError(res, "Gutscheine konnten nicht geladen werden."), "error");
+    if (!res.ok) { showToast(await apiError(res, "Gutscheine konnten nicht geladen werden."), "error"); return null; }
+    const list = await res.json();
+    setVouchers(list);
+    return list;
   };
   useEffect(() => {
     load();
@@ -111,6 +116,25 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
     load();
   };
 
+  // Foto statt Live-Bild: Der Browser gibt die Kamera nur über HTTPS frei, ein Foto geht immer
+  const scan = async (input) => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    setScanning(true);
+    const code = (await readQrCode(file).catch(() => ""))?.trim().toUpperCase();
+    const list = code ? await load() : null;
+    setScanning(false);
+    if (!code) { showToast("Kein QR-Code erkannt. Bitte näher herangehen und erneut fotografieren.", "error"); return; }
+    if (!list) return;
+    const v = list.find((x) => x.code === code);
+    if (!v) { showToast("Zu diesem QR-Code gibt es keinen Gutschein.", "error"); return; }
+    setSearch(v.code);
+    setPage(1);
+    if (v.redeemed_at) showToast(`${v.code} wurde schon am ${day(v.redeemed_at)} eingelöst.`, "error");
+    else redeem(v);
+  };
+
   const remove = async (v) => {
     if (!(await confirm({
       title: `Gutschein ${v.code} löschen?`,
@@ -140,6 +164,10 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
       actions={
         <>
           {isAdministrator && pending > 0 && <Button variant="secondary" size="sm" disabled={busy} onClick={transfer}>{busy ? "Übertrage…" : `Offene übertragen (${pending})`}</Button>}
+          <Button variant="secondary" size="sm" disabled={scanning} onClick={() => camera.current.click()}>
+            <ScanQrCode size={16} aria-hidden="true" /> {scanning ? "Lese…" : "QR scannen"}
+          </Button>
+          <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="QR-Code fotografieren" className="sr-only" tabIndex={-1} onChange={(e) => scan(e.target)} />
           <input type="search" aria-label="Gutscheine suchen" placeholder="Code oder Name suchen" style={{ margin: 0, width: 220, maxWidth: "100%" }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </>
       }>
@@ -239,6 +267,7 @@ function VoucherTypes({ showToast }) {
   const [types, setTypes] = useState(null);
   const [preview, setPreview] = useState(null); // { name, url }
   const [editing, setEditing] = useState(null); // { index, template, layout } im Design-Editor
+  const [copying, setCopying] = useState(null); // { from, to: [Index] }
 
   useEffect(() => {
     fetch("/settings").then((r) => r.json()).then((c) => setTypes((c.voucher_types || []).map(toForm))).catch(() => {});
@@ -271,6 +300,15 @@ function VoucherTypes({ showToast }) {
     save(list, "Design gespeichert.");
   };
 
+  const typeName = (i) => types[i].name.trim() || `Gutscheinart ${i + 1}`;
+  const copyDesign = () => {
+    const { template, layout } = types[copying.from];
+    const list = types.map((t, i) => (copying.to.includes(i) ? { ...t, template, layout: structuredClone(layout) } : t));
+    setTypes(list);
+    setCopying(null);
+    save(list, "Design kopiert.");
+  };
+
   const show = async (t) => {
     const res = await authFetch("/voucher-templates/preview", { method: "POST", body: JSON.stringify(toPayload(t)) });
     if (!res.ok) { showToast(await apiError(res, "Vorschau nicht möglich."), "error"); return; }
@@ -293,6 +331,7 @@ function VoucherTypes({ showToast }) {
               <Button size="sm" onClick={() => design(i)}>Design bearbeiten</Button>
               <Button variant="secondary" size="sm" onClick={() => show(t)}>Vorschau</Button>
               <Badge variant={t.template ? "blue" : "default"}>{t.template ? "eigenes Design" : "Standard-Design"}</Badge>
+              {t.template && types.length > 1 && <Button variant="secondary" size="sm" onClick={() => setCopying({ from: i, to: [] })}>Design kopieren</Button>}
               {t.template && <Button variant="secondary" size="sm" onClick={() => change(i, { template: "", layout: { ...LAYOUT } })}>Zurück zum Standard</Button>}
             </div>
           </fieldset>
@@ -307,6 +346,25 @@ function VoucherTypes({ showToast }) {
         <VoucherTemplateEditor title={types[editing.index].name.trim()} price={num(types[editing.index].price) || 0}
           template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={splitFields(types[editing.index].fields)}
           showToast={showToast} onClose={() => setEditing(null)} onApply={applyDesign} />
+      )}
+
+      {copying && (
+        <Modal title={`Design von ${typeName(copying.from)} kopieren`} onClose={() => setCopying(null)} width={440}>
+          <ModalBody className="flex flex-col gap-2">
+            <p className="text-sm text-slate-500 m-0">Das bisherige Design der ausgewählten Arten wird ersetzt.</p>
+            {types.map((t, i) => i !== copying.from && (
+              <label key={i} className="flex items-center gap-2 text-sm cursor-pointer min-h-11">
+                <input type="checkbox" style={{ width: 18, height: 18, margin: 0, padding: 0 }} checked={copying.to.includes(i)}
+                  onChange={(e) => setCopying({ ...copying, to: e.target.checked ? [...copying.to, i] : copying.to.filter((j) => j !== i) })} />
+                {typeName(i)}
+              </label>
+            ))}
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="secondary" onClick={() => setCopying(null)}>Abbrechen</Button>
+            <Button disabled={copying.to.length === 0} onClick={copyDesign}>Kopieren</Button>
+          </ModalFooter>
+        </Modal>
       )}
 
       {preview && (

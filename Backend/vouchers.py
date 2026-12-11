@@ -39,7 +39,7 @@ _EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
 _DEFAULT_LAYOUT = {"x": 50.0, "y": 30.0, "w": 45.0, "qr_x": 0.0, "qr_y": 0.0, "qr_size": 0.0}
 _GRANT_SECONDS = 15 * 60
 # Frei platzierbare Texte auf einer eigenen Vorlage; "field:<Name>" steht für eine Zusatzangabe
-_TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "custom"}
+_TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "valid_until", "custom"}
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 _MAX_TEXTS = 20
 _MAX_IMAGES = 10

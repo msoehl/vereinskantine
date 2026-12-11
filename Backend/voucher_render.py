@@ -59,6 +59,12 @@ def _draw_symbol(img: Image.Image, kind: str, x: float, y: float, size: float, c
     img.paste(Image.new("RGB", (size, size), color), (round(x), round(y)), mask.resize((size, size), Image.LANCZOS))
 
 
+def _valid_until(v: dict) -> str:
+    """Drei Jahre ab Ende des Ausstellungsjahres, wie die gesetzliche Verjährung (§§ 195, 199 BGB)."""
+    created = v.get("created_at")
+    return f"31.12.{created.year + 3}" if hasattr(created, "year") else ""
+
+
 def render_voucher(v: dict, club_name: str = "") -> Image.Image:
     img = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(img)
@@ -104,7 +110,7 @@ def render_voucher(v: dict, club_name: str = "") -> Image.Image:
     created = v.get("created_at")
     stamp = created.strftime("%d.%m.%Y") if hasattr(created, "strftime") else ""
     d.line([x, H - 250, right, H - 250], fill=(203, 213, 225), width=3)
-    d.text((x, H - 210), f"Ausgestellt am {stamp}. Bitte bei Einlösung den Code oder QR-Code vorzeigen.",
+    d.text((x, H - 210), f"Ausgestellt am {stamp}, gültig bis {_valid_until(v)}. Bitte Code oder QR-Code vorzeigen.",
            font=_font(38), fill=MUTED)
     return img
 
@@ -136,6 +142,7 @@ def starter_layout(club_name: str) -> dict:
         text("name", 26.6, 26, 4, "#1e293b", bold=True),
         text("value", 26.6, 37, 5.2, bold=True),
         text("recipient", 26.6, 50, 2.8, "#1e293b", bold=True),
+        text("valid_until", 83, 60, 1.8, "#64748b", center=True),  # unter dem QR-Code
         text("custom", 26.6, 88, 1.5, "#64748b", content="Bitte bei der Einlösung den Code oder QR-Code vorzeigen."),
     ]
     if club_name:
@@ -151,6 +158,9 @@ def _text_value(v: dict, element: dict, stamp: str) -> str:
         return next((e["value"] for e in v.get("extra") or [] if e["label"] == key[6:]), "")
     if key == "value":
         return f"{v['value']:.2f}".replace(".", ",") + " €"
+    if key == "valid_until":
+        until = _valid_until(v)
+        return f"Gültig bis {until}" if until else ""
     return {"name": v.get("product_name"), "buyer": v.get("buyer_name"), "recipient": v.get("recipient_name"),
             "guest": v.get("guest_name"), "code": v.get("code"), "date": stamp, "custom": element.get("text")}.get(key) or ""
 

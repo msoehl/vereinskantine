@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { QrCode } from "lucide-react";
+import { QrCode, Undo2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { Button } from "./ui/button";
 import { FieldLabel } from "./ui/field";
@@ -15,6 +15,7 @@ const TEXT_TYPES = [
   ["value", "Wert", "99,00 €"],
   ["code", "Gutscheinnummer", "GS-ABCD2345"],
   ["date", "Ausstellungsdatum", new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })],
+  ["valid_until", "Gültig bis", `Gültig bis 31.12.${new Date().getFullYear() + 3}`],
   ["buyer", "Käufer", "Max Mustermann"],
   ["recipient", "Beschenkte Person", "Erika Beispiel"],
   ["guest", "Fluggast", "Anna Beispiel"],
@@ -60,6 +61,45 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const objectUrls = useRef([]);
   const stage = useRef(null);
   const drag = useRef(null);
+  const [history, setHistory] = useState([]); // frühere Stände für "Rückgängig"
+  const now = useRef(null);
+  now.current = { layout, template };
+  const lastChange = useRef({});
+
+  // Vor jeder Änderung aufrufen. Gleicher Schlüssel kurz hintereinander (Regler, Tippen) zählt als ein Schritt.
+  const remember = (key) => {
+    const time = Date.now();
+    const same = key && lastChange.current.key === key && time - lastChange.current.time < 1000;
+    lastChange.current = { key, time };
+    if (same) return;
+    const state = now.current;
+    setHistory((h) => [...h.slice(-99), state]);
+  };
+  const undo = () => {
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    setHistory((h) => h.slice(0, -1));
+    lastChange.current = {};
+    setSelected(null);
+    setLayout(previous.layout);
+    if (previous.template !== template) {
+      setSize(null);
+      setUrl(null);
+      setTemplate(previous.template);
+    }
+  };
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  useEffect(() => {
+    const onUndoKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+      if (e.target.matches?.("input:not([type=range]):not([type=checkbox]):not([type=color])")) return; // dort gilt das Rückgängig des Browsers
+      e.preventDefault();
+      undoRef.current();
+    };
+    window.addEventListener("keydown", onUndoKey, true); // das Popup hält Tasten sonst zurück
+    return () => window.removeEventListener("keydown", onUndoKey, true);
+  }, []);
 
   useEffect(() => {
     let objectUrl;
@@ -147,7 +187,14 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
       }),
     };
   };
-  const update = (id, patch) => setLayout((l) => place(l, id, patch));
+  const update = (id, patch) => {
+    remember(`${id}:${Object.keys(patch)}`);
+    setLayout((l) => place(l, id, patch));
+  };
+  const setColor = (key, value) => {
+    remember(key);
+    setLayout((l) => ({ ...l, [key]: value }));
+  };
 
   const values = (l, id) => (id === "table" ? { x: Number(l.x), y: Number(l.y), size: Number(l.w) }
     : id === "qr" ? { x: Number(l.qr_x), y: Number(l.qr_y), size: Number(l.qr_size) }
@@ -167,17 +214,23 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const move = (e) => {
     const d = drag.current;
     if (!d) return;
+    if (!d.saved) {
+      if (Math.abs(e.clientX - d.px) + Math.abs(e.clientY - d.py) < 3) return; // nur angetippt
+      d.saved = true;
+      remember();
+    }
     const box = stage.current.getBoundingClientRect();
     const dx = ((e.clientX - d.px) / box.width) * 100;
     const k = keys(d.id);
     if (d.mode === "move") {
-      update(d.id, { [k.x]: d.from.x + dx, [k.y]: d.from.y + ((e.clientY - d.py) / box.height) * 100 });
+      const patch = { [k.x]: d.from.x + dx, [k.y]: d.from.y + ((e.clientY - d.py) / box.height) * 100 };
+      setLayout((l) => place(l, d.id, patch));
     } else {
       // Texte wachsen mit der Höhe des Griffs, Tabelle und QR-Code mit der Breite
       const delta = typeof d.id === "number" ? ((e.clientY - d.py) / box.width) * 100 : dx;
       const patch = { [k.size]: d.from.size + delta };
       if (shapeIndex(d.id) !== null) patch.h = d.from.height + ((e.clientY - d.py) / box.height) * 100;
-      update(d.id, patch);
+      setLayout((l) => place(l, d.id, patch));
     }
   };
   const stop = () => { drag.current = null; };
@@ -193,10 +246,12 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   };
 
   const toggleTable = (on) => {
+    remember();
     setLayout((l) => (on ? place({ ...l, table: true }, "table", {}) : { ...l, table: false }));
     setSelected(on ? "table" : null);
   };
   const toggleQr = (on) => {
+    remember();
     if (!on) { setLayout((l) => ({ ...l, qr_size: 0 })); setSelected(null); return; }
     const s = Math.min(20, qrMax);
     setLayout((l) => place(l, "qr", { qr_size: s, qr_x: 100 - s - 3, qr_y: 100 - s * ratio - 3 }));
@@ -207,10 +262,12 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
     const n = layout.texts.length;
     const element = { key, x: 10, y: 10, size: 4, color: "#0f172a", bold: false, center: false, text: key === "custom" ? "Neuer Text" : "" };
     element.y = clamp(10 + (n % 8) * 9, 0, 90);
+    remember();
     setLayout((l) => ({ ...l, texts: [...l.texts, element] }));
     setSelected(n);
   };
   const removeText = (i) => {
+    remember();
     setLayout((l) => ({ ...l, texts: l.texts.filter((_, j) => j !== i) }));
     setSelected(null);
   };
@@ -229,6 +286,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
       const picture = await loadPicture(name);
       if (!picture) { showToast("Bild konnte nicht geladen werden.", "error"); return; }
       const w = clamp(25, 2, Math.min(100, 50 / (picture.ratio * ratio))); // höchstens halbe Vorlagenhöhe
+      remember();
       setLayout((l) => ({ ...l, images: [...l.images, { file: name, x: 5, y: 5, w }] }));
       setSelected(`img:${layout.images.length}`);
     } finally {
@@ -236,6 +294,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
     }
   };
   const removeImage = (i) => {
+    remember();
     setLayout((l) => ({ ...l, images: l.images.filter((_, j) => j !== i) }));
     setSelected(null);
   };
@@ -251,6 +310,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
       const res = await authFetch("/voucher-templates", { method: "POST", body });
       if (!res.ok) { showToast(await apiError(res, "Upload fehlgeschlagen."), "error"); return; }
       const next = (await res.json()).template;
+      remember();
       setSize(null);
       setUrl(null);
       setTemplate(next);
@@ -264,10 +324,12 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
     const w = isSymbol(kind) ? 12 : 20;
     const element = { kind, x: 40, y: 40, w, h: kind === "rect" ? 8 : w * ratio, color: isSymbol(kind) ? "#eab308" : "#2563eb" };
     setPalette(false);
+    remember();
     setLayout((l) => ({ ...l, shapes: [...l.shapes, element] }));
     setSelected(`shape:${layout.shapes.length}`);
   };
   const removeShape = (i) => {
+    remember();
     setLayout((l) => ({ ...l, shapes: l.shapes.filter((_, j) => j !== i) }));
     setSelected(null);
   };
@@ -327,6 +389,9 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
         <p className="text-sm text-slate-500 m-0">Elemente mit Maus oder Finger verschieben. Der blaue Punkt ändert die Größe.</p>
 
         <div className="flex items-center gap-4 flex-wrap">
+          <Button variant="secondary" size="sm" disabled={!size || history.length === 0} onClick={undo}>
+            <Undo2 size={14} aria-hidden="true" /> Rückgängig
+          </Button>
           <select aria-label="Text hinzufügen" value="" disabled={!size || layout.texts.length >= MAX_TEXTS} onChange={(e) => addText(e.target.value)} style={{ margin: 0, maxWidth: "100%" }}>
             <option value="">+ Text hinzufügen</option>
             {options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
@@ -344,7 +409,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           {check("Tabelle", layout.table, toggleTable)}
           {check("QR-Code", qrOn, toggleQr)}
           <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-            <input type="color" aria-label="Hintergrundfarbe" value={layout.bg || "#ffffff"} onChange={(e) => setLayout((l) => ({ ...l, bg: e.target.value }))} style={{ width: 40, height: 30, margin: 0, padding: 2 }} />
+            <input type="color" aria-label="Hintergrundfarbe" value={layout.bg || "#ffffff"} onChange={(e) => setColor("bg", e.target.value)} style={{ width: 40, height: 30, margin: 0, padding: 2 }} />
             Hintergrundfarbe
           </label>
           {size && (
@@ -419,8 +484,8 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           )}
           {selected === "table" && (
             <>
-              {colorField("Zellenfarbe", layout.table_bg, (v) => setLayout((l) => ({ ...l, table_bg: v })))}
-              {colorField("Schriftfarbe", layout.table_color, (v) => setLayout((l) => ({ ...l, table_color: v })))}
+              {colorField("Zellenfarbe", layout.table_bg, (v) => setColor("table_bg", v))}
+              {colorField("Schriftfarbe", layout.table_color, (v) => setColor("table_color", v))}
             </>
           )}
           {picked !== null && <Button variant="secondary" size="sm" onClick={() => removeImage(picked)}>Bild entfernen</Button>}
