@@ -127,6 +127,8 @@ Terminal unter `/gutschein`.
 2. Am Terminal den Gutschein ausfüllen. Barverkäufe bestätigt ein Mitglied per Chip oder PIN. Kartenzahlung läuft per SumUp-QR-Code.
 3. Den Gutschein drucken oder als PDF speichern.
 
+Mit Vereinsflieger kannst du unter **Gutscheine → Vereinsflieger** die automatische Übertragung einschalten. Verkaufte Gutscheine erscheinen dann in der Gutscheinverwaltung von Vereinsflieger, eingelöste und gelöschte bekommen dort den passenden Status.
+
 Für den Versand per E-Mail trägst du unter **Gutscheine → E-Mail-Versand** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
 
 ## Integrationen

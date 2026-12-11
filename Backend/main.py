@@ -314,6 +314,10 @@ def _migrate_db(db: Session):
         "ALTER TABLE products ADD COLUMN freedrink_kast_ids TEXT",
         "ALTER TABLE products ADD COLUMN deleted_at DATETIME",
         "ALTER TABLE transactions ADD COLUMN username TEXT",
+        "ALTER TABLE vouchers ADD COLUMN buyer_firstname TEXT",
+        "ALTER TABLE vouchers ADD COLUMN buyer_lastname TEXT",
+        "ALTER TABLE vouchers ADD COLUMN vf_status INTEGER",
+        "ALTER TABLE vouchers ADD COLUMN vf_error TEXT",
     ]
     for sql in migrations:
         try:

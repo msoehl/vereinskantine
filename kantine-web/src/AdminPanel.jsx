@@ -1195,7 +1195,7 @@ const addProduct = async (payload) => {
       )}
 
       {view === "vouchers" && voucherEnabled && (
-        <GutscheineView isAdministrator={userRole === "Administrator"} showToast={showToast} />
+        <GutscheineView isAdministrator={userRole === "Administrator"} vereinsflieger={useVereinsfl} showToast={showToast} />
       )}
 
       {view === "status" && (

@@ -168,3 +168,33 @@ def fetch_articles(accesstoken: str) -> list:
                       data={"accesstoken": accesstoken}, timeout=30)
     r.raise_for_status()
     return _as_list(r.json())
+
+
+def _post_voucher(path: str, data: dict) -> Optional[str]:
+    """Gibt None bei Erfolg, sonst die Fehlermeldung zurück."""
+    try:
+        response = requests.post(f"https://www.vereinsflieger.de/interface/rest/voucher/{path}", data=data, timeout=_TIMEOUT)
+        if response.status_code == 200:
+            return None
+        return f"HTTP {response.status_code}: {response.text[:200]}"
+    except Exception as e:
+        return str(e)
+
+
+def add_voucher(accesstoken: str, fields: dict) -> Optional[str]:
+    """Legt einen Gutschein in der Vereinsflieger-Gutscheinverwaltung an (voucher/add)."""
+    return _post_voucher("add", {"accesstoken": accesstoken, **fields})
+
+
+def set_voucher_status(accesstoken: str, voucherid: str, status: int) -> Optional[str]:
+    """Ändert den Status eines Gutscheins (voucher/changestatus).
+    Status: 1 Erstellt, 2 Aktiviert, 3 Eingelöst, 4 Abgelaufen, 5 Storniert, 6 Teilweise eingelöst."""
+    return _post_voucher("changestatus", {"accesstoken": accesstoken, "voucherid": voucherid, "status": status})
+
+
+def fetch_voucher_ids(accesstoken: str) -> set:
+    """Gutscheinnummern, die es in Vereinsflieger schon gibt (voucher/list)."""
+    r = requests.post("https://www.vereinsflieger.de/interface/rest/voucher/list",
+                      data={"accesstoken": accesstoken}, timeout=60)
+    r.raise_for_status()
+    return {str(v.get("voucherid")) for v in _as_list(r.json())}

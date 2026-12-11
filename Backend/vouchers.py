@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 import mailer
 import models
 import schemas
+import vereinsflieger
 from database import SessionLocal, get_db
 from models import get_local_now
 from textutil import clean_text, int_id, number
@@ -45,6 +46,7 @@ _MAX_IMAGES = 10
 DEFAULT_SETTINGS = {
     "voucher_enabled": False,
     "voucher_types": [],
+    "voucher_export_enabled": False,  # Gutscheine in die Vereinsflieger-Gutscheinverwaltung übertragen
 }
 EDITABLE_SETTINGS = set(DEFAULT_SETTINGS)
 
@@ -52,6 +54,9 @@ EDITABLE_SETTINGS = set(DEFAULT_SETTINGS)
 _grants: dict[int, list] = {}
 _grant_lock = threading.Lock()
 _settle_lock = threading.Lock()
+_vf_lock = threading.Lock()  # nie zwei Übertragungen gleichzeitig, sonst entstehen Doppel
+# Statusnummern der Vereinsflieger-Gutscheinverwaltung
+_VF_ACTIVE, _VF_REDEEMED, _VF_CANCELLED = 2, 3, 5
 
 
 def _grant(voucher_id: int) -> str:
@@ -136,8 +141,9 @@ def clean_voucher_type(t) -> Optional[dict]:
 
 
 def validate_settings(setting: dict) -> None:
-    if "voucher_enabled" in setting:
-        setting["voucher_enabled"] = bool(setting["voucher_enabled"])
+    for key in ("voucher_enabled", "voucher_export_enabled"):
+        if key in setting:
+            setting[key] = bool(setting[key])
     if "voucher_types" in setting:
         raw = setting["voucher_types"]
         if not isinstance(raw, list) or len(raw) > 20:
@@ -164,7 +170,32 @@ def _out(v: models.Voucher) -> dict:
             "recipient_name": v.recipient_name or "", "guest_name": v.guest_name or "", "street": v.street or "",
             "phone": v.phone or "", "email": v.email or "", "extra": extra,
             "recipient_email": v.recipient_email or "", "mail_status": v.mail_status or "",
-            "mail_error": v.mail_error or "", "created_at": v.created_at, "redeemed_at": v.redeemed_at}
+            "mail_error": v.mail_error or "", "created_at": v.created_at, "redeemed_at": v.redeemed_at,
+            "vf_pending": v.vf_status != _vf_target(v), "vf_error": v.vf_error or ""}
+
+
+def _vf_target(v: models.Voucher) -> int:
+    """Status, den der Gutschein in Vereinsflieger haben sollte."""
+    return _VF_REDEEMED if v.redeemed_at else _VF_ACTIVE
+
+
+def _vf_fields(v: models.Voucher) -> dict:
+    """Gutschein in den Feldern von voucher/add. Ohne getrennte Namen gilt das letzte Wort als Nachname."""
+    first, last = v.buyer_firstname, v.buyer_lastname
+    if not last:
+        first, _, last = v.buyer_name.rpartition(" ")
+    comment = [f"{e['label']}: {e['value']}" for e in _out(v)["extra"]]
+    if v.recipient_name:
+        comment.append(f"Für: {v.recipient_name}")
+    comment.append("bar bezahlt" if v.payment_method == "cash" else "mit Karte bezahlt")
+    fields = {
+        "voucherid": v.code, "title": v.product_name, "value": f"{v.value:.2f}",
+        "insertnewuser": 0,  # Käufer nicht als Person in die Mitgliederverwaltung aufnehmen
+        "status": _vf_target(v), "voucherdate": v.created_at.strftime("%Y-%m-%d"),
+        "firstname": first, "lastname": last, "street": v.street, "email": v.email, "phonenumber": v.phone,
+        "passenger": v.guest_name or v.recipient_name, "comment": ", ".join(comment),
+    }
+    return {key: value for key, value in fields.items() if value not in (None, "")}
 
 
 def _recipients(v: models.Voucher) -> list:
@@ -208,6 +239,90 @@ def register(app, ctx) -> None:
         fn = voucher_render.render_png if fmt == "png" else voucher_render.render_pdf
         return fn(_out(v), club, template_for(cfg))
 
+    # ── Vereinsflieger ──
+
+    def export_enabled() -> bool:
+        cfg = ctx.read_settings()
+        return bool(not ctx.demo_mode and cfg.get("vereinsflieger_enabled") and cfg.get("voucher_export_enabled"))
+
+    def log_export_error(db: Session, voucher_id: Optional[int], code: str, text: str) -> None:
+        logger.error(f"Vereinsflieger Gutschein {code}: {text}")
+        db.add(models.ActivityLog(action_type="export_error", entity_type="voucher", entity_id=voucher_id,
+                                  entity_name=code, description=f"Vereinsflieger Gutschein {code}: {text}"[:500],
+                                  timestamp=get_local_now()))
+
+    def export_vouchers(ids: Optional[list] = None) -> dict:
+        """Überträgt neue Gutscheine und geänderte Status (eingelöst) nach Vereinsflieger."""
+        result = {"exported": 0, "updated": 0, "failed": 0}
+        if not export_enabled():
+            return result
+        with _vf_lock:
+            db = SessionLocal()
+            try:
+                q = db.query(models.Voucher)
+                if ids is not None:
+                    q = q.filter(models.Voucher.id.in_(ids))
+                todo = [v for v in q.order_by(models.Voucher.id).all() if v.vf_status != _vf_target(v)]
+                if not todo:
+                    return result
+                try:
+                    token = vereinsflieger.get_vereinsflieger_token()
+                    # Nach einem Fehler kann der Gutschein trotzdem angekommen sein (z. B. Zeitüberschreitung)
+                    retry = any(v.vf_status is None and v.vf_error for v in todo)
+                    existing = vereinsflieger.fetch_voucher_ids(token) if retry else set()
+                except Exception as e:
+                    for v in todo:
+                        v.vf_error = f"Vereinsflieger nicht erreichbar: {e}"[:200]
+                    log_export_error(db, None, ", ".join(v.code for v in todo[:5]), f"nicht erreichbar: {e}")
+                    db.commit()
+                    result["failed"] = len(todo)
+                    return result
+                for v in todo:
+                    target = _vf_target(v)
+                    if v.vf_status is None and v.code in existing:
+                        v.vf_status = _VF_ACTIVE
+                        if target == _VF_ACTIVE:
+                            v.vf_error = None
+                            db.commit()
+                            result["exported"] += 1
+                            continue
+                    new = v.vf_status is None
+                    error = (vereinsflieger.add_voucher(token, _vf_fields(v)) if new
+                             else vereinsflieger.set_voucher_status(token, v.code, target))
+                    if error is None:
+                        v.vf_status, v.vf_error = target, None
+                        result["exported" if new else "updated"] += 1
+                    else:
+                        v.vf_error = error[:200]
+                        log_export_error(db, v.id, v.code,
+                                         ("Übertragung" if new else "Statusänderung") + f" fehlgeschlagen: {error}")
+                        result["failed"] += 1
+                    db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.error(f"Vereinsflieger-Übertragung der Gutscheine abgebrochen: {e}")
+            finally:
+                db.close()
+        return result
+
+    def cancel_in_vereinsflieger(code: str) -> None:
+        """Gelöschte Gutscheine in Vereinsflieger stornieren; Löschen bietet die Schnittstelle nicht an."""
+        with _vf_lock:
+            error = "Übertragung ist ausgeschaltet"
+            if export_enabled():
+                try:
+                    error = vereinsflieger.set_voucher_status(
+                        vereinsflieger.get_vereinsflieger_token(), code, _VF_CANCELLED)
+                except Exception as e:
+                    error = str(e)
+            if error:
+                db = SessionLocal()
+                try:
+                    log_export_error(db, None, code, f"bitte von Hand stornieren ({error})")
+                    db.commit()
+                finally:
+                    db.close()
+
     def send_mail(voucher_id: int) -> None:
         """Schickt das PDF an Käufer und Beschenkten und merkt sich das Ergebnis. Ein Mailfehler
         lässt den Verkauf unberührt."""
@@ -231,9 +346,12 @@ def register(app, ctx) -> None:
         """Angaben vom Terminal prüfen. Art und Preis kommen aus den Einstellungen, nie vom Client."""
         vt = voucher_type(body.get("voucher_type"))
         form = {"product_name": vt["name"], "value": vt["price"]}
-        for key, limit in (("buyer_name", 120), ("recipient_name", 120), ("guest_name", 120), ("street", 120),
+        for key, limit in (("buyer_name", 120), ("buyer_firstname", 60), ("buyer_lastname", 60),
+                           ("recipient_name", 120), ("guest_name", 120), ("street", 120),
                            ("phone", 50), ("email", 200), ("recipient_email", 200)):
             form[key] = clean_text(body.get(key), limit) or None
+        if form["buyer_lastname"]:
+            form["buyer_name"] = " ".join(p for p in (form["buyer_firstname"], form["buyer_lastname"]) if p)
         if not form["buyer_name"]:
             raise HTTPException(status_code=400, detail="Name des Käufers fehlt")
         if form["email"] and not _EMAIL.fullmatch(form["email"]):
@@ -289,6 +407,7 @@ def register(app, ctx) -> None:
         log_sale(db, v)
         if mailer.is_configured() and _recipients(v):
             background_tasks.add_task(send_mail, v.id)
+        background_tasks.add_task(export_vouchers, [v.id])
         return {**_out(v), "render_key": _grant(v.id)}
 
     @app.post("/vouchers/checkout")
@@ -323,6 +442,7 @@ def register(app, ctx) -> None:
         log_sale(db, v)
         if mailer.is_configured() and _recipients(v):
             threading.Thread(target=send_mail, args=(v.id,), daemon=True).start()
+        threading.Thread(target=export_vouchers, args=([v.id],), daemon=True).start()
         return v
 
     def check_payment(db: Session, pending: models.PendingVoucher) -> str:
@@ -399,6 +519,13 @@ def register(app, ctx) -> None:
     def list_vouchers(db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
         return [_out(v) for v in db.query(models.Voucher).order_by(models.Voucher.id.desc()).limit(1000).all()]
 
+    @app.post("/vouchers/export-vereinsflieger")
+    def export_to_vereinsflieger(_: str = Depends(ctx.require_administrator)):
+        """Alle noch nicht übertragenen Gutscheine und Statusänderungen nachholen."""
+        if not export_enabled():
+            raise HTTPException(status_code=400, detail="Die Übertragung nach Vereinsflieger ist nicht aktiviert")
+        return export_vouchers()
+
     @app.get("/vouchers/mail-status")
     def mail_status(_: str = Depends(ctx.require_admin)):
         return {"configured": mailer.is_configured()}
@@ -417,7 +544,8 @@ def register(app, ctx) -> None:
                         headers={"Content-Disposition": f'inline; filename="{v.code}.pdf"', "Cache-Control": "no-store"})
 
     @app.post("/vouchers/{voucher_id}/redeem")
-    def redeem(voucher_id: int, db: Session = Depends(get_db), user: str = Depends(ctx.require_admin)):
+    def redeem(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+               user: str = Depends(ctx.require_admin)):
         v = get_voucher(db, voucher_id)
         # Bedingtes UPDATE: zwei gleichzeitige Einlösungen können nicht beide gewinnen
         claimed = db.query(models.Voucher).filter(
@@ -428,15 +556,19 @@ def register(app, ctx) -> None:
             raise HTTPException(status_code=400, detail="Gutschein wurde bereits eingelöst")
         db.refresh(v)
         ctx.log_activity(db, "edit", "voucher", v.id, v.code, f"Gutschein {v.code} eingelöst", user)
+        background_tasks.add_task(export_vouchers, [v.id])
         return _out(v)
 
     @app.delete("/vouchers/{voucher_id}")
-    def delete_voucher(voucher_id: int, db: Session = Depends(get_db), user: str = Depends(ctx.require_administrator)):
+    def delete_voucher(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                       user: str = Depends(ctx.require_administrator)):
         v = get_voucher(db, voucher_id)
-        code, value = v.code, v.value
+        code, value, transferred = v.code, v.value, v.vf_status is not None
         db.delete(v)
         db.commit()
         ctx.log_activity(db, "delete", "voucher", voucher_id, code, f"Gutschein {code} ({value:.2f} €) gelöscht", user)
+        if transferred:
+            background_tasks.add_task(cancel_in_vereinsflieger, code)
         return {"message": "Gutschein gelöscht"}
 
     @app.post("/vouchers/{voucher_id}/send-mail")

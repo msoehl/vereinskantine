@@ -5,13 +5,15 @@ import {
   useIdleReset, useKasseToken, useSettings,
 } from "./terminal/common";
 
-const EMPTY_FORM = { buyer_name: "", recipient_name: "", guest_name: "", street: "", phone: "", email: "", recipient_email: "" };
+const EMPTY_FORM = { buyer_name: "", buyer_firstname: "", buyer_lastname: "", recipient_name: "", guest_name: "", street: "", phone: "", email: "", recipient_email: "" };
 const FIELDS = [
   ["buyer_name", "Käufer *", "text"], ["recipient_name", "Beschenkte Person", "text"], ["guest_name", "Name des Fluggasts", "text"],
   ["street", "Straße", "text"], ["phone", "Telefon", "tel"], ["email", "E-Mail des Käufers", "email"],
   ["recipient_email", "E-Mail der beschenkten Person", "email"],
 ];
-const LIMITS = { phone: 50, email: 200, recipient_email: 200 };
+// Vereinsflieger führt Vor- und Nachname getrennt
+const SPLIT_FIELDS = [["buyer_firstname", "Vorname Käufer", "text"], ["buyer_lastname", "Nachname Käufer *", "text"], ...FIELDS.slice(1)];
+const LIMITS = { buyer_firstname: 60, buyer_lastname: 60, phone: 50, email: 200, recipient_email: 200 };
 const PAY_TIMEOUT_MS = 180000;
 
 const detail = async (res, fallback) => {
@@ -33,6 +35,7 @@ export default function GutscheinView() {
   const [flash, setFlash] = useState(null);
 
   const enabled = settings?.voucher_enabled === true;
+  const splitName = !!(settings?.vereinsflieger_enabled && settings?.voucher_export_enabled);
 
   useEffect(() => {
     if (missing || !enabled || !cash) return;
@@ -59,7 +62,8 @@ export default function GutscheinView() {
   const formError = () => {
     const missingField = (type.fields || []).find((f) => !String(extra[f] || "").trim());
     if (missingField) return `Bitte angeben: ${missingField}`;
-    if (!form.buyer_name.trim()) return "Bitte den Namen des Käufers eingeben.";
+    if (splitName && !form.buyer_lastname.trim()) return "Bitte den Nachnamen des Käufers eingeben.";
+    if (!splitName && !form.buyer_name.trim()) return "Bitte den Namen des Käufers eingeben.";
     const bad = ["email", "recipient_email"].find((k) => form[k].trim() && !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(form[k].trim()));
     return bad ? "Bitte die E-Mail-Adresse prüfen." : "";
   };
@@ -205,7 +209,7 @@ export default function GutscheinView() {
                   <input style={S.input} maxLength={60} value={extra[f] || ""} onChange={(e) => setExtra((v) => ({ ...v, [f]: e.target.value }))} />
                 </label>
               ))}
-              {FIELDS.map(([name, label, inputType]) => (
+              {(splitName ? SPLIT_FIELDS : FIELDS).map(([name, label, inputType]) => (
                 <label key={name}>
                   <span style={S.label}>{label}</span>
                   <input style={S.input} type={inputType} maxLength={LIMITS[name] || 120} autoComplete="off"

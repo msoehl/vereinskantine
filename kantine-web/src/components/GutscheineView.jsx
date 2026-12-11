@@ -12,6 +12,7 @@ import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { useConfirm } from "./ui/confirm";
 import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import VoucherTemplateEditor from "./VoucherTemplateEditor";
+import ToggleSwitch from "./ToggleSwitch";
 
 const PAGE_SIZE = 15;
 const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [], images: [] };
@@ -20,17 +21,19 @@ const euro = (v) => `${Number(v || 0).toFixed(2).replace(".", ",")} €`;
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
 const num = (v) => Number(String(v).replace(",", "."));
 
-export default function GutscheineView({ isAdministrator, showToast }) {
+export default function GutscheineView({ isAdministrator, vereinsflieger, showToast }) {
   const [tab, setTab] = useState("list");
   const tabs = [["list", "Verkaufte"]];
   if (isAdministrator) tabs.push(["types", "Gutscheinarten"], ["mail", "E-Mail-Versand"]);
+  if (isAdministrator && vereinsflieger) tabs.push(["vf", "Vereinsflieger"]);
 
   return (
     <>
       <PageHeader title="Gutscheine" description="Gutscheine werden am Terminal verkauft."
         actions={<a href="/gutschein" target="_blank" rel="noreferrer" className="text-sm text-blue-600 dark:text-blue-400 underline">Verkaufs-Terminal öffnen</a>} />
       {tabs.length > 1 && <Tabs label="Bereiche der Gutscheine" tabs={tabs} value={tab} onChange={setTab} idPrefix="voucher" />}
-      {tab === "list" && <VoucherList isAdministrator={isAdministrator} showToast={showToast} />}
+      {tab === "list" && <VoucherList isAdministrator={isAdministrator} vereinsflieger={vereinsflieger} showToast={showToast} />}
+      {tab === "vf" && <VereinsfliegerSettings showToast={showToast} />}
       {tab === "types" && <VoucherTypes showToast={showToast} />}
       {tab === "mail" && <MailSettings showToast={showToast} />}
     </>
@@ -39,7 +42,7 @@ export default function GutscheineView({ isAdministrator, showToast }) {
 
 /* ── Verkaufte Gutscheine ───────────────────────────────────────────── */
 
-function VoucherList({ isAdministrator, showToast }) {
+function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   const authFetch = useAuth();
   const confirm = useConfirm();
   const [vouchers, setVouchers] = useState(null);
@@ -47,6 +50,8 @@ function VoucherList({ isAdministrator, showToast }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [mail, setMail] = useState(null); // { voucher, to, busy, error }
+  const [exportOn, setExportOn] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const load = async () => {
     const res = await authFetch("/vouchers");
@@ -56,6 +61,7 @@ function VoucherList({ isAdministrator, showToast }) {
   useEffect(() => {
     load();
     authFetch("/vouchers/mail-status").then((r) => (r.ok ? r.json() : null)).then((d) => setMailReady(!!d?.configured)).catch(() => {});
+    if (vereinsflieger) fetch("/settings").then((r) => r.json()).then((c) => setExportOn(!!c.voucher_export_enabled)).catch(() => {});
   }, []);
 
   const query = search.trim().toLowerCase();
@@ -64,6 +70,24 @@ function VoucherList({ isAdministrator, showToast }) {
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const open = (vouchers || []).filter((v) => !v.redeemed_at);
+  const pending = exportOn ? (vouchers || []).filter((v) => v.vf_pending).length : 0;
+
+  const transfer = async () => {
+    if (!(await confirm({
+      title: `${pending} ${pending === 1 ? "Gutschein" : "Gutscheine"} übertragen?`,
+      message: "Alles, was in Vereinsflieger noch fehlt, wird dort angelegt. Von Hand eingetragene Gutscheine stehen danach doppelt da.",
+      confirmLabel: "Übertragen",
+    }))) return;
+    setBusy(true);
+    const res = await authFetch("/vouchers/export-vereinsflieger", { method: "POST" });
+    setBusy(false);
+    if (!res.ok) showToast(await apiError(res, "Übertragung fehlgeschlagen."), "error");
+    else {
+      const d = await res.json();
+      showToast(`${d.exported} übertragen, ${d.updated} aktualisiert, ${d.failed} fehlgeschlagen.`, d.failed ? "error" : "success");
+    }
+    load();
+  };
 
   const download = async (v) => {
     const res = await authFetch(`/vouchers/${v.id}/render?format=pdf`);
@@ -113,7 +137,12 @@ function VoucherList({ isAdministrator, showToast }) {
   return (
     <SectionCard title="Verkaufte Gutscheine" bodyClassName=""
       description={`${open.length} offen · ${euro(open.reduce((s, v) => s + v.value, 0))} noch einzulösen`}
-      actions={<input type="search" aria-label="Gutscheine suchen" placeholder="Code oder Name suchen" style={{ margin: 0, width: 220, maxWidth: "100%" }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />}>
+      actions={
+        <>
+          {isAdministrator && pending > 0 && <Button variant="secondary" size="sm" disabled={busy} onClick={transfer}>{busy ? "Übertrage…" : `Offene übertragen (${pending})`}</Button>}
+          <input type="search" aria-label="Gutscheine suchen" placeholder="Code oder Name suchen" style={{ margin: 0, width: 220, maxWidth: "100%" }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </>
+      }>
       <div className="overflow-x-auto">
         <table className="table-cards w-full" style={{ margin: 0 }}>
           <thead>
@@ -150,6 +179,10 @@ function VoucherList({ isAdministrator, showToast }) {
                     {v.redeemed_at ? <Badge>eingelöst {day(v.redeemed_at)}</Badge> : <Badge variant="success">offen</Badge>}
                     {v.mail_status === "sent" && <Badge variant="blue" className="ml-1">gemailt</Badge>}
                     {v.mail_status === "failed" && <Badge variant="destructive" className="ml-1" title={v.mail_error}>Mail-Fehler</Badge>}
+                    {exportOn && !v.vf_pending && <Badge variant="blue" className="ml-1">in Vereinsflieger</Badge>}
+                    {exportOn && v.vf_pending && (v.vf_error
+                      ? <Badge variant="destructive" className="ml-1" title={v.vf_error}>VF-Fehler</Badge>
+                      : <Badge className="ml-1">VF offen</Badge>)}
                   </div>
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
@@ -281,6 +314,35 @@ function VoucherTypes({ showToast }) {
           <ModalBody><img src={preview.url} alt={`Vorschau ${preview.name}`} className="w-full rounded bg-white" /></ModalBody>
         </Modal>
       )}
+    </SectionCard>
+  );
+}
+
+/* ── Vereinsflieger ─────────────────────────────────────────────────── */
+
+function VereinsfliegerSettings({ showToast }) {
+  const authFetch = useAuth();
+  const [enabled, setEnabled] = useState(null);
+
+  useEffect(() => {
+    fetch("/settings").then((r) => r.json()).then((c) => setEnabled(!!c.voucher_export_enabled)).catch(() => {});
+  }, []);
+
+  if (enabled === null) return null;
+
+  const toggle = async () => {
+    const res = await authFetch("/settings", { method: "POST", body: JSON.stringify({ voucher_export_enabled: !enabled }) });
+    if (res.ok) { setEnabled(!enabled); showToast("Gespeichert."); }
+    else showToast(await apiError(res, "Speichern fehlgeschlagen."), "error");
+  };
+
+  return (
+    <SectionCard title="Übertragung nach Vereinsflieger">
+      <ToggleSwitch checked={enabled} onChange={toggle}>Gutscheine automatisch übertragen</ToggleSwitch>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mt-4 mb-0">
+        Verkaufte Gutscheine erscheinen in der Gutscheinverwaltung von Vereinsflieger. Beim Einlösen wird der Status dort auf „Eingelöst“ gesetzt, beim Löschen auf „Storniert“.
+        Das Verkaufs-Terminal fragt dann Vor- und Nachname getrennt ab.
+      </p>
     </SectionCard>
   );
 }

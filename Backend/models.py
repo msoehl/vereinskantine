@@ -153,6 +153,8 @@ class Voucher(Base):
     checkout_id     = Column(String, unique=True, nullable=True)   # SumUp-Checkout, nur einmal verwendbar
     sold_by         = Column(String, nullable=True)                # wer den Barverkauf bestätigt hat
     buyer_name      = Column(String, nullable=False)
+    buyer_firstname = Column(String, nullable=True)                # getrennt nur, wenn nach Vereinsflieger übertragen wird
+    buyer_lastname  = Column(String, nullable=True)
     recipient_name  = Column(String, nullable=True)
     guest_name      = Column(String, nullable=True)
     street          = Column(String, nullable=True)
@@ -164,6 +166,8 @@ class Voucher(Base):
     mail_error      = Column(String, nullable=True)
     created_at      = Column(DateTime, default=lambda: get_local_now(), index=True)
     redeemed_at     = Column(DateTime, nullable=True)
+    vf_status       = Column(Integer, nullable=True)               # zuletzt an Vereinsflieger gemeldeter Status, leer = nicht übertragen
+    vf_error        = Column(String, nullable=True)
 
 
 class PendingVoucher(Base):
