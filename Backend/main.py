@@ -363,6 +363,8 @@ def _migrate_db(db: Session):
         "ALTER TABLE users ADD COLUMN statement_month TEXT",
         "ALTER TABLE events ADD COLUMN track_stock BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE events ADD COLUMN code TEXT",
+        "ALTER TABLE transactions ADD COLUMN balance_charged BOOLEAN",
+        "ALTER TABLE transaction_items ADD COLUMN stock_deducted INTEGER",
         "ALTER TABLE event_items ADD COLUMN stock INTEGER",
         "ALTER TABLE event_sale_lines ADD COLUMN item_id INTEGER",
     ]
@@ -951,7 +953,7 @@ def verify_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = De
     db_user = db.get(models.User, user_id)
     if not db_user or not db_user.kassen_pin:
         raise HTTPException(status_code=401, detail="Kein PIN gesetzt")
-    _check_pin_with_lockout(user_id, payload.get("pin", ""), db_user.kassen_pin, "Falscher PIN")
+    _check_pin_with_lockout(db_user.id, payload.get("pin", ""), db_user.kassen_pin, "Falscher PIN")
     return {"ok": True}
 
 @app.post("/kasse/reset-pin")
@@ -992,7 +994,7 @@ def change_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = De
     db_user = db.get(models.User, user_id)
     if not db_user or not db_user.kassen_pin:
         raise HTTPException(status_code=404, detail="Kein PIN gesetzt")
-    _check_pin_with_lockout(user_id, current_pin, db_user.kassen_pin, "Aktueller PIN falsch")
+    _check_pin_with_lockout(db_user.id, current_pin, db_user.kassen_pin, "Aktueller PIN falsch")
     db_user.kassen_pin = pwd_context.hash(new_pin)
     db.commit()
     return {"ok": True}
@@ -1972,7 +1974,7 @@ def _cancel_transaction(transaction_id: int, db: Session, admin_user: str) -> di
         if not db_product:
             continue
         if db_product.stock is not None:
-            db_product.stock += item.amount
+            db_product.stock += item.amount if item.stock_deducted is None else item.stock_deducted
         if db_product.is_freedrink and item.price == 0:
             # Beim Kauf wurde aus den Kasten-Pools in Listenreihenfolge abgebucht; welcher Pool
             # wie viel beigetragen hat, ist nicht gespeichert → in den ersten vorhandenen zurück
@@ -1993,7 +1995,10 @@ def _cancel_transaction(transaction_id: int, db: Session, admin_user: str) -> di
     for item in items:
         db.delete(item)
 
-    if txn.total and txn.total > 0 and _read_settings().get("balance_enabled"):
+    charged = txn.balance_charged
+    if charged is None:  # Buchung von vor diesem Merkmal
+        charged = bool(_read_settings().get("balance_enabled"))
+    if txn.total and txn.total > 0 and charged:
         txn_user = db.get(models.User, txn.user_id)
         if txn_user and txn_user.username != "Gästeverkauf":
             adjust_balance(db, txn_user.id, txn.total)
@@ -2454,6 +2459,28 @@ def sumup_checkout_status(
     except Exception as exc:
         logger.error(f"SumUp Status-Fehler: {exc}")
         raise HTTPException(status_code=502, detail=f"SumUp-Fehler: {exc}")
+
+
+@app.post("/sumup/checkout/{checkout_id}/deactivate")
+def sumup_deactivate_checkout(checkout_id: str, _: None = Depends(_require_kasse_or_admin)):
+    """Sperrt den QR-Code einer abgebrochenen Zahlung.
+    `paid`: Es wurde schon bezahlt, der Verkauf muss gebucht werden. `open`: Sperren hat nicht geklappt."""
+    if not re.fullmatch(r"[A-Za-z0-9\-]{1,64}", checkout_id):
+        raise HTTPException(status_code=400, detail="Ungültige Zahlung")
+    if _DEMO_MODE:
+        _demo_checkouts.pop(checkout_id, None)
+        return {"paid": False, "open": False}
+    try:
+        if _sumup.deactivate_web_checkout(checkout_id):
+            return {"paid": False, "open": False}
+    except Exception as exc:
+        logger.warning(f"SumUp: QR-Zahlung {checkout_id} nicht gesperrt: {exc}")
+    try:
+        paid = _sumup.get_web_checkout_status(checkout_id) == "PAID"
+    except Exception as exc:
+        logger.error(f"SumUp Status-Fehler: {exc}")
+        paid = False
+    return {"paid": paid, "open": not paid}
 
 
 @app.post("/sumup/terminal/terminate")
@@ -3193,6 +3220,7 @@ _feature_context = SimpleNamespace(
     sumup_create=lambda body: sumup_create_checkout(body, None),
     sumup_status=lambda checkout_id, ptype: sumup_checkout_status(checkout_id, ptype, None)["status"],
     sumup_terminate=lambda: sumup_terminate_terminal(None),
+    sumup_deactivate=lambda checkout_id: True if _DEMO_MODE else _sumup.deactivate_web_checkout(checkout_id),
     migrate_database=_migrate_restored_database,
     logout_all=_logout_all,
     kontoauszug=lambda user_id, month, db: get_kontoauszug(user_id=user_id, month=month, db=db, _=""),

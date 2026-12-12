@@ -9,12 +9,15 @@ ergibt sich aus den nicht stornierten Verkäufen. Verkauft werden kann auch bei 
 Die Handys melden sich nicht an. Sie bekommen per QR-Code einen Zugang, der nur für dieses
 eine Fest gilt und mit dem Beenden des Fests ungültig wird. Der Schlüssel steht im Teil hinter
 dem # der Adresse und landet so in keinem Server-Log."""
+import hashlib
 import io
+import json
 import logging
 import re
 import secrets
 import threading
 import time
+from datetime import timedelta
 from typing import Optional
 
 from fastapi import Depends, Header, HTTPException, Request, Response
@@ -23,7 +26,7 @@ from sqlalchemy.orm import Session
 
 import models
 import schemas
-from database import get_db
+from database import SessionLocal, get_db
 from models import get_local_now
 from phonelink import qr_link
 from textutil import clean_text
@@ -41,9 +44,9 @@ _MAX_PRICE_CENTS = 100_000
 _MAX_STOCK = 100_000
 _CLIENT_ID = re.compile(r"[A-Za-z0-9\-]{8,64}")
 
-# SumUp-Zahlungen, die vom Handy angestoßen wurden: checkout_id → Veranstaltung, Betrag, Art, benutzt
-_checkouts: dict = {}
-_checkouts_lock = threading.Lock()
+_booking_lock = threading.Lock()  # eine SumUp-Zahlung wird genau einmal gebucht
+_RECONCILE_SECONDS = 30
+_RECONCILE_HOURS = 24
 
 
 def _cents(value) -> int:
@@ -290,6 +293,14 @@ def register(app, ctx) -> None:
         event = get_event(db, event_id)
         if event.sales:
             raise HTTPException(status_code=400, detail="Veranstaltungen mit Verkäufen können nicht gelöscht werden")
+        # Eine noch offene Kartenzahlung ginge mit der Veranstaltung verloren
+        app.state.reconcile_event_checkouts(db)
+        since = get_local_now().replace(tzinfo=None) - timedelta(hours=_RECONCILE_HOURS)
+        db.expire_all()
+        if event.sales:
+            raise HTTPException(status_code=400, detail="Veranstaltungen mit Verkäufen können nicht gelöscht werden")
+        if any(c.sale_id is None and c.created_at.replace(tzinfo=None) >= since for c in event.checkouts):
+            raise HTTPException(status_code=400, detail="Es ist noch eine Kartenzahlung offen. Bitte später löschen.")
         name = event.name
         db.delete(event)
         db.commit()
@@ -396,50 +407,131 @@ def register(app, ctx) -> None:
         return lines, sum(l.price_cents * l.amount for l in lines)
 
     @app.post("/fest-api/checkout")
-    def phone_checkout(data: dict, event: models.Event = Depends(event_by_token)):
+    def phone_checkout(data: dict, event: models.Event = Depends(event_by_token), db: Session = Depends(get_db)):
         kind = data.get("type")
         if kind not in card_types():
             raise HTTPException(status_code=400, detail="Diese Kartenzahlung ist nicht aktiviert")
-        _, total = build_lines(event, data.get("lines"))
+        lines, total = build_lines(event, data.get("lines"))
         if _cents_or_none(data.get("total")) != total:
             raise HTTPException(status_code=409, detail="Die Preise wurden geändert. Bitte Betrag prüfen.")
+        snapshot = json.dumps([{"item_id": l.item_id, "name": l.name, "price_cents": l.price_cents,
+                                "amount": l.amount} for l in lines], ensure_ascii=False)
         checkout = ctx.sumup_create(schemas.SumupCheckoutIn(
             amount=total / 100, type=kind, description=f"{event.name}"[:100]))
         cid = checkout.get("checkout_id")
         if not cid:
             raise HTTPException(status_code=502, detail="SumUp hat keine Zahlung angelegt")
-        with _checkouts_lock:
-            # Alte Einträge verwerfen, damit die Liste nicht wächst
-            for old in [k for k, v in _checkouts.items() if time.time() - v["at"] > 6 * 3600]:
-                del _checkouts[old]
-            _checkouts[cid] = {"event": event.id, "total": total, "type": kind, "at": time.time(), "used": False}
+        db.add(models.EventCheckout(checkout_id=cid, event_id=event.id, kind=kind, total_cents=total,
+                                    cashier=clean_text(data.get("cashier"), 40) or "Karte",
+                                    lines=snapshot, created_at=get_local_now()))
+        db.commit()
         return checkout
 
-    def own_checkout(event: models.Event, checkout_id: str) -> dict:
-        info = _checkouts.get(checkout_id)
-        if not info or info["event"] != event.id:
+    def own_checkout(db: Session, event: models.Event, checkout_id: str) -> models.EventCheckout:
+        info = db.get(models.EventCheckout, checkout_id)
+        if not info or info.event_id != event.id:
             raise HTTPException(status_code=404, detail="Zahlung nicht gefunden")
         return info
 
+    def check_paid(db: Session, info: models.EventCheckout) -> str:
+        """Status bei SumUp. „Bezahlt“ wird gemerkt und danach nicht mehr erfragt."""
+        if info.paid:
+            return "PAID"
+        status = ctx.sumup_status(info.checkout_id, info.kind)
+        if status == "PAID":
+            info.paid = True
+            db.commit()
+        return status
+
+    def book_checkout(db: Session, checkout_id: str, client_id: str = "") -> models.EventSale:
+        """Bucht die bezahlte Zahlung – genau einmal, egal ob Handy oder Abgleich zuerst kommt."""
+        with _booking_lock:
+            db.expire_all()
+            info = db.get(models.EventCheckout, checkout_id)
+            if info.sale_id:
+                return db.get(models.EventSale, info.sale_id)
+            sale = models.EventSale(
+                event_id=info.event_id, cashier=info.cashier, payment="karte",
+                client_id=client_id or "sumup-" + hashlib.sha1(checkout_id.encode()).hexdigest(),
+                total_cents=info.total_cents, timestamp=get_local_now(),
+                lines=[models.EventSaleLine(**line) for line in json.loads(info.lines)])
+            db.add(sale)
+            db.flush()
+            info.sale_id = sale.id
+            db.commit()
+            return sale
+
+    def reconcile_checkouts(db: Session) -> None:
+        """Bucht Zahlungen, nach denen kein Handy mehr fragt (abgebrochen, App zu, Neustart)."""
+        since = get_local_now().replace(tzinfo=None) - timedelta(hours=_RECONCILE_HOURS)
+        open_ids = [c for (c,) in db.query(models.EventCheckout.checkout_id).filter(
+            models.EventCheckout.sale_id.is_(None), models.EventCheckout.created_at >= since).all()]
+        for cid in open_ids:
+            try:
+                info = db.get(models.EventCheckout, cid)
+                status = check_paid(db, info)
+                if status == "PAID":
+                    sale = book_checkout(db, cid)
+                    logger.info(f"Fest: SumUp-Zahlung {cid} nachgebucht (Verkauf #{sale.id})")
+                elif status in ("FAILED", "EXPIRED"):
+                    db.delete(info)
+                    db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.debug(f"Fest: Abgleich für {cid} fehlgeschlagen: {e}")
+
+    def reconcile_loop() -> None:
+        while True:
+            time.sleep(_RECONCILE_SECONDS)
+            try:
+                db = SessionLocal()
+                try:
+                    if ctx.read_settings().get("event_enabled"):
+                        reconcile_checkouts(db)
+                finally:
+                    db.close()
+            except Exception as e:
+                logger.warning(f"Fest: SumUp-Abgleich fehlgeschlagen: {e}")
+
+    app.state.reconcile_event_checkouts = reconcile_checkouts
+    threading.Thread(target=reconcile_loop, daemon=True, name="event-reconcile").start()
+
     @app.get("/fest-api/checkout/{checkout_id}/status")
-    def phone_checkout_status(checkout_id: str, event: models.Event = Depends(event_by_token)):
-        info = own_checkout(event, checkout_id)
+    def phone_checkout_status(checkout_id: str, event: models.Event = Depends(event_by_token),
+                              db: Session = Depends(get_db)):
+        info = own_checkout(db, event, checkout_id)
         try:
-            return {"status": ctx.sumup_status(checkout_id, info["type"])}
+            return {"status": check_paid(db, info)}
         except HTTPException:
             raise
         except Exception:
             raise HTTPException(status_code=502, detail="SumUp antwortet nicht")
 
     @app.post("/fest-api/checkout/{checkout_id}/cancel")
-    def phone_checkout_cancel(checkout_id: str, event: models.Event = Depends(event_by_token)):
-        info = own_checkout(event, checkout_id)
-        if info["type"] == "terminal":
+    def phone_checkout_cancel(checkout_id: str, event: models.Event = Depends(event_by_token),
+                              db: Session = Depends(get_db)):
+        """`paid`: Der Gast hat schon bezahlt, der Verkauf muss gebucht werden.
+        `open`: Der QR-Code ließ sich nicht sperren und ist noch bezahlbar."""
+        # Der Eintrag bleibt: Zahlt der Gast doch noch, bucht ihn der Abgleich
+        info = own_checkout(db, event, checkout_id)
+        if info.kind == "terminal":
             try:
                 ctx.sumup_terminate()
             except Exception:
                 raise HTTPException(status_code=502, detail="Das Kartenlesegerät antwortet nicht")
-        return {"ok": True}
+        still_open = False
+        if info.kind == "web" and not info.paid:
+            try:
+                if not ctx.sumup_deactivate(checkout_id):
+                    still_open = check_paid(db, info) != "PAID"
+            except Exception as exc:
+                logger.warning(f"Fest: QR-Zahlung {checkout_id} nicht gesperrt: {exc}")
+                still_open = True
+        paid = bool(info.paid)
+        if ctx.demo_mode and not paid:  # die Demo würde jede Zahlung als bezahlt melden
+            db.delete(info)
+            db.commit()
+        return {"ok": True, "paid": paid, "open": still_open}
 
     @app.post("/fest-api/join")
     def phone_join(data: dict, request: Request, db: Session = Depends(get_db)):
@@ -489,31 +581,31 @@ def register(app, ctx) -> None:
         if sale:
             return _sale_out(sale)
 
+        checkout_id = str(data.get("checkout_id") or "")
+        if payment == "karte" and (checkout_id or card_types()):
+            # Mit SumUp wird Karte nur gebucht, wenn SumUp „bezahlt“ meldet – und zwar das Bezahlte
+            info = own_checkout(db, event, checkout_id)
+            if info.sale_id:  # schon gebucht, etwa vom Abgleich
+                return _sale_out(db.get(models.EventSale, info.sale_id))
+            if info.total_cents != _cents_or_none(data.get("total")):
+                raise HTTPException(status_code=409, detail="Der Betrag passt nicht zur Zahlung.")
+            try:
+                status = check_paid(db, info)
+            except Exception:
+                raise HTTPException(status_code=502, detail="SumUp antwortet nicht")
+            if status != "PAID":
+                raise HTTPException(status_code=402, detail="Die Zahlung ist noch nicht bestätigt.")
+            return _sale_out(book_checkout(db, checkout_id, client_id))
+
         lines, total = build_lines(event, data.get("lines"))
         # Das Handy zeigt sonst einen anderen Betrag an, als gebucht wird
         if _cents_or_none(data.get("total")) != total:
             raise HTTPException(status_code=409, detail="Die Preise wurden geändert. Bitte Betrag prüfen.")
-        checkout_id = str(data.get("checkout_id") or "")
-        if payment == "karte" and card_types():
-            # Mit SumUp wird Karte nur gebucht, wenn SumUp „bezahlt“ meldet
-            info = own_checkout(event, checkout_id)
-            if info["total"] != total:
-                raise HTTPException(status_code=409, detail="Der Betrag passt nicht zur Zahlung.")
-            if info["used"]:
-                raise HTTPException(status_code=409, detail="Diese Zahlung wurde schon verbucht.")
-            try:
-                paid = ctx.sumup_status(checkout_id, info["type"]) == "PAID"
-            except Exception:
-                raise HTTPException(status_code=502, detail="SumUp antwortet nicht")
-            if not paid:
-                raise HTTPException(status_code=402, detail="Die Zahlung ist noch nicht bestätigt.")
         sale = models.EventSale(event_id=event.id, client_id=client_id, cashier=cashier, payment=payment,
                                 total_cents=total, timestamp=get_local_now(), lines=lines)
         db.add(sale)
         try:
             db.commit()
-            if checkout_id in _checkouts:
-                _checkouts[checkout_id]["used"] = True
         except IntegrityError:  # derselbe Verkauf kam gleichzeitig zweimal an
             db.rollback()
             sale = existing()

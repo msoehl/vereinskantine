@@ -821,6 +821,46 @@ export default function KasseView() {
     }
   }, [loginState, users, products, currentUser, guestSponsor, freigetraenke]);
 
+  /* ── SumUp: buchen und abbrechen ──────────────────────────────────── */
+  const openQrRef = useRef(null); // QR-Zahlung, die noch bezahlt werden kann
+
+  const bookSumup = (type) => {
+    setSumupCheckoutId(null);
+    setLoginState(LS.DONE);
+    const paymentLabel = type === "terminal" ? "SumUp Terminal" : "SumUp QR-Code";
+    completeTransaction(`Kantinenkauf: Gastverkauf – Kartenzahlung (${paymentLabel})${sponsorNote()} ${nowTime()}`);
+  };
+
+  const deactivateQr = async (id) => {
+    try {
+      const res = await fetch(`/sumup/checkout/${encodeURIComponent(id)}/deactivate`, { method: "POST", headers: kasseHeaders() });
+      return res.ok ? await res.json() : { open: true };
+    } catch {
+      return { open: true };
+    }
+  };
+
+  // Abbrechen sperrt den QR-Code bei SumUp. Hat der Gast schon bezahlt, wird stattdessen gebucht.
+  const cancelQr = async (note = "") => {
+    const id = openQrRef.current;
+    openQrRef.current = null;
+    setSumupCheckoutId(null);
+    const result = id ? await deactivateQr(id) : {};
+    if (result.paid) { bookSumup("web"); return; }
+    setSumupError(result.open
+      ? "Der QR-Code ließ sich nicht sperren. Bezahlt der Gast noch, wird das nicht gebucht – bitte in SumUp nachsehen."
+      : note);
+    setLoginState(LS.SUMUP_SELECT);
+  };
+
+  // Verlässt die Kasse die QR-Anzeige auf anderem Weg (z. B. Abmeldung), den Code trotzdem sperren
+  useEffect(() => {
+    if (loginState === LS.SUMUP_QR || !openQrRef.current) return;
+    deactivateQr(openQrRef.current);
+    openQrRef.current = null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loginState]);
+
   /* ── SumUp polling ────────────────────────────────────────────────── */
   useEffect(() => {
     if (!sumupCheckoutId) return;
@@ -832,11 +872,11 @@ export default function KasseView() {
     const interval = setInterval(async () => {
       if (Date.now() - startTime > TIMEOUT_MS) {
         clearInterval(interval);
+        if (sumupCheckoutType === "web") { cancelQr("Zahlung abgelaufen."); return; }
         setSumupCheckoutId(null);
         setSumupError("Zahlung abgelaufen.");
         setLoginState(LS.SUMUP_SELECT);
-        if (sumupCheckoutType === "terminal")
-          fetch("/sumup/terminal/terminate", { method: "POST", headers: kasseHeaders() }).catch(() => {});
+        fetch("/sumup/terminal/terminate", { method: "POST", headers: kasseHeaders() }).catch(() => {});
         return;
       }
       try {
@@ -846,14 +886,15 @@ export default function KasseView() {
         );
         if (!res.ok) return;
         const { status } = await res.json();
+        // Wird der QR-Code gerade abgebrochen, entscheidet cancelQr über die Buchung
+        if (sumupCheckoutType === "web" && openQrRef.current !== sumupCheckoutId) return;
         if (status === "PAID") {
           clearInterval(interval);
-          setSumupCheckoutId(null);
-          setLoginState(LS.DONE);
-          const paymentLabel = sumupCheckoutType === "terminal" ? "SumUp Terminal" : "SumUp QR-Code";
-          completeTransaction(`Kantinenkauf: Gastverkauf – Kartenzahlung (${paymentLabel})${sponsorNote()} ${nowTime()}`);
+          openQrRef.current = null;
+          bookSumup(sumupCheckoutType);
         } else if (status === "FAILED" || status === "EXPIRED") {
           clearInterval(interval);
+          openQrRef.current = null;
           setSumupCheckoutId(null);
           setSumupError(status === "EXPIRED" ? "Zahlung abgelaufen." : "Zahlung fehlgeschlagen.");
           setLoginState(LS.SUMUP_SELECT);
@@ -1051,7 +1092,7 @@ export default function KasseView() {
         return;
       }
       const data = await res.json();
-      if (type === "web") setSumupQrImage(data.qr_image || null);
+      if (type === "web") { setSumupQrImage(data.qr_image || null); openQrRef.current = data.checkout_id; }
       setSumupCheckoutId(data.checkout_id);
     } catch {
       setSumupError("Netzwerkfehler – bitte erneut versuchen.");
@@ -1919,7 +1960,7 @@ export default function KasseView() {
           total={total}
           qrImage={sumupQrImage}
           error={sumupError}
-          onCancel={() => { setSumupCheckoutId(null); setSumupError(""); setLoginState(LS.SUMUP_SELECT); }}
+          onCancel={() => cancelQr()}
         />
       )}
       {topupOverlay && (

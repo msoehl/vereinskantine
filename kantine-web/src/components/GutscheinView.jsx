@@ -208,9 +208,26 @@ export default function GutscheinView() {
     api("/sumup/terminal/terminate", { method: "POST" }).catch(() => {});
   }, [api]);
 
-  const cancelCard = () => {
+  // QR-Code bei SumUp sperren. `paid`: schon bezahlt, die Abfrage holt gleich den Gutschein.
+  const lockQr = useCallback(async (id) => {
+    try {
+      const res = await api(`/vouchers/checkout/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+      return res.ok ? await res.json() : { open: true };
+    } catch {
+      return { open: true };
+    }
+  }, [api]);
+
+  const STILL_OPEN = "Der QR-Code ließ sich nicht sperren. Bezahlt der Gast noch, entsteht der Gutschein trotzdem – bitte vor einem neuen Verkauf im Admin-Panel nachsehen.";
+
+  const cancelCard = async () => {
     if (pay?.type === "terminal" && pay.checkoutId) terminate();
-    setPay(null);
+    if (pay?.type !== "web" || !pay.checkoutId) { setPay(null); return; }
+    setBusy(true);
+    const result = await lockQr(pay.checkoutId);
+    setBusy(false);
+    if (result.paid) return;
+    setPay(result.open ? { type: "web", checkoutId: null, qrImage: null, error: STILL_OPEN } : null);
   };
 
   /* Zahlstatus abfragen. Den Gutschein legt der Server an, sobald SumUp „bezahlt“ meldet. */
@@ -220,13 +237,24 @@ export default function GutscheinView() {
     if (!checkoutId) return;
     const started = Date.now();
     let done = false, running = false;
+    let since = started;
     const fail = (text) => setPay({ type: payType, checkoutId: null, qrImage: null, error: text });
     const timer = setInterval(async () => {
       if (done || running) return;
-      if (Date.now() - started > PAY_TIMEOUT_MS) {
+      if (Date.now() - since > PAY_TIMEOUT_MS) {
+        if (payType === "terminal") {
+          done = true;
+          terminate();
+          fail("Zeit abgelaufen. Falls schon bezahlt wurde, erscheint der Gutschein im Admin-Panel.");
+          return;
+        }
+        running = true;
+        const result = await lockQr(checkoutId);
+        running = false;
+        if (done) return;
+        if (result.paid) { since = Date.now(); return; } // weiter abfragen, der Gutschein ist da
         done = true;
-        if (payType === "terminal") terminate();
-        fail("Zeit abgelaufen. Falls schon bezahlt wurde, erscheint der Gutschein im Admin-Panel.");
+        fail(result.open ? STILL_OPEN : "Zeit abgelaufen, der QR-Code wurde gesperrt.");
         return;
       }
       running = true;
@@ -253,7 +281,7 @@ export default function GutscheinView() {
       }
     }, 2500);
     return () => { done = true; clearInterval(timer); };
-  }, [checkoutId, payType, api, terminate]);
+  }, [checkoutId, payType, api, terminate, lockQr]);
 
   if (missing) return <ActivationScreen title="Gutscheinverkauf aktivieren" error={error} onActivate={activate} />;
   if (!settings) return <Message>Lade…</Message>;

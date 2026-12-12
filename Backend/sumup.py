@@ -70,7 +70,27 @@ def get_terminal_checkout_status(checkout_id: str) -> str:
     for tx in items:
         if tx.get("client_transaction_id") == checkout_id:
             return _normalize_status(tx.get("status", "PENDING"))
-    return "PENDING"
+    return _lookup_transaction_status(checkout_id)
+
+
+def _lookup_transaction_status(client_transaction_id: str) -> str:
+    """Sucht genau diese Zahlung, falls sie nicht mehr unter den letzten Umsätzen steht (Server war länger aus)."""
+    merchant_code = os.getenv("SUMUP_MERCHANT_CODE", "")
+    if not merchant_code:
+        return "PENDING"
+    try:
+        resp = requests.get(
+            f"{SUMUP_API}/v2.1/merchants/{merchant_code}/transactions",
+            params={"client_transaction_id": client_transaction_id},
+            headers={"Authorization": f"Bearer {_get_token()}"},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return "PENDING"
+        return _normalize_status(resp.json().get("status", "PENDING"))
+    except Exception as exc:
+        logger.warning(f"SumUp-Suche nach Zahlung fehlgeschlagen: {exc}")
+        return "PENDING"
 
 
 def terminate_terminal_checkout() -> None:
@@ -122,6 +142,19 @@ def get_web_checkout_status(checkout_id: str) -> str:
     )
     resp.raise_for_status()
     return _normalize_status(resp.json().get("status", "PENDING"))
+
+
+def deactivate_web_checkout(checkout_id: str) -> bool:
+    """Macht einen offenen Zahlungslink ungültig. False, wenn SumUp ihn schon verarbeitet hat (bezahlt)."""
+    resp = requests.delete(
+        f"{SUMUP_API}/v0.1/checkouts/{checkout_id}",
+        headers={"Authorization": f"Bearer {_get_token()}"},
+        timeout=10,
+    )
+    if resp.status_code == 409:
+        return False
+    resp.raise_for_status()
+    return True
 
 
 def make_qr_png(url: str) -> bytes:

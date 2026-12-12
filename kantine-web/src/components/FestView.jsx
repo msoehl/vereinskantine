@@ -212,7 +212,7 @@ export default function FestView() {
       <Pay lines={lines} total={total} onChange={change} onBack={() => setScreen("sell")} cardTypes={event.card || []}
         startCard={async (type) => {
           const res = await api("/fest-api/checkout", {
-            type, total, lines: lines.map((l) => ({ item_id: l.id, amount: l.amount })),
+            type, total, cashier, lines: lines.map((l) => ({ item_id: l.id, amount: l.amount })),
           });
           if (res.status === 409) await load();
           return res.ok ? res.data : { error: res.status === 0 ? "Keine Verbindung." : res.data.detail || "SumUp-Fehler" };
@@ -347,17 +347,25 @@ function Pay({ lines, total, onChange, onBack, onPay, cardTypes, startCard, card
     else setChoose((c) => !c);
   };
 
-  const abortCard = () => {
-    if (card) cancelCard(card.id);
+  // Zahlung abbrechen. Hat der Gast schon bezahlt, wird stattdessen gebucht.
+  const abortCard = async (note = "") => {
+    if (!card) return;
+    const res = await cancelCard(card.id);
+    if (res.data?.paid) { setCard((c) => c && { ...c, paid: true }); return; }
     setCard(null);
     setBusy("");
+    setError(!res.ok || res.data?.open
+      ? "Die Zahlung ließ sich nicht sperren. Falls der Gast noch bezahlt, wird der Verkauf von selbst gebucht – bitte vor dem Kassieren nachsehen."
+      : note);
   };
+  const abortRef = useRef(abortCard);
+  abortRef.current = abortCard;
 
   // Zahlstatus abfragen. Verbucht wird erst, wenn SumUp „bezahlt“ meldet.
   const cardId = card?.id;
   const cardPaid = card?.paid;
   const fns = useRef({});
-  fns.current = { cardStatus, cancelCard }; // die Funktionen ändern sich bei jedem Rendern, der Timer soll nicht neu starten
+  fns.current = { cardStatus }; // die Funktionen ändern sich bei jedem Rendern, der Timer soll nicht neu starten
   useEffect(() => {
     if (!cardId || cardPaid) return;
     const started = Date.now();
@@ -366,9 +374,7 @@ function Pay({ lines, total, onChange, onBack, onPay, cardTypes, startCard, card
       if (stop || running) return;
       if (Date.now() - started > 5 * 60 * 1000) {
         stop = true;
-        fns.current.cancelCard(cardId);
-        setCard(null); setBusy("");
-        setError("Zeit abgelaufen. Falls schon bezahlt wurde, bitte bei der Kasse nachfragen.");
+        abortRef.current("Zeit abgelaufen, die Zahlung wurde abgebrochen.");
         return;
       }
       running = true;
@@ -423,7 +429,7 @@ function Pay({ lines, total, onChange, onBack, onPay, cardTypes, startCard, card
                   </>)
                 : <p className="m-0 text-lg">Bitte Karte am Kartenlesegerät vorhalten.</p>}
               <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Warte auf Zahlung…</p>
-              <button type="button" onClick={abortCard} className={`${BIG} max-w-xs bg-slate-200 dark:bg-slate-700 text-inherit`}>Abbrechen</button>
+              <button type="button" onClick={() => abortCard()} className={`${BIG} max-w-xs bg-slate-200 dark:bg-slate-700 text-inherit`}>Abbrechen</button>
             </>
           )}
         </main>

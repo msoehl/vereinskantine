@@ -8,7 +8,8 @@ import { readQrCode } from "../lib/qr";
 // getUserMedia gibt es nur über https oder localhost – im Vereins-WLAN läuft die Seite meist über http
 const canScanLive = () => !!(window.isSecureContext && navigator.mediaDevices?.getUserMedia);
 
-function LiveScanner({ onText, onClose, onFailed }) {
+function LiveScanner({ onText, onClose, onPhoto }) {
+  const [broken, setBroken] = useState(false); // Kamera gesperrt oder nicht vorhanden
   const videoRef = useRef(null);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
@@ -42,7 +43,7 @@ function LiveScanner({ onText, onClose, onFailed }) {
         };
         tick();
       } catch {
-        if (!stopped) onFailed();
+        if (!stopped) setBroken(true);
       }
     })();
 
@@ -51,7 +52,7 @@ function LiveScanner({ onText, onClose, onFailed }) {
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [onFailed]);
+  }, []);
 
   return (
     <div role="dialog" aria-modal="true" aria-label="QR-Code scannen" style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#000", display: "flex", flexDirection: "column" }}>
@@ -59,7 +60,13 @@ function LiveScanner({ onText, onClose, onFailed }) {
       <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
         <div style={{ width: "62vmin", height: "62vmin", border: "3px solid rgba(255,255,255,.9)", borderRadius: 20, boxShadow: "0 0 0 100vmax rgba(0,0,0,.45)" }} />
       </div>
-      <p style={{ position: "absolute", left: 0, right: 0, bottom: 96, margin: 0, textAlign: "center", color: "#fff", fontSize: 16 }}>QR-Code in den Rahmen halten</p>
+      <p style={{ position: "absolute", left: 0, right: 0, bottom: 96, margin: 0, textAlign: "center", color: "#fff", fontSize: 16 }}>{broken ? "Die Kamera ist nicht verfügbar." : "QR-Code in den Rahmen halten"}</p>
+      {broken && (
+        <button type="button" onClick={onPhoto}
+          style={{ position: "absolute", left: 24, right: 24, bottom: 28, minHeight: 56, borderRadius: 14, border: 0, background: "#2563eb", color: "#fff", fontSize: 17, fontWeight: 700 }}>
+          Stattdessen Foto aufnehmen
+        </button>
+      )}
       <button type="button" aria-label="Abbrechen" onClick={onClose}
         style={{ position: "absolute", top: "max(12px, env(safe-area-inset-top))", right: 12, width: 48, height: 48, padding: 0, borderRadius: 24, border: 0, background: "rgba(0,0,0,.55)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <X size={26} aria-hidden="true" />
@@ -76,7 +83,6 @@ export default function QrScan({ onText, onError, disabled, className, style, ch
 
   const openPhoto = () => fileRef.current?.click();
   const start = () => (canScanLive() ? setLive(true) : openPhoto());
-  const failed = useRef(() => { setLive(false); openPhoto(); }).current; // Kamera gesperrt: Foto statt Live-Bild
 
   const photo = async (file) => {
     if (!file) return;
@@ -90,7 +96,7 @@ export default function QrScan({ onText, onError, disabled, className, style, ch
       <button type="button" disabled={disabled} className={className} style={style} onClick={start}>{children}</button>
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(e) => { photo(e.target.files?.[0]); e.target.value = ""; }} />
-      {live && <LiveScanner onText={(t) => { setLive(false); onTextRef.current(t); }} onClose={() => setLive(false)} onFailed={failed} />}
+      {live && <LiveScanner onText={(t) => { setLive(false); onTextRef.current(t); }} onClose={() => setLive(false)} onPhoto={() => { openPhoto(); setLive(false); }} />}
     </>
   );
 }

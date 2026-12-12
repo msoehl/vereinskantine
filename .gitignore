@@ -25,7 +25,7 @@ kantine-web/dist/
 kantine-web/.vite/
 
 # Frontend build output (generiert von vite build)
-Backend/frontend/assets/
+Backend/frontend/
 
 # Hochgeladene Laufzeit-Dateien
 Backend/product-images/

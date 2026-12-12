@@ -149,7 +149,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
         # 1) create transaction header
         db_trans = Transaction(
             user_id=trans.user_id, username=db_user.username, total=trans.total, timestamp=get_local_now(),
-            comment=trans.comment or None,
+            comment=trans.comment or None, balance_charged=False,
         )
         db.add(db_trans)
         db.flush()  # assigns ID without committing; keeps operation atomic
@@ -166,6 +166,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
                 db.rollback()
                 current = float(db.get(User, trans.user_id).balance or 0.0)
                 raise ValueError(f"Nicht genug Guthaben. Aktuell: {current:.2f} €, Limit: {floor:.2f} €")
+            db_trans.balance_charged = True
 
         # 2) group items by (product_id, price)
         vf_lines = []
@@ -188,7 +189,10 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
             # free drink pool logic + stock decrement
 
             if db_product and db_product.stock is not None:
+                db_item.stock_deducted = max(0, min(amount, db_product.stock))
                 db_product.stock = max(0, db_product.stock - amount)
+            else:
+                db_item.stock_deducted = 0
 
             if db_product and db_product.is_kast:
                 pool_key = f"kast_{product_id}"

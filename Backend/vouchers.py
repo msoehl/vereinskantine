@@ -542,6 +542,33 @@ def register(app, ctx) -> None:
             return {"status": "PAID"}
         return {"status": "PAID", "voucher": {**_out(v), "render_key": _grant(v.id)}}
 
+    @app.post("/vouchers/checkout/{checkout_id}/cancel")
+    def cancel_checkout(checkout_id: str, db: Session = Depends(get_db),
+                        _: None = Depends(ctx.require_kasse_or_admin)):
+        """Sperrt den QR-Code einer abgebrochenen Zahlung.
+        `paid`: Es wurde schon bezahlt, der Gutschein entsteht. `open`: Sperren hat nicht geklappt."""
+        pending = db.get(models.PendingVoucher, checkout_id)
+        if not pending:
+            raise HTTPException(status_code=404, detail="Unbekannte Zahlung")
+        if pending.voucher_id:
+            return {"paid": True, "open": False}
+        if pending.method != "sumup_web":  # das Kartenlesegerät wird über /sumup/terminal/terminate abgebrochen
+            return {"paid": False, "open": False}
+        try:
+            if ctx.sumup_deactivate(checkout_id):
+                db.delete(pending)
+                db.commit()
+                return {"paid": False, "open": False}
+        except Exception as exc:
+            logger.warning(f"Gutschein: QR-Zahlung {checkout_id} nicht gesperrt: {exc}")
+        try:
+            paid = check_payment(db, pending) == "PAID"
+        except Exception as exc:
+            db.rollback()
+            logger.warning(f"Gutschein: Status der Zahlung {checkout_id} unbekannt: {exc}")
+            paid = False
+        return {"paid": paid, "open": not paid}
+
     def reconcile_loop() -> None:
         """Bezahlte Gutscheine entstehen auch, wenn das Terminal nicht mehr nachfragt."""
         while True:

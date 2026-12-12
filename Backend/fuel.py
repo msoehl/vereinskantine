@@ -31,7 +31,7 @@ CUSTOMER_TYPES = ("club", "private", "foreign")
 _CUSTOMER_LABELS = {"club": "Verein", "private": "Privat", "foreign": "Fremd"}
 
 # Ein Beleg nach dem anderen (Belegnummer eindeutig) und nie zwei Exporte gleichzeitig (Doppelbuchung)
-_receipt_lock = threading.Lock()
+_receipt_lock = threading.RLock()
 _export_lock = threading.Lock()
 
 DEFAULT_SETTINGS = {
@@ -486,8 +486,10 @@ def register(app, ctx) -> None:
         allowed = ("aircraft_id", "registration", "customer_type", "fuel_type", "liters", "counter",
                    "price_per_liter", "pilot_user_id", "pilot_pin", "force")
         data = {k: body[k] for k in allowed if k in body}
-        data["receipt_no"] = next_receipt_number(db, clean_text(body.get("fuel_type"), 40))["next"]
-        return create_fuel_receipt(data, background_tasks, db, None, None)
+        # Nummer vergeben und speichern in einem Zug, sonst bekommen zwei Handys dieselbe
+        with _receipt_lock:
+            data["receipt_no"] = next_receipt_number(db, clean_text(body.get("fuel_type"), 40))["next"]
+            return create_fuel_receipt(data, background_tasks, db, None, None)
 
     # ── Tankbelege ──
 
@@ -587,9 +589,9 @@ def register(app, ctx) -> None:
             db.add(r)
             db.commit()
             db.refresh(r)
+            advance_receipt_number(r.fuel_type, r.receipt_no)
         ctx.log_activity(db, "add", "fuel_receipt", r.id, registration,
                          f"Tankbeleg: {registration} {liters:g} l {fuel_type} = {r.total:.2f} €", pilot_name)
-        advance_receipt_number(r.fuel_type, r.receipt_no)
         background_tasks.add_task(export_receipts, [r.id])
         return _receipt_out(r)
 

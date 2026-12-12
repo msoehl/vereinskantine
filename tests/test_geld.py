@@ -1,0 +1,186 @@
+"""Buchung, Storno, PIN-Sperre, Belegnummern und SumUp beim Fest."""
+import itertools
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+_names = itertools.count()
+
+
+@pytest.fixture
+def member(main, db):
+    def make(**values):
+        user = main.models.User(username=f"Test {next(_names)}", pos_enabled=True, **values)
+        db.add(user)
+        db.commit()
+        return user
+    return make
+
+
+@pytest.fixture
+def product(main, db):
+    def make(**values):
+        item = main.models.Product(name=f"Ware {next(_names)}", category="Test", price=2.0, **values)
+        db.add(item)
+        db.commit()
+        return item
+    return make
+
+
+def buy(client, admin, user, item, amount):
+    res = client.post("/transaction", headers=admin, json={
+        "user_id": user.id, "total": item.price * amount,
+        "items": [{"product_id": item.id, "product_name": item.name, "price": item.price, "amount": amount}]})
+    assert res.status_code == 200, res.text
+    return res.json()["transaction_id"]
+
+
+@pytest.mark.parametrize("on_sale,on_cancel,expected", [(False, True, 10.0), (True, False, 10.0), (True, True, 10.0)])
+def test_storno_gibt_nur_abgebuchtes_guthaben_zurueck(client, admin, settings, db, member, product,
+                                                     on_sale, on_cancel, expected):
+    user, item = member(balance=10.0), product()
+    settings(balance_enabled=on_sale)
+    txn = buy(client, admin, user, item, 2)
+    settings(balance_enabled=on_cancel)
+    assert client.delete(f"/transactions/{txn}", headers=admin).status_code == 200
+    db.refresh(user)
+    assert user.balance == expected
+
+
+def test_storno_blaeht_den_bestand_nicht_auf(client, admin, db, member, product):
+    item = product(stock=1)
+    txn = buy(client, admin, member(), item, 3)
+    client.delete(f"/transactions/{txn}", headers=admin)
+    db.refresh(item)
+    assert item.stock == 1
+
+
+def test_pin_sperre_gilt_fuer_jede_schreibweise_der_id(client, admin, main, member):
+    user = member(kassen_pin=main.pwd_context.hash("1234"))
+    spellings = [user.id, str(user.id), f"0{user.id}", f" {user.id}", f"00{user.id}"]
+    for spelling in spellings:
+        res = client.post("/kasse/verify-pin", headers=admin, json={"user_id": spelling, "pin": "0000"})
+        assert res.status_code == 401
+    res = client.post("/kasse/verify-pin", headers=admin, json={"user_id": f"000{user.id}", "pin": "1234"})
+    assert res.status_code == 429
+
+
+def test_handys_bekommen_verschiedene_belegnummern(client, main, settings, member):
+    settings(fuel_enabled=True, fuel_phone_token="t", fuel_types=[{"name": "MoGas", "last_receipt_no": "100", "price_foreign": 2.0}])
+    user = member(kassen_pin=main.pwd_context.hash("1234"))
+    numbers = []
+    for reg in ("D-AAAA", "D-BBBB"):
+        res = client.post("/tank-api/receipts", headers={"X-Fuel-Token": "t"}, json={
+            "registration": reg, "fuel_type": "MoGas", "liters": 10, "pilot_user_id": user.id, "pilot_pin": "1234"})
+        assert res.status_code == 200, res.text
+        numbers.append(res.json()["receipt_no"])
+    assert numbers == ["101", "102"]
+
+
+def test_gleichzeitiges_tanken_vergibt_keine_nummer_doppelt(client, main, settings, member):
+    settings(fuel_enabled=True, fuel_phone_token="t", fuel_types=[{"name": "Jet", "last_receipt_no": "200", "price_foreign": 2.0}])
+    users = [member(kassen_pin=main.pwd_context.hash("1234")) for _ in range(4)]
+    bodies = [{"registration": f"D-E{i}", "fuel_type": "Jet", "liters": 10, "pilot_user_id": u.id, "pilot_pin": "1234"}
+              for i, u in enumerate(users)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda b: client.post("/tank-api/receipts", headers={"X-Fuel-Token": "t"}, json=b), bodies))
+    assert [r.status_code for r in results] == [200] * 4, [r.text for r in results]
+    assert sorted(r.json()["receipt_no"] for r in results) == ["201", "202", "203", "204"]
+
+
+@pytest.mark.parametrize("deactivated,sumup,expected", [
+    (True, "PENDING", {"paid": False, "open": False}),
+    (False, "PAID", {"paid": True, "open": False}),
+    (False, "PENDING", {"paid": False, "open": True}),
+    (None, "PENDING", {"paid": False, "open": True}),  # SumUp nicht erreichbar
+])
+def test_kasse_sperrt_abgebrochenen_qr_code(client, admin, main, monkeypatch, deactivated, sumup, expected):
+    def deactivate(checkout_id):
+        if deactivated is None:
+            raise OSError("kein Netz")
+        return deactivated
+
+    monkeypatch.setattr(main._sumup, "deactivate_web_checkout", deactivate)
+    monkeypatch.setattr(main._sumup, "get_web_checkout_status", lambda cid: sumup)
+    res = client.post("/sumup/checkout/abc-123/deactivate", headers=admin)
+    assert res.status_code == 200 and res.json() == expected
+    assert client.post("/sumup/checkout/abc-123/deactivate").status_code == 401
+
+
+@pytest.mark.parametrize("deactivated,sumup,expected,left", [
+    (True, "PENDING", {"paid": False, "open": False}, 0),
+    (False, "PAID", {"paid": True, "open": False}, 1),
+    (False, "PENDING", {"paid": False, "open": True}, 1),
+])
+def test_gutschein_abbrechen_sperrt_den_qr_code(client, admin, main, settings, db, monkeypatch,
+                                                deactivated, sumup, expected, left):
+    cid = uuid.uuid4().hex
+    monkeypatch.setattr(main._feature_context, "sumup_create", lambda body: {"checkout_id": cid})
+    monkeypatch.setattr(main._feature_context, "sumup_status", lambda c, kind: sumup)
+    monkeypatch.setattr(main._feature_context, "sumup_deactivate", lambda c: deactivated)
+    settings(voucher_enabled=True, sumup_enabled=True, sumup_checkout_enabled=True,
+             voucher_types=[{"name": "Rundflug", "price": 50.0, "fields": []}])
+    body = {"type": "web", "voucher_type": "Rundflug", "buyer_firstname": "Kim", "buyer_lastname": "Muster"}
+    res = client.post("/vouchers/checkout", headers=admin, json=body)
+    assert res.status_code == 200, res.text
+    assert client.post(f"/vouchers/checkout/{cid}/cancel", headers=admin).json() == expected
+    db.expire_all()
+    assert db.query(main.models.PendingVoucher).filter_by(checkout_id=cid).count() == left
+
+
+@pytest.fixture
+def fest(main, client, admin, settings, db, monkeypatch):
+    """Veranstaltung mit einem Artikel; SumUp wird durch `status` ersetzt."""
+    status = {"value": "PENDING"}
+    monkeypatch.setattr(main._feature_context, "sumup_create", lambda body: {"checkout_id": uuid.uuid4().hex})
+    monkeypatch.setattr(main._feature_context, "sumup_status", lambda cid, kind: status["value"])
+    monkeypatch.setattr(main._feature_context, "sumup_deactivate", lambda cid: True)
+    settings(event_enabled=True, sumup_enabled=True, sumup_checkout_enabled=True)
+    event_id = client.post("/events", headers=admin, json={"name": "Sommerfest"}).json()["id"]
+    event = db.get(main.models.Event, event_id)
+    item = main.models.EventItem(name="Wurst", price_cents=350)
+    event.items.append(item)
+    db.commit()
+    headers = {"X-Event-Token": event.token}
+    cart = {"type": "web", "total": 7.0, "cashier": "Alex", "lines": [{"item_id": item.id, "amount": 2}]}
+    cid = client.post("/fest-api/checkout", headers=headers, json=cart).json()["checkout_id"]
+    sale = {**cart, "payment": "karte", "checkout_id": cid, "client_id": uuid.uuid4().hex}
+
+    def sales():
+        return db.query(main.models.EventSale).filter_by(event_id=event_id).all()
+
+    return status, headers, cid, sale, sales
+
+
+def test_fest_bucht_abgebrochene_aber_bezahlte_zahlung_genau_einmal(client, main, db, fest):
+    status, headers, cid, sale, sales = fest
+    assert client.post(f"/fest-api/checkout/{cid}/cancel", headers=headers).status_code == 200
+    status["value"] = "PAID"
+    main.app.state.reconcile_event_checkouts(db)
+    main.app.state.reconcile_event_checkouts(db)
+    assert [(s.total_cents, s.cashier) for s in sales()] == [(700, "Alex")]
+    # Meldet sich das Handy danach noch, bekommt es denselben Verkauf
+    res = client.post("/fest-api/sales", headers=headers, json=sale)
+    assert res.status_code == 200 and len(sales()) == 1
+
+
+@pytest.mark.parametrize("deactivated,sumup,expected", [
+    (True, "PENDING", {"paid": False, "open": False}),
+    (False, "PAID", {"paid": True, "open": False}),
+    (False, "PENDING", {"paid": False, "open": True}),
+])
+def test_fest_abbrechen_sperrt_den_qr_code(client, main, monkeypatch, fest, deactivated, sumup, expected):
+    status, headers, cid, _, _ = fest
+    locked = []
+    monkeypatch.setattr(main._feature_context, "sumup_deactivate", lambda c: locked.append(c) or deactivated)
+    status["value"] = sumup
+    res = client.post(f"/fest-api/checkout/{cid}/cancel", headers=headers).json()
+    assert locked == [cid] and {k: res[k] for k in expected} == expected
+
+
+def test_fest_bucht_nichts_ohne_bezahlung(client, main, db, fest):
+    _, headers, _, sale, sales = fest
+    assert client.post("/fest-api/sales", headers=headers, json=sale).status_code == 402
+    main.app.state.reconcile_event_checkouts(db)
+    assert sales() == []

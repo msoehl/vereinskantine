@@ -46,6 +46,7 @@ class Transaction(Base):
     total = Column(Float)
     timestamp = Column(DateTime, default=lambda: get_local_now())
     comment = Column(String, nullable=True)
+    balance_charged = Column(Boolean, nullable=True)  # wurde Guthaben abgebucht? leer = Buchung von früher
     items = relationship("TransactionItem", back_populates="transaction")
 
 class TransactionItem(Base):
@@ -56,6 +57,7 @@ class TransactionItem(Base):
     product_name = Column(String)
     price = Column(Float)
     amount = Column(Integer, default=1)
+    stock_deducted = Column(Integer, nullable=True)  # so viel ging vom Bestand ab, leer = Buchung von früher
     transaction = relationship("Transaction", back_populates="items")
 
 class User(Base):
@@ -208,6 +210,7 @@ class Event(Base):
     track_stock = Column(Boolean, nullable=False, default=False)
     items = relationship("EventItem", cascade="all, delete-orphan")
     sales = relationship("EventSale", cascade="all, delete-orphan")
+    checkouts = relationship("EventCheckout", cascade="all, delete-orphan")
 
 class EventItem(Base):
     __tablename__ = "event_items"
@@ -240,6 +243,20 @@ class EventSaleLine(Base):
     price_cents = Column(Integer, nullable=False)
     amount = Column(Integer, nullable=False)
 
+
+class EventCheckout(Base):
+    """Beim Fest begonnene SumUp-Zahlung. Steht in der Datenbank, damit eine Zahlung auch dann gebucht
+    wird, wenn das Handy abbricht oder der Server neu startet."""
+    __tablename__ = "event_checkouts"
+    checkout_id = Column(String, primary_key=True)
+    event_id = Column(Integer, ForeignKey("events.id"), nullable=False, index=True)
+    kind = Column(String, nullable=False)       # "terminal" oder "web"
+    total_cents = Column(Integer, nullable=False)
+    cashier = Column(String, nullable=False)
+    lines = Column(String, nullable=False)      # JSON: Positionen zum Zeitpunkt der Zahlung
+    created_at = Column(DateTime, nullable=False)
+    paid = Column(Boolean, nullable=False, default=False)
+    sale_id = Column(Integer, nullable=True)    # gebuchter Verkauf
 
 class VfSale(Base):
     """Kantinenverkauf, der nach Vereinsflieger gebucht werden soll (siehe vf_queue.py)."""
