@@ -2478,16 +2478,16 @@ function LoginOverlay({ S, T, L, message, rfidEnabled, guestEnabled, clubName, o
           }}><Nfc size={compact ? 28 : 36} color={T.t2} aria-hidden="true" /></div>
         </>
       ) : (
-        <p style={{ color: T.t4, fontSize: compact ? L.fontSm : 15, margin: `0 0 ${compact ? 20 : 40}px`, textAlign: "center" }}>
+        <p style={{ color: T.t4, fontSize: compact ? L.fontSm : 15, margin: `0 0 ${compact ? 28 : 40}px`, textAlign: "center" }}>
           Bitte mit PIN anmelden
         </p>
       )}
-      <div style={{ display: "flex", gap: 10, width: "100%" }}>
+      <div style={{ display: "flex", gap: 12, width: "100%", maxWidth: 520 }}>
         <button onClick={onManual} style={rfidEnabled
-          ? { ...S.ghost, flex: 1, color: T.t1 }
-          : { ...S.ghost, flex: 2, background: "#1d4ed8", border: "1px solid #1d4ed8", color: "#fff", fontWeight: 700, minHeight: 56 }}>Mit PIN anmelden</button>
+          ? { ...S.ghost, flex: 1, color: T.t1, minHeight: 56 }
+          : { ...S.ghost, flex: 1, background: "#1d4ed8", border: "1px solid #1d4ed8", color: "#fff", fontWeight: 700, minHeight: 56 }}>Mit PIN anmelden</button>
         {guestEnabled && (
-          <button onClick={onGuest} style={{ ...S.ghost, flex: 1, color: T.t1 }}>Gästeverkauf</button>
+          <button onClick={onGuest} style={{ ...S.ghost, flex: 1, color: T.t1, minHeight: 56 }}>Gästeverkauf</button>
         )}
       </div>
       <div style={{ marginTop: compact ? 16 : 24, fontSize: 11, color: T.t4, opacity: 0.45, textAlign: "center" }}>
