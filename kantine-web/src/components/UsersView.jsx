@@ -607,7 +607,7 @@ export default function UsersView({
                           onChange={e => setMail({ ...mail, email: e.target.value })} />
                         {mail.email && (
                           <div className="flex flex-col gap-2 mt-2">
-                            <ToggleSwitch checked={mail.mail_lowbalance} onChange={() => setMail({ ...mail, mail_lowbalance: !mail.mail_lowbalance })}>Warnung bei knappem Guthaben</ToggleSwitch>
+                            {balanceEnabled && <ToggleSwitch checked={mail.mail_lowbalance} onChange={() => setMail({ ...mail, mail_lowbalance: !mail.mail_lowbalance })}>Warnung bei knappem Guthaben</ToggleSwitch>}
                             <ToggleSwitch checked={mail.mail_statement} onChange={() => setMail({ ...mail, mail_statement: !mail.mail_statement })}>Monatlicher Kontoauszug</ToggleSwitch>
                           </div>
                         )}

@@ -21,7 +21,14 @@ BRANDING_DIR = "branding"
 LOGO_FILE = "mail-logo.png"
 _CLUB_LOGO_TYPES = (".png", ".jpg", ".jpeg")  # SVG zeigen viele Mailprogramme nicht an
 
-DEFAULT_DESIGN = {"enabled": False, "color": "#1d4ed8", "header": "", "footer": ""}
+DEFAULT_DESIGN = {"enabled": False, "color": "#1d4ed8", "header": "", "footer": "",
+                  "font": "sans", "fontsize": 16, "radius": 10, "card": True, "card_color": "",
+                  "custom": False, "custom_html": ""}
+FONTS = {"sans": "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
+         "serif": "Georgia,'Times New Roman',Times,serif"}
+_MAX_CUSTOM_HTML = 20000
+# Dinge, die in E-Mails nichts verloren haben (Mailprogramme blocken sie ohnehin)
+_FORBIDDEN_HTML = re.compile(r"<\s*(script|iframe|object|embed|form|base|link|meta\s+http-equiv)\b|javascript\s*:|\bon\w+\s*=", re.I)
 DEFAULT_SETTINGS = {"mail_templates": {}, "mail_design": dict(DEFAULT_DESIGN)}
 SECRET_SETTINGS = tuple(DEFAULT_SETTINGS)  # nur über die eigenen Routen für Administratoren
 
@@ -142,33 +149,129 @@ def _text_color(color: str) -> str:
     return "#ffffff" if 0.299 * r + 0.587 * g + 0.114 * b < 160 else "#0f172a"
 
 
+_LABEL_LINE = re.compile(r"(\w[\w .-]{0,24}): (.+)")
+
+# Grundgerüst der HTML-Mail. Auch der Experten-Modus startet damit; {name} wird beim Versenden ersetzt.
+DEFAULT_HTML = (
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>\n'
+    '<body style="margin:0;padding:0;background:#eef2f7">\n'
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7"><tr>\n'
+    '<td align="center" style="padding:32px 12px">\n'
+    '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;'
+    'background:#ffffff;border:1px solid #e2e8f0;border-radius:{radius}px;overflow:hidden;font-family:{schrift}">\n'
+    '<tr><td style="padding:0">{kopf}</td></tr>\n'
+    '<tr><td style="padding:32px;color:#1e293b;font-size:{schriftgroesse}px;line-height:1.6">{inhalt}</td></tr>\n'
+    '<tr><td style="padding:0">{fuss}</td></tr>\n'
+    '</table></td></tr></table></body></html>'
+)
+
+CUSTOM_PLACEHOLDERS = [
+    ("inhalt", "Der Text der Mail (Pflicht)"), ("kopf", "Kopfzeile mit Logo und Text (leer, wenn nichts eingestellt)"),
+    ("fuss", "Fußzeile (leer, wenn nichts eingestellt)"),
+    ("logo", "Nur das Logo als Bild"), ("verein", "Name des Vereins"), ("farbe", "Akzentfarbe, z. B. #1d4ed8"),
+    ("schrift", "Schriftart"), ("schriftgroesse", "Schriftgröße in Pixel"), ("radius", "Eckenradius in Pixel"),
+]
+
+
+_AMOUNT = r"[+-]?\d[\d.]*,\d{2} €"
+_BOOKING = re.compile(rf"[ \t]+(\d{{2}}\.\d{{2}}\.) (\d{{2}}:\d{{2}})[ \t]+({_AMOUNT})(?:[ \t]{{2,}}(\S.*))?")
+_SUM_LINE = re.compile(rf"(Summe[^:\n]*): ({_AMOUNT})")
+_BALANCE_LINE = re.compile(rf"([^:\n]*Guthaben[^:\n]*): ({_AMOUNT})")
+_OPT_OUT = re.compile(r"(?is)(e-?mails?|nachrichten|benachrichtigungen).{0,80}(nicht mehr|abmelden|abbestellen)")
+
+
+def _booking_table(lines: list) -> Optional[str]:
+    """Kontoauszug: eine Überschrift und darunter eingerückte Buchungszeilen werden zur Tabelle."""
+    heading = lines[0].strip() if lines and lines[0][:1] not in (" ", "\t") else ""
+    rows = lines[1:] if heading else lines
+    parsed = [_BOOKING.fullmatch(ln.rstrip()) for ln in rows if ln.strip()]
+    if not parsed or any(m is None for m in parsed):
+        return None
+    cells = []
+    for m in parsed:
+        day, hour, amount, item = m.groups()
+        tone = "#15803d" if amount.startswith("+") else "#0f172a"
+        cells.append(
+            f'<tr><td style="padding:9px 12px 9px 0;border-top:1px solid #e2e8f0;color:#64748b;white-space:nowrap">{day} {hour}</td>'
+            f'<td style="padding:9px 12px 9px 0;border-top:1px solid #e2e8f0">{html.escape(item or "")}</td>'
+            f'<td align="right" style="padding:9px 0;border-top:1px solid #e2e8f0;font-weight:bold;white-space:nowrap;color:{tone}">{html.escape(amount)}</td></tr>')
+    head = (f'<tr><td colspan="3" style="padding:0 0 8px;font-weight:bold;color:#0f172a">{html.escape(heading)}</td></tr>') if heading else ""
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            f'style="margin:0 0 20px;border-collapse:collapse;font-size:14px">{head}{"".join(cells)}</table>')
+
+
+def _blocks_html(text: str, color: str, card: bool = True, card_color: str = "") -> str:
+    """Absätze mit Abstand; Buchungslisten als Tabelle, eingerückte Blöcke (z. B. der Gutschein) als hervorgehobene Karte."""
+    accent = card_color or color
+    out = []
+    blocks = re.split(r"\n\s*\n", text.strip("\n"))
+    for number, block in enumerate(blocks):
+        lines = block.split("\n")
+        table = _booking_table(lines)
+        if table:
+            out.append(table)
+            continue
+        single = block.strip()
+        m = _SUM_LINE.fullmatch(single) if len(lines) == 1 else None
+        if m:
+            out.append(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:-8px 0 20px;border-top:2px solid #e2e8f0">'
+                       f'<tr><td style="padding:10px 0;font-weight:bold">{html.escape(m.group(1))}</td>'
+                       f'<td align="right" style="padding:10px 0;font-weight:bold;white-space:nowrap">{html.escape(m.group(2))}</td></tr></table>')
+            continue
+        m = _BALANCE_LINE.fullmatch(single) if card and len(lines) == 1 else None
+        if m:
+            out.append(f'<div style="margin:6px 0 20px;padding:16px 20px;background:#f8fafc;border:1px solid #e2e8f0;'
+                       f'border-left:4px solid {accent};border-radius:6px"><div style="color:#64748b;font-size:13px">{html.escape(m.group(1))}</div>'
+                       f'<div style="font-size:26px;font-weight:bold;color:#0f172a;margin-top:2px">{html.escape(m.group(2))}</div></div>')
+            continue
+        if number == len(blocks) - 1 and number > 0 and _OPT_OUT.search(single):
+            out.append(f'<p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#94a3b8;white-space:pre-wrap">{html.escape(single)}</p>')
+            continue
+        if card and all(not ln.strip() or ln[:1] in (" ", "\t") for ln in lines) and any(ln.strip() for ln in lines):
+            rows = []
+            for ln in lines:
+                if not ln.strip():
+                    continue
+                m = _LABEL_LINE.fullmatch(ln.strip())
+                if m:
+                    rows.append(f'<div style="color:#64748b;font-size:13px;margin-top:6px">{html.escape(m.group(1))}</div>'
+                                f'<div style="font-size:20px;font-weight:bold;letter-spacing:1px;'
+                                f'font-family:Consolas,Menlo,monospace;color:#0f172a">{html.escape(m.group(2))}</div>')
+                else:
+                    rows.append(f'<div style="font-size:18px;font-weight:bold;color:#0f172a;white-space:pre-wrap">{html.escape(ln.strip())}</div>')
+            out.append(f'<div style="margin:6px 0 20px;padding:16px 20px;background:#f8fafc;border:1px solid #e2e8f0;'
+                       f'border-left:4px solid {accent};border-radius:6px">{"".join(rows)}</div>')
+        else:
+            out.append(f'<p style="margin:0 0 16px;white-space:pre-wrap">{html.escape(block)}</p>')
+    return "".join(out)
+
+
 def html_body(text: str, club: str, settings: Optional[dict] = None, logo_src: Optional[str] = None) -> str:
-    """Mailtext im gemeinsamen Aussehen. Der Text bleibt wie er ist; Zeilenumbrüche und Einrückungen bleiben erhalten."""
+    """Mailtext im gemeinsamen Aussehen. Der Text bleibt wie er ist; Absätze und Einrückungen bleiben erhalten."""
     d = design(settings)
     color = d["color"] if _HEX_COLOR.fullmatch(str(d["color"])) else DEFAULT_DESIGN["color"]
+    card_color = d["card_color"] if _HEX_COLOR.fullmatch(str(d["card_color"])) else ""
     header = html.escape(d["header"] or club or "")
     footer = html.escape(d["footer"] or "")
-    logo = (f'<img src="{logo_src}" alt="" height="40" style="display:block;height:40px;width:auto;border:0">' if logo_src else "")
+    size = d["fontsize"] if isinstance(d["fontsize"], int) and 12 <= d["fontsize"] <= 22 else DEFAULT_DESIGN["fontsize"]
+    radius = d["radius"] if isinstance(d["radius"], int) and 0 <= d["radius"] <= 30 else DEFAULT_DESIGN["radius"]
+    logo = (f'<img src="{logo_src}" alt="" height="44" style="display:block;height:44px;width:auto;border:0">' if logo_src else "")
     head_cells = ""
     if logo:
-        head_cells += f'<td style="padding-right:14px;vertical-align:middle">{logo}</td>'
+        head_cells += f'<td style="padding-right:16px;vertical-align:middle">{logo}</td>'
     if header:
-        head_cells += f'<td style="vertical-align:middle;font-size:20px;font-weight:bold;color:{_text_color(color)}">{header}</td>'
-    head = (f'<tr><td style="background:{color};padding:18px 24px"><table role="presentation" cellpadding="0" cellspacing="0">'
-            f'<tr>{head_cells}</tr></table></td></tr>') if head_cells else ""
-    foot = (f'<tr><td style="padding:14px 24px;background:#f8fafc;color:#64748b;font-size:12px;line-height:1.5;'
-            f'white-space:pre-wrap">{footer}</td></tr>') if footer else ""
-    return (
-        '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
-        '<body style="margin:0;padding:0;background:#f1f5f9">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9"><tr>'
-        '<td align="center" style="padding:24px 12px">'
-        '<table role="presentation" width="600" cellpadding="0" cellspacing="0" '
-        'style="width:100%;max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden;font-family:Arial,Helvetica,sans-serif">'
-        f'{head}'
-        '<tr><td style="padding:24px;color:#1e293b;font-size:15px;line-height:1.55;white-space:pre-wrap">'
-        f'{html.escape(text)}</td></tr>{foot}</table></td></tr></table></body></html>'
-    )
+        head_cells += (f'<td style="vertical-align:middle;font-size:21px;font-weight:bold;letter-spacing:.2px;'
+                       f'color:{_text_color(color)}">{header}</td>')
+    kopf = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:{color};padding:22px 32px">'
+            f'<table role="presentation" cellpadding="0" cellspacing="0"><tr>{head_cells}</tr></table></td></tr></table>') if head_cells else ""
+    fuss = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:18px 32px;background:#f8fafc;'
+            f'border-top:1px solid #e2e8f0;color:#64748b;font-size:12px;line-height:1.6;white-space:pre-wrap">{footer}</td></tr></table>') if footer else ""
+    template_html = d["custom_html"] if d["custom"] and "{inhalt}" in str(d["custom_html"]) else DEFAULT_HTML
+    return fill(template_html, {
+        "inhalt": _blocks_html(text, color, bool(d["card"]), card_color), "kopf": kopf, "fuss": fuss, "logo": logo,
+        "verein": html.escape(club or ""), "farbe": color, "schrift": FONTS.get(d["font"], FONTS["sans"]),
+        "schriftgroesse": size, "radius": radius,
+    })
 
 
 def preview_html(text: str, club: str, settings: dict) -> str:
@@ -238,7 +341,9 @@ def register(app, ctx) -> None:
                         "subject": subject, "body": text, "default_subject": base["subject"], "default_body": base["body"],
                         "custom": key in stored,
                         "placeholders": [{"name": n, "description": d} for n, d in base["placeholders"]]})
-        return {"templates": out, "design": design(settings), "logo": logo_bytes() is not None,
+        return {"templates": out, "design": design(settings), "default_html": DEFAULT_HTML,
+                "balance_enabled": bool(settings.get("balance_enabled")),
+                "custom_placeholders": [{"name": n, "description": d} for n, d in CUSTOM_PLACEHOLDERS], "logo": logo_bytes() is not None,
                 "own_logo": os.path.exists(os.path.join(BRANDING_DIR, LOGO_FILE)),
                 "club": club(), "club_logo_svg_only": _club_logo_path() is None and os.path.exists(os.path.join(BRANDING_DIR, "logo.svg"))}
 
@@ -320,6 +425,35 @@ def register(app, ctx) -> None:
             out["header"] = clean_text(raw["header"], 60)
         if "footer" in raw:
             out["footer"] = str(raw["footer"] or "").replace("\r\n", "\n").strip()[:300]
+        if "font" in raw:
+            if raw["font"] not in FONTS:
+                raise HTTPException(status_code=400, detail="Unbekannte Schriftart")
+            out["font"] = raw["font"]
+        for name, low, high, label in (("fontsize", 12, 22, "Die Schriftgröße"), ("radius", 0, 30, "Der Eckenradius")):
+            if name in raw:
+                value = raw[name]
+                if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                    raise HTTPException(status_code=400, detail=f"{label} muss zwischen {low} und {high} liegen")
+                out[name] = value
+        if "card" in raw:
+            out["card"] = raw["card"] is True
+        if "card_color" in raw:
+            card_color = str(raw["card_color"] or "")
+            if card_color and not _HEX_COLOR.fullmatch(card_color):
+                raise HTTPException(status_code=400, detail="Die Kartenfarbe muss wie #1d4ed8 angegeben werden")
+            out["card_color"] = card_color.lower()
+        if "custom_html" in raw:
+            code = str(raw["custom_html"] or "").replace("\r\n", "\n")
+            if len(code) > _MAX_CUSTOM_HTML:
+                raise HTTPException(status_code=400, detail=f"Das HTML ist zu lang (höchstens {_MAX_CUSTOM_HTML} Zeichen)")
+            if _FORBIDDEN_HTML.search(code):
+                raise HTTPException(status_code=400, detail="Skripte, Formulare, eingebettete Seiten und Ereignis-Attribute (onclick …) sind in E-Mails nicht erlaubt")
+            out["custom_html"] = code
+        if "custom" in raw:
+            out["custom"] = raw["custom"] is True
+        merged = {**design(), **out}
+        if merged["custom"] and "{inhalt}" not in str(merged["custom_html"]):
+            raise HTTPException(status_code=400, detail="Im HTML fehlt der Platzhalter {inhalt}. Dort erscheint der Text der Mail.")
         return out
 
     @app.put("/mail-design")

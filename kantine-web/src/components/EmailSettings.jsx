@@ -113,16 +113,19 @@ export function MemberMailSettings({ showToast, refresh }) {
         <p className="text-sm m-0 text-slate-500 dark:text-slate-400">
           {data.with_email} von {data.members} Mitgliedern {data.with_email === 1 ? "hat" : "haben"} eine E-Mail-Adresse. Eintragen unter Benutzer oder per CSV-Import mit einer Spalte „E-Mail“.
         </p>
-        <ToggleSwitch checked={data.lowbalance} onChange={() => save({ lowbalance: !data.lowbalance })}>Warnung bei knappem Guthaben</ToggleSwitch>
-        {data.lowbalance && !data.balance_enabled && <p role="status" className="text-sm m-0" style={{ color: "var(--warn-text)" }}>Wirkt erst, wenn das Guthaben-System eingeschaltet ist.</p>}
-        <div>
-          <FieldLabel>Warnen, sobald das Guthaben unter diesem Betrag liegt (€)</FieldLabel>
-          <div className="flex gap-2 items-center">
-            <input type="number" step="0.5" aria-label="Warngrenze in Euro" style={{ margin: 0, width: 120 }} value={threshold} onChange={(e) => setThreshold(e.target.value)} />
-            <Button size="sm" className="shrink-0" onClick={() => save({})}>Speichern</Button>
-          </div>
-          {data.below > 0 && <p className="text-xs text-slate-400 mt-1 mb-0">{data.below === 1 ? "1 Mitglied mit E-Mail liegt" : `${data.below} Mitglieder mit E-Mail liegen`} gerade darunter.</p>}
-        </div>
+        {data.balance_enabled && (
+          <>
+            <ToggleSwitch checked={data.lowbalance} onChange={() => save({ lowbalance: !data.lowbalance })}>Warnung bei knappem Guthaben</ToggleSwitch>
+            <div>
+              <FieldLabel>Warnen, sobald das Guthaben unter diesem Betrag liegt (€)</FieldLabel>
+              <div className="flex gap-2 items-center">
+                <input type="number" step="0.5" aria-label="Warngrenze in Euro" style={{ margin: 0, width: 120 }} value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+                <Button size="sm" className="shrink-0" onClick={() => save({})}>Speichern</Button>
+              </div>
+              {data.below > 0 && <p className="text-xs text-slate-400 mt-1 mb-0">{data.below === 1 ? "1 Mitglied mit E-Mail liegt" : `${data.below} Mitglieder mit E-Mail liegen`} gerade darunter.</p>}
+            </div>
+          </>
+        )}
         <ToggleSwitch checked={data.statement} onChange={() => save({ statement: !data.statement })}>Monatlicher Kontoauszug</ToggleSwitch>
         <p className="text-xs text-slate-400 m-0 -mt-2">Anfang des Monats an alle, die im Vormonat gekauft oder aufgeladen haben.</p>
         {data.error && <p role="alert" className="text-sm text-red-500 m-0">Letzter Versand fehlgeschlagen: {data.error}</p>}

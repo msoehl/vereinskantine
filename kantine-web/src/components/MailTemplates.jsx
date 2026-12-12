@@ -14,13 +14,14 @@ export default function MailTemplates({ showToast }) {
   const authFetch = useAuth();
   const confirm = useConfirm();
   const [data, setData] = useState(null);
-  const [key, setKey] = useState("lowbalance");
+  const [wanted, setKey] = useState("statement");
   const [draft, setDraft] = useState({}); // je Vorlage: { subject, body }
   const [design, setDesign] = useState(null);
   const [preview, setPreview] = useState(null);
   const [testTo, setTestTo] = useState("");
   const [busy, setBusy] = useState(false);
   const bodyRef = useRef(null);
+  const htmlRef = useRef(null);
 
   // Nach dem Speichern oder Zurücksetzen kommt der neue Stand vom Server. Was in anderen Feldern
   // noch ungespeichert getippt ist, bleibt stehen.
@@ -39,7 +40,10 @@ export default function MailTemplates({ showToast }) {
     }).catch(() => {});
   }, []);
 
-  const current = data?.templates.find((t) => t.key === key);
+  // Die Guthabenwarnung gibt es nur mit eingeschaltetem Guthaben-System
+  const visible = data ? data.templates.filter((t) => t.key !== "lowbalance" || data.balance_enabled) : [];
+  const key = visible.some((t) => t.key === wanted) ? wanted : (visible[0]?.key || "statement");
+  const current = visible.find((t) => t.key === key);
   const text = draft[key] || { subject: "", body: "" };
 
   // Vorschau nach kurzer Tipppause neu holen
@@ -66,6 +70,45 @@ export default function MailTemplates({ showToast }) {
     const { selectionStart: a, selectionEnd: b } = area;
     setText({ body: text.body.slice(0, a) + token + text.body.slice(b) });
     requestAnimationFrame(() => { area.focus(); area.setSelectionRange(a + token.length, a + token.length); });
+  };
+
+  const insertHtml = (name) => {
+    const area = htmlRef.current;
+    const token = `{${name}}`;
+    const code = design.custom_html || "";
+    if (!area) { setDesign({ ...design, custom_html: code + token }); return; }
+    const { selectionStart: a, selectionEnd: b } = area;
+    setDesign({ ...design, custom_html: code.slice(0, a) + token + code.slice(b) });
+    requestAnimationFrame(() => { area.focus(); area.setSelectionRange(a + token.length, a + token.length); });
+  };
+
+  const toggleCustom = () => {
+    const on = !design.custom;
+    setDesign({ ...design, custom: on, custom_html: on && !design.custom_html.trim() ? data.default_html : design.custom_html });
+  };
+
+  const loadDefaultHtml = async () => {
+    if (design.custom_html.trim() && design.custom_html !== data.default_html
+      && !(await confirm({ title: "Standard-HTML einfügen?", message: "Dein eigenes HTML wird ersetzt. Gespeichert wird erst mit „Aussehen speichern“.", confirmLabel: "Ersetzen", danger: true }))) return;
+    setDesign({ ...design, custom_html: data.default_html });
+  };
+
+  // Markierte Zeilen einrücken und mit Leerzeilen abtrennen, dann erscheinen sie als Karte
+  const makeCard = () => {
+    const area = bodyRef.current;
+    const body = text.body;
+    const from = area ? area.selectionStart : body.length;
+    const to = area ? area.selectionEnd : body.length;
+    const start = body.lastIndexOf("\n", from - 1) + 1;
+    let end = body.indexOf("\n", to);
+    if (end === -1) end = body.length;
+    const lines = body.slice(start, end).split("\n").map((l) => (l.trim() ? (/^[ \t]/.test(l) ? l : `  ${l}`) : l));
+    const before = body.slice(0, start);
+    const after = body.slice(end);
+    const gapBefore = before && !before.endsWith("\n\n") ? (before.endsWith("\n") ? "\n" : "\n\n") : "";
+    const gapAfter = after && !after.startsWith("\n\n") ? (after.startsWith("\n") ? "\n" : "\n\n") : "";
+    setText({ body: before + gapBefore + lines.join("\n") + gapAfter + after });
+    if (area) requestAnimationFrame(() => area.focus());
   };
 
   const request = async (path, options, ok) => {
@@ -146,6 +189,35 @@ export default function MailTemplates({ showToast }) {
                 <FieldLabel>Fußzeile (z. B. Adresse des Vereins)</FieldLabel>
                 <textarea aria-label="Fußzeile" rows={3} maxLength={300} style={{ width: "100%", margin: 0 }} value={design.footer} onChange={(e) => setDesign({ ...design, footer: e.target.value })} />
               </div>
+              <div className="flex items-end gap-3 flex-wrap">
+                <div>
+                  <FieldLabel>Schrift</FieldLabel>
+                  <select aria-label="Schrift" style={{ margin: 0 }} value={design.font} onChange={(e) => setDesign({ ...design, font: e.target.value })}>
+                    <option value="sans">Serifenlos (modern)</option>
+                    <option value="serif">Mit Serifen (klassisch)</option>
+                  </select>
+                </div>
+                <div>
+                  <FieldLabel>Schriftgröße</FieldLabel>
+                  <select aria-label="Schriftgröße" style={{ margin: 0 }} value={design.fontsize} onChange={(e) => setDesign({ ...design, fontsize: Number(e.target.value) })}>
+                    {[13, 14, 15, 16, 17, 18, 20].map((n) => <option key={n} value={n}>{n} px</option>)}
+                  </select>
+                </div>
+                <div>
+                  <FieldLabel>Ecken: {design.radius} px</FieldLabel>
+                  <input type="range" aria-label="Eckenradius" min={0} max={24} step={2} style={{ margin: 0, width: 140 }} value={design.radius} onChange={(e) => setDesign({ ...design, radius: Number(e.target.value) })} />
+                </div>
+              </div>
+              <ToggleSwitch checked={!!design.card} onChange={() => setDesign({ ...design, card: !design.card })}>
+                Eingerückte Zeilen (z. B. Gutschein und Code) als Karte hervorheben
+              </ToggleSwitch>
+              {design.card && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <FieldLabel>Farbe der Karte</FieldLabel>
+                  <input type="color" aria-label="Farbe der Karte" style={{ width: 48, height: 40, padding: 2, margin: 0 }} value={design.card_color || design.color} onChange={(e) => setDesign({ ...design, card_color: e.target.value })} />
+                  <Button variant="ghost" size="sm" disabled={!design.card_color} onClick={() => setDesign({ ...design, card_color: "" })}>wie Kopfzeile</Button>
+                </div>
+              )}
               <div className="flex items-center gap-3 flex-wrap">
                 <label className="inline-block">
                   <input type="file" accept="image/png,image/jpeg" aria-label="Logo hochladen" className="hidden" onChange={(e) => { uploadLogo(e.target.files?.[0]); e.target.value = ""; }} />
@@ -161,6 +233,27 @@ export default function MailTemplates({ showToast }) {
                     : "PNG oder JPG."}
                 </span>
               </div>
+              <div className="flex flex-col gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <ToggleSwitch checked={!!design.custom} onChange={toggleCustom}>Experten-Modus: eigenes HTML</ToggleSwitch>
+                {design.custom && (
+                  <>
+                    <p className="text-xs m-0" style={{ color: "var(--warn-text)" }}>
+                      Nicht jedes Mailprogramm zeigt alles an (Outlook ist besonders streng). Am sichersten sind Tabellen und Inline-Styles.
+                      Skripte, Formulare und Ereignis-Attribute wie onclick sind nicht erlaubt. Teste die Mail mit „Senden“, bevor du sie einsetzt.
+                    </p>
+                    <textarea ref={htmlRef} aria-label="HTML der Mail" rows={16} maxLength={20000} spellCheck={false}
+                      style={{ width: "100%", margin: 0, fontFamily: "Consolas, Menlo, monospace", fontSize: 12, whiteSpace: "pre", overflow: "auto" }}
+                      value={design.custom_html} onChange={(e) => setDesign({ ...design, custom_html: e.target.value })} />
+                    <div className="flex gap-2 flex-wrap">
+                      {data.custom_placeholders.map((p) => (
+                        <Button key={p.name} type="button" variant="secondary" size="sm" title={p.description} onClick={() => insertHtml(p.name)}>{`{${p.name}}`}</Button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-slate-400 m-0">{data.custom_placeholders.map((p) => `{${p.name}} ${p.description}`).join(" · ")}</p>
+                    <div><Button variant="secondary" size="sm" onClick={loadDefaultHtml}>Standard-HTML einfügen</Button></div>
+                  </>
+                )}
+              </div>
             </>
           )}
           <div>
@@ -169,7 +262,7 @@ export default function MailTemplates({ showToast }) {
         </div>
 
         <div>
-          <Tabs label="E-Mail-Vorlagen" tabs={data.templates.map((t) => [t.key, t.label])} value={key} onChange={setKey} idPrefix="mailtpl" />
+          <Tabs label="E-Mail-Vorlagen" tabs={visible.map((t) => [t.key, t.label])} value={key} onChange={setKey} idPrefix="mailtpl" />
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0 mb-3">{current.description}{current.custom ? " Eigene Fassung." : " Standardtext."}</p>
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-3 min-w-0">
@@ -183,6 +276,9 @@ export default function MailTemplates({ showToast }) {
               </div>
               <div>
                 <FieldLabel>Platzhalter einfügen</FieldLabel>
+                <div className="mb-2">
+                  <Button type="button" variant="secondary" size="sm" title="Markierte Zeilen im Text als hervorgehobene Karte darstellen" onClick={makeCard}>Markierte Zeilen als Karte</Button>
+                </div>
                 <div className="flex gap-2 flex-wrap">
                   {current.placeholders.map((p) => (
                     <Button key={p.name} type="button" variant="secondary" size="sm" title={p.description} onClick={() => insert(p.name)}>{`{${p.name}}`}</Button>
