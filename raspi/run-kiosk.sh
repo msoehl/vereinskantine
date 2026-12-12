@@ -40,7 +40,7 @@ done
 
 EXTRA_FLAGS=()
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
-  # Läuft unter cage (Wayland). Bildschirm-Abdunkeln gibt es dort nicht.
+  # Wayland-Sitzung (Pi OS Desktop, labwc). Bildschirm-Abdunkeln steuert Pi OS selbst.
   EXTRA_FLAGS+=(--ozone-platform=wayland)
 else
   # Ältere Installation mit X11: Display abwarten (GDM braucht nach Autologin einen Moment)
@@ -77,7 +77,17 @@ rm -rf "$HOME/.cache/chromium" 2>/dev/null
 #                                 (nur EIN --disable-features erlaubt, sonst gewinnt der letzte)
 # --lang=de                       UI-Sprache Deutsch, damit die Seite nicht als "fremd" gilt
 # --touch-events=enabled          Touchscreen als Touch statt Maus melden (Wisch-Scroll)
-exec chromium \
+# --password-store=basic          Kein Schlüsselbund (gnome-keyring), sonst fragt Chromium nach einem Passwort
+# Pi OS hängt dem Wrapper /usr/bin/chromium u.a. --force-renderer-accessibility an, das bremst
+# Touch und Scrollen spürbar. Deshalb den Browser direkt starten, nur mit den GPU-Flags.
+CHROMIUM_BIN=chromium
+GPU_FLAGS=()
+if [ -x /usr/lib/chromium/chromium ]; then
+  CHROMIUM_BIN=/usr/lib/chromium/chromium
+  GPU_FLAGS=(--enable-gpu-rasterization --use-angle=gles --disable-dev-shm-usage --disable-pings --media-router=0)
+fi
+exec "$CHROMIUM_BIN" \
+  "${GPU_FLAGS[@]}" \
   --kiosk \
   --touch-events=enabled \
   --no-first-run \
@@ -91,6 +101,7 @@ exec chromium \
   --disable-default-apps \
   --disable-extensions \
   --disable-sync \
+  --password-store=basic \
   --metrics-recording-only \
   --disable-features=PreventDisplaySleep,Translate,TranslateUI \
   --force-device-scale-factor="$SCALE_FACTOR" \

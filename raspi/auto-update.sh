@@ -168,8 +168,8 @@ src.backup(dst); dst.close(); src.close()
 
   [ "$BACKEND_OK" -eq 1 ] || rollback
 
-  # Browser neu laden, damit er das neue Frontend zeigt (ältere Installationen haben den Dienst nicht)
-  systemctl --no-ask-password restart kantine-browser.service 2>/dev/null || true
+  # Browser beenden: lwrespawn startet ihn neu und er lädt das neue Frontend
+  pkill -u "$(id -u)" -f chromium 2>/dev/null || true
 
   echo "Update auf $LATEST abgeschlossen: $(date)"
 

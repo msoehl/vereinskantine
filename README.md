@@ -78,7 +78,7 @@ Bedienung und Verwaltung beschreibt das [Handbuch](docs/HANDBUCH.md). In der Sof
 
 ## Installation auf dem Raspberry Pi
 
-**Voraussetzungen:** Raspberry Pi mit Raspberry Pi OS (Lite oder Desktop), Internetverbindung, ein Benutzer mit sudo-Rechten. Git und Node.js brauchst du nicht.
+**Voraussetzungen:** Raspberry Pi mit Raspberry Pi OS mit Desktop (mit Autologin), Internetverbindung, ein Benutzer mit sudo-Rechten. Git und Node.js brauchst du nicht.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/msoehl/vereinskantine/main/raspi/bootstrap.sh | bash
@@ -87,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/msoehl/vereinskantine/main/raspi/bo
 Das lädt das neueste Release nach `~/vereinskantine` und startet `raspi/install-rpi.sh`. Mit `bash -s -- --no-reboot` startet der Pi am Ende nicht neu.
 
 > [!NOTE]
-> Das Script richtet zwei Dienste (Backend und Kiosk-Browser unter cage) und eine polkit-Regel ein, die dem Benutzer nur Start und Neustart dieser Dienste erlaubt. Es schaltet den Pi auf Kiosk-Betrieb ohne Desktop um und **startet ihn am Ende neu**. Verwende möglichst einen Pi, der nur als Kasse dient. Der Bildschirmschoner der Kasse bleibt, nur die Hintergrundbeleuchtung wird nicht mehr abgeschaltet.
+> Das Script richtet den Backend-Dienst, den automatischen Start der Kasse im Vollbild (Chromium in der Desktop-Sitzung) und eine polkit-Regel ein, die dem Benutzer nur Start und Neustart der Dienste erlaubt. Am Ende **startet der Pi neu**. Verwende möglichst einen Pi, der nur als Kasse dient. Drehung und Touch-Zuordnung des Displays stellst du vorher in Pi OS unter **Einstellungen → Bildschirmkonfiguration** ein.
 
 Danach läuft die Verwaltung unter `http://<IP-des-Pi>:8000/` und die Kasse unter `http://<IP-des-Pi>:8000/kasse`. Beim ersten Aufruf fragt ein Einrichtungsassistent nach Vereinsname und Admin-Passwort. Richte das System sofort ein, denn bis dahin gilt das Standardpasswort `admin`.
 
@@ -100,9 +100,8 @@ Das System ist für das lokale Netz gedacht und spricht unverschlüsseltes HTTP.
 **Dienst verwalten**
 
 ```bash
-systemctl status kantine-kiosk kantine-browser
+systemctl status kantine-kiosk
 systemctl restart kantine-kiosk     # Backend
-systemctl restart kantine-browser   # Kassen-Anzeige
 journalctl -u kantine-kiosk -f
 ```
 

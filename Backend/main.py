@@ -1066,18 +1066,19 @@ def restart_kiosk(_: str = Depends(_require_administrator)):
     if sys.platform == "win32":
         raise HTTPException(status_code=400, detail="Kiosk-Neustart nur auf Linux/Raspberry Pi verfügbar.")
     def _restart():
-        try:
-            # Neue Installation: Browser ist ein eigener Dienst unter cage
-            _systemctl("restart", "kantine-browser.service")
-            return
-        except Exception:
-            pass
-        # Ältere Installation mit X11
         subprocess.run(["pkill", "-f", "chromium"], check=False)
+        # lwrespawn (Pi OS Desktop) startet den Browser selbst wieder; sonst hier von Hand
+        time.sleep(4)
+        if subprocess.run(["pgrep", "-f", "chromium"], capture_output=True).returncode == 0:
+            return
         script_dir = os.path.dirname(os.path.abspath(__file__))
         kiosk_script = os.path.join(script_dir, "..", "raspi", "run-kiosk.sh")
         home = os.path.expanduser("~")
-        env = {**os.environ, "DISPLAY": ":0", "XAUTHORITY": f"{home}/.Xauthority"}
+        runtime = f"/run/user/{os.getuid()}"
+        if os.path.exists(f"{runtime}/wayland-0"):
+            env = {**os.environ, "XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": "wayland-0"}
+        else:
+            env = {**os.environ, "DISPLAY": ":0", "XAUTHORITY": f"{home}/.Xauthority"}
         subprocess.Popen(["bash", kiosk_script], env=env, start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=_restart, daemon=True).start()
