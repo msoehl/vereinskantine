@@ -11,6 +11,7 @@ from datetime import datetime
 from fastapi import Depends, HTTPException
 
 import mailer
+import mailtemplates
 import models
 from database import SessionLocal
 from models import get_local_now
@@ -43,10 +44,6 @@ def _members(db):
             .order_by(models.User.id).all())
 
 
-def _footer(club: str) -> str:
-    return f"\nViele Grüße\n{club or 'Dein Verein'}\n\nDu möchtest diese E-Mails nicht mehr? Sag dem Vorstand Bescheid.\n"
-
-
 def _topups(db, user_id: int, month: str, pattern) -> list:
     year, m = int(month[:4]), int(month[5:])
     entries = (db.query(models.ActivityLog)
@@ -77,7 +74,7 @@ def register(app, ctx) -> None:
         sent, failures, error = 0, 0, ""
         for address, subject, body, done in jobs:
             try:
-                mailer.send_text([address], subject, body + _footer(club), club)
+                mailer.send_text([address], subject, body, club)
             except Exception as e:
                 failures += 1
                 error = f"{address}: {e}"[:300]
@@ -95,6 +92,7 @@ def register(app, ctx) -> None:
         if not (settings.get("notify_lowbalance") and settings.get("balance_enabled") and mailer.is_configured()):
             return 0
         threshold = float(settings.get("notify_lowbalance_threshold") or 0)
+        club = str(settings.get("club_name") or "")
         db = SessionLocal()
         try:
             jobs = []
@@ -106,9 +104,9 @@ def register(app, ctx) -> None:
                     def done(u=user):
                         u.lowbalance_warned = True
                         db.commit()
-                    jobs.append((user.email, "Dein Kantinen-Guthaben wird knapp",
-                                 f"Hallo {user.username},\n\ndein Guthaben in der Kantine beträgt noch {_euro(balance)}.\n"
-                                 "Bitte lade es bei Gelegenheit wieder auf.\n", done))
+                    subject, text = mailtemplates.render(
+                        "lowbalance", {"name": user.username, "guthaben": _euro(balance)}, club)
+                    jobs.append((user.email, subject, text, done))
             db.commit()
             sent, error = deliver(jobs)
             if jobs:
@@ -125,6 +123,7 @@ def register(app, ctx) -> None:
                 or str(settings.get("notify_statement_last") or "") >= month:
             return 0
         title = f"{_MONTH_NAMES[int(month[5:]) - 1]} {month[:4]}"
+        club = str(settings.get("club_name") or "")
         db = SessionLocal()
         try:
             jobs = []
@@ -135,7 +134,7 @@ def register(app, ctx) -> None:
                 topups = _topups(db, user.id, month, ctx.balance_log_pattern)
                 if not data["transactions"] and not topups:
                     continue  # ohne Bewegung keine Mail
-                lines = [f"Hallo {user.username},", "", f"dein Kontoauszug für {title}:", ""]
+                lines = []
                 if data["transactions"]:
                     lines.append("Käufe")
                     for t in data["transactions"]:
@@ -151,7 +150,9 @@ def register(app, ctx) -> None:
                 def done(u=user):
                     u.statement_month = month
                     db.commit()
-                jobs.append((user.email, f"Dein Kontoauszug {title}", "\n".join(lines) + "\n", done))
+                subject, text = mailtemplates.render(
+                    "statement", {"name": user.username, "monat": title, "auszug": "\n".join(lines)}, club)
+                jobs.append((user.email, subject, text, done))
             sent, error = deliver(jobs)
             if jobs:
                 remember(notify_error=error)

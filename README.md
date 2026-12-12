@@ -129,13 +129,13 @@ Terminal unter `/gutschein`.
 
 1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen. Über **Design bearbeiten** verschiebst du Texte, Formen, Datentabelle, QR-Code und eigene Bilder (zum Beispiel dein Logo) mit Maus oder Finger. Alle Farben sind änderbar, Schritte lassen sich rückgängig machen, und ein fertiges Design kann auf andere Gutscheinarten kopiert werden. Die **Gültigkeit** stellst du je Gutscheinart ein (Standard: bis 31.12. drei Jahre nach dem Ausstellungsjahr) oder wählst **Ohne Ablaufdatum**, dann steht auf dem Gutschein nichts dazu. Einlösen geht am Gutschein-Terminal (`/gutschein`): Code eintippen, mit einem Scanner lesen oder auf dem Handy den QR-Code fotografieren, dann bestätigt ein Mitglied mit PIN oder Chip. Im Admin-Panel geht es auch, dort unter **QR scannen**. Die Liste zeigt Ablaufdatum und wer eingelöst hat, filtert nach offen, eingelöst und abgelaufen, und Administratoren können ein versehentliches Einlösen zurücknehmen.
 
-**Monatsbericht:** Unter Einstellungen → Integrationen den E-Mail-Versand einrichten und Empfänger eintragen. Umsatz, Tankbelege und Gutscheine des Vormonats kommen dann Anfang jedes Monats per E-Mail. Du startest mit dem Standard-Design oder lädst ein eigenes Hintergrundbild (PNG/JPG) hoch.
+**Monatsbericht:** Unter Einstellungen → E-Mail den E-Mail-Versand einrichten und Empfänger eintragen. Umsatz, Tankbelege und Gutscheine des Vormonats kommen dann Anfang jedes Monats per E-Mail. Du startest mit dem Standard-Design oder lädst ein eigenes Hintergrundbild (PNG/JPG) hoch.
 2. Am Terminal den Gutschein ausfüllen. Barverkäufe bestätigt ein Mitglied per Chip oder PIN. Kartenzahlung läuft per SumUp-QR-Code.
 3. Den Gutschein drucken oder als PDF speichern.
 
 Mit Vereinsflieger kannst du unter **Gutscheine → Vereinsflieger** die automatische Übertragung einschalten. Verkaufte Gutscheine erscheinen dann in der Gutscheinverwaltung von Vereinsflieger, eingelöste und gelöschte bekommen dort den passenden Status.
 
-Für den Versand per E-Mail trägst du unter **Einstellungen → Integrationen** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
+Für den Versand per E-Mail trägst du unter **Einstellungen → E-Mail** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
 
 ### Veranstaltungen
 
@@ -156,7 +156,7 @@ Die `.env` mit deinen Zugangsdaten ist nicht im Backup. Das Backup enthält Mitg
 
 ## E-Mails an Mitglieder
 
-Unter **Einstellungen → Integrationen** lassen sich einzeln einschalten (ab Werk aus):
+Unter **Einstellungen → E-Mail** lassen sich einzeln einschalten (ab Werk aus):
 
 - **Warnung bei knappem Guthaben**, sobald das Guthaben unter einen Betrag deiner Wahl fällt
 - **Monatlicher Kontoauszug** an alle, die im Vormonat gekauft oder aufgeladen haben

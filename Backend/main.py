@@ -56,6 +56,7 @@ import vouchers
 import report
 import backup
 import notify
+import mailtemplates
 import events
 import vf_queue
 
@@ -294,6 +295,7 @@ DEFAULT_SETTINGS: dict = {
     **report.DEFAULT_SETTINGS,
     **backup.DEFAULT_SETTINGS,
     **notify.DEFAULT_SETTINGS,
+    **mailtemplates.DEFAULT_SETTINGS,
     **events.DEFAULT_SETTINGS,
     **vf_queue.DEFAULT_SETTINGS,
 }
@@ -526,7 +528,7 @@ class BodySizeLimitMiddleware:
     Bodies in Speicher- oder Platznot bringen."""
     DEFAULT_LIMIT = 1 * 1024 * 1024
     UPLOAD_LIMIT = 26 * 1024 * 1024  # Bilder: 25 MB werden in den Routen nochmals geprüft
-    UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv|voucher-templates)$")
+    UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv|voucher-templates|mail-design/logo)$")
     RESTORE_LIMIT = 100 * 1024 * 1024  # Backup mit Bildern
 
     def __init__(self, app):
@@ -1355,7 +1357,7 @@ def _write_settings(data: dict) -> None:
 
 # Geheimnisse aus settings.json, die GET /settings nie ausliefert
 _SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", "fuel_phone_token", *report.SECRET_SETTINGS, *backup.SECRET_SETTINGS,
-                         *notify.SECRET_SETTINGS)
+                         *notify.SECRET_SETTINGS, *mailtemplates.SECRET_SETTINGS)
 
 
 def _xl_safe(value):
@@ -3167,6 +3169,7 @@ vouchers.register(app, _feature_context)
 report.register(app, _feature_context)
 backup.register(app, _feature_context)
 notify.register(app, _feature_context)
+mailtemplates.register(app, _feature_context)
 events.register(app, _feature_context)
 
 

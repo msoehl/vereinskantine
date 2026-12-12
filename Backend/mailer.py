@@ -6,6 +6,8 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
 
+import mailtemplates
+
 _TIMEOUT = 20
 
 
@@ -45,19 +47,17 @@ def _message(to: list, subject: str, body: str, club: str) -> EmailMessage:
     msg["From"] = formataddr((club, sender)) if club else sender
     msg["To"] = ", ".join(to)
     msg.set_content(body)
+    mailtemplates.attach_design(msg, body, club)  # HTML-Fassung, wenn das Aussehen eingeschaltet ist
     return msg
 
 
 def send_voucher(to: list, voucher: dict, pdf: bytes, club: str = "") -> None:
     value = f"{voucher['value']:.2f}".replace(".", ",")
     who = voucher.get("recipient_name") or voucher.get("guest_name")
-    body = (
-        f"Guten Tag,\n\nanbei erhalten Sie Ihren Gutschein{' für ' + who if who else ''}:\n\n"
-        f"  {voucher['product_name']} – {value} €\n  Code: {voucher['code']}\n\n"
-        "Bitte bringen Sie den Gutschein (ausgedruckt oder auf dem Handy) zur Einlösung mit.\n\n"
-        f"Viele Grüße\n{club or 'Ihr Verein'}\n"
-    )
-    msg = _message(to, f"Ihr Gutschein {voucher['code']}" + (f" – {club}" if club else ""), body, club)
+    subject, body = mailtemplates.render("voucher", {
+        "gutschein": voucher["product_name"], "wert": f"{value} €", "code": voucher["code"],
+        "fuer": f" für {who}" if who else ""}, club)
+    msg = _message(to, subject, body, club)
     msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"Gutschein-{voucher['code']}.pdf")
     _send(msg)
 

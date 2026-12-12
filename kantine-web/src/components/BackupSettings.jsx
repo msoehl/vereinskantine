@@ -129,7 +129,7 @@ export default function BackupSettings({ showToast }) {
                   <input type="email" aria-label="E-Mail-Adresse für das Backup" style={{ margin: 0, width: "100%" }} placeholder="vorstand@mein-verein.de"
                     value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                   <p className="text-xs text-slate-400 mt-1 mb-0">Das Backup enthält Mitgliederdaten. Nur an eine Adresse schicken, die nicht jeder lesen kann.</p>
-                  {!data.mail_ready && <p role="status" className="text-sm mt-1 mb-0" style={{ color: "var(--warn-text)" }}>Erst unter Integrationen den E-Mail-Versand einrichten.</p>}
+                  {!data.mail_ready && <p role="status" className="text-sm mt-1 mb-0" style={{ color: "var(--warn-text)" }}>Erst unter E-Mail den E-Mail-Versand einrichten.</p>}
                 </div>
               )}
               {changed && <div><Button size="sm" onClick={() => save(form)}>Speichern</Button></div>}

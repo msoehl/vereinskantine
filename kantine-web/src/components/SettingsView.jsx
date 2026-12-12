@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import ToggleSwitch from "./ToggleSwitch";
 import UpdateSection from "./UpdateSection";
 import { MailSettings, MemberMailSettings, ReportSettings } from "./EmailSettings";
+import MailTemplates from "./MailTemplates";
 import VereinsfliegerSync from "./VereinsfliegerSync";
 import BackupSettings from "./BackupSettings";
 import { Button } from "./ui/button";
@@ -459,7 +460,7 @@ export default function SettingsView({
       )}
 
       <Tabs label="Bereiche der Einstellungen" value={tab} onChange={setTab}
-        tabs={[["allgemein", "Allgemein"], ["kasse", "Kasse"], ["geraete", "Geräte"], ["integrationen", "Integrationen"], ["system", "System"]]} />
+        tabs={[["allgemein", "Allgemein"], ["kasse", "Kasse"], ["geraete", "Geräte"], ["integrationen", "Integrationen"], ["email", "E-Mail"], ["system", "System"]]} />
 
       {/* Inaktive Bereiche bleiben eingehängt, damit Eingaben beim Wechseln erhalten bleiben */}
       <div role="tabpanel" id="panel-allgemein" aria-labelledby="tab-allgemein" hidden={tab !== "allgemein"}>
@@ -851,10 +852,13 @@ export default function SettingsView({
         </SectionCard>
       )}
 
+      </div>
+
+      <div role="tabpanel" id="panel-email" aria-labelledby="tab-email" hidden={tab !== "email"}>
       {!isDemo && <MailSettings showToast={showToast} onSaved={() => setMailVersion((n) => n + 1)} />}
       {!isDemo && <MemberMailSettings showToast={showToast} refresh={mailVersion} />}
       {!isDemo && <ReportSettings showToast={showToast} refresh={mailVersion} />}
-
+      {!isDemo && <MailTemplates showToast={showToast} />}
       </div>
 
       <div role="tabpanel" id="panel-system" aria-labelledby="tab-system" hidden={tab !== "system"}>

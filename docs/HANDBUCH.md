@@ -207,7 +207,7 @@ Gutscheine (z. B. für Schnupperflüge) werden am eigenen Terminal verkauft, ged
 1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen.
 2. Mit **Design bearbeiten** Texte, Formen, QR-Code und euer Logo anordnen. Ein fertiges Design lässt sich auf andere Arten kopieren.
 3. Gültigkeit je Art einstellen. Standard ist der 31.12. drei Jahre nach Ausstellung, oder **Ohne Ablaufdatum**.
-4. Für den E-Mail-Versand unter **Einstellungen → Integrationen** den SMTP-Zugang eintragen.
+4. Für den E-Mail-Versand unter **Einstellungen → E-Mail** den SMTP-Zugang eintragen.
 
 ### 7.2 Verkaufen
 
@@ -348,7 +348,9 @@ Nur Administratoren sehen **Einstellungen**. Änderungen mit Speichern-Knopf gel
 
 ### 11.1 E-Mails
 
-Unter **Integrationen** richtest du das E-Mail-Konto des Vereins ein und prüfst es mit **Testmail**. Danach lassen sich einzeln einschalten: Warnung bei knappem Guthaben, monatlicher Kontoauszug an Mitglieder und ein Monatsbericht an den Vorstand.
+Unter **Einstellungen → E-Mail** richtest du das E-Mail-Konto des Vereins ein und prüfst es mit **Testmail**. Danach lassen sich einzeln einschalten: Warnung bei knappem Guthaben, monatlicher Kontoauszug an Mitglieder und ein Monatsbericht an den Vorstand.
+
+**E-Mail-Vorlagen:** Direkt darunter änderst du Betreff und Text der Guthabenwarnung, des Kontoauszugs und der Gutschein-Mail. Platzhalter wie `{name}` fügst du per Knopfdruck ein, die Vorschau zeigt Beispieldaten, und eine Testmail geht an eine Adresse deiner Wahl. Mit **Mails mit Kopfzeile, Farbe und Logo gestalten** bekommen alle automatischen Mails ein gemeinsames Aussehen als HTML. Ohne diese Option bleiben sie reiner Text. Das Logo sollte ein PNG oder JPG sein.
 
 ### 11.2 Backup
 
