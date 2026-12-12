@@ -34,7 +34,7 @@ export default function TankView() {
     try {
       const [a, u, r, n] = await Promise.all([
         api("/aircraft"), api("/users"), api("/fuel-receipts/recent"), api("/fuel-receipts/next-number"),
-      ]);
+      ]);  // ohne Sorte kommt keine Nummer; sie folgt mit der Wahl des Kraftstoffs
       if (a.ok) setAircraft((await a.json()).filter((x) => x.active));
       if (u.ok) setUsers(await u.json());
       if (r.ok) setRecent(await r.json());
@@ -62,8 +62,13 @@ export default function TankView() {
   const fuelType = fuelTypes.find((f) => f.name === form.fuel);
   const selected = aircraft.find((a) => a.id === form.acId);
   const ctype = selected ? selected.customer_type : form.otherType;
-  const priceFor = (f) => Number(f?.[`price_${ctype}`]) || Number(f?.price) || 0;
-  const fixedPrice = priceFor(fuelType) > 0 ? priceFor(fuelType) : null;
+  // Kein fester Preis (null): der Pilot gibt ihn ein. 0 heißt kostenlos.
+  const priceFor = (f) => {
+    const own = f?.[`price_${ctype}`];
+    if (own != null && own !== "") return Number(own);
+    return Number(f?.price) > 0 ? Number(f.price) : null;
+  };
+  const fixedPrice = priceFor(fuelType);
   const price = fixedPrice ?? num(form.price || 0);
   const total = num(form.liters) > 0 && price >= 0 ? Math.round(num(form.liters) * price * 100) / 100 : 0;
 
@@ -77,6 +82,10 @@ export default function TankView() {
   const pickFuel = (name) => {
     set({ fuel: name, counter: "", liters: name === form.fuel ? form.liters : "", price: "" });
     setLastCounter(null);
+    api(`/fuel-receipts/next-number?fuel_type=${encodeURIComponent(name)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setReceiptNo(d.next || ""))
+      .catch(() => {});
     api(`/fuel-counter?fuel_type=${encodeURIComponent(name)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setLastCounter(d?.counter ?? null))
@@ -175,7 +184,7 @@ export default function TankView() {
             {fuelTypes.map((f) => (
               <button key={f.name} type="button" aria-pressed={form.fuel === f.name} style={btn(form.fuel === f.name, T.amber)} onClick={() => pickFuel(f.name)}>
                 {f.name}
-                {priceFor(f) > 0 && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{fmt(priceFor(f))} €/l</div>}
+                {priceFor(f) !== null && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{fmt(priceFor(f))} €/l</div>}
               </button>
             ))}
           </div>

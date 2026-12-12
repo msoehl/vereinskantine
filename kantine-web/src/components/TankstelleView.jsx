@@ -434,7 +434,11 @@ function Aircraft({ fuelTypes, showToast }) {
 
 function Config({ config, reload, vereinsflieger, showToast }) {
   const authFetch = useAuth();
-  const toForm = (t) => ({ ...t, price: comma(t.price), ...Object.fromEntries(Object.keys(CUSTOMER).map((k) => [`price_${k}`, t[`price_${k}`] > 0 ? comma(t[`price_${k}`]) : ""])) });
+  // Ein früher hinterlegter allgemeiner Preis wandert in die Felder der Kundenarten, die noch keinen haben
+  const toForm = (t) => ({ ...t, price: "", ...Object.fromEntries(Object.keys(CUSTOMER).map((k) => {
+    const own = t[`price_${k}`] != null ? t[`price_${k}`] : t.price > 0 ? t.price : null;
+    return [`price_${k}`, own != null ? comma(own) : ""];
+  })) });
   const [types, setTypes] = useState(() => config.fuel_types.map(toForm));
   const [buyers, setBuyers] = useState({ club: "", private: "", foreign: "", ...config.fuel_memberids });
   const [format, setFormat] = useState(config.fuel_comment_format);
@@ -471,15 +475,16 @@ function Config({ config, reload, vereinsflieger, showToast }) {
 
   return (
     <>
-      <SectionCard title="Kraftstoffsorten" description="Mit Preis gilt dieser fest am Terminal. Ohne Preis gibt ihn der Pilot ein. Die Preise je Kundenart sind optional; leer gilt der Preis links."
+      <SectionCard title="Kraftstoffsorten" description="Mit Preis gilt dieser fest am Terminal. Ohne Preis gibt ihn der Pilot ein. Die nächste Belegnummer jeder Sorte ist die letzte Beleg-Nr. plus 1 und rückt mit jedem Beleg nach. Die Preise kommen mit dem Knopf „Artikel aus Vereinsflieger“ oder werden hier je Kundenart eingetragen."
         actions={vereinsflieger && <Button variant="secondary" size="sm" onClick={loadArticles}>Artikel aus Vereinsflieger</Button>}>
         <div className="flex flex-col gap-3">
           {types.map((t, i) => (
             <div key={i} className="flex items-end gap-2 flex-wrap">
               <div className="flex-1" style={{ minWidth: 150 }}><FieldLabel>Sorte</FieldLabel><input aria-label="Sorte" maxLength={40} style={{ width: "100%", margin: 0 }} value={t.name} onChange={(e) => change(i, "name", e.target.value)} /></div>
-              <div><FieldLabel>€ pro Liter</FieldLabel><input aria-label="Preis pro Liter" inputMode="decimal" style={{ width: 100, margin: 0 }} value={t.price} onChange={(e) => change(i, "price", e.target.value)} /></div>
+              <div><FieldLabel>Letzte Beleg-Nr.</FieldLabel><input aria-label="Letzte Belegnummer" inputMode="numeric" maxLength={9} style={{ width: 100, margin: 0 }}
+                value={t.last_receipt_no ?? ""} onChange={(e) => change(i, "last_receipt_no", e.target.value.replace(/\D/g, ""))} /></div>
               {Object.entries(CUSTOMER).map(([k, label]) => (
-                <div key={k}><FieldLabel>€/l {label}</FieldLabel><input aria-label={`Preis pro Liter ${label}`} inputMode="decimal" placeholder="wie links" style={{ width: 100, margin: 0 }}
+                <div key={k}><FieldLabel>€/l {label}</FieldLabel><input aria-label={`Preis pro Liter ${label}`} inputMode="decimal" style={{ width: 100, margin: 0 }}
                   value={t[`price_${k}`] ?? ""} onChange={(e) => change(i, `price_${k}`, e.target.value)} /></div>
               ))}
               {vereinsflieger && Object.entries(CUSTOMER).map(([k, label]) => (
@@ -503,12 +508,12 @@ function Config({ config, reload, vereinsflieger, showToast }) {
             Neue Tankbelege automatisch buchen
           </ToggleSwitch>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-4 mb-2">
-            Käufer-Mitgliedsnummer je Kundenart. Leer heißt: Mitgliedsnummer des Piloten. Bei Vereinsflugzeugen trägt man meist die Nummer des Vereins ein.
+            Käufer-Mitgliedsnummer je Kundenart, wie sie in Vereinsflieger steht (auch Buchstaben, z. B. VEREIN). Leer heißt: Mitgliedsnummer des Piloten.
           </p>
           <div className="flex items-end gap-3 flex-wrap">
             {Object.entries(CUSTOMER).map(([k, label]) => (
-              <div key={k}><FieldLabel>{label}</FieldLabel><input aria-label={`Mitgliedsnummer ${label}`} inputMode="numeric" maxLength={12} style={{ width: 130, margin: 0 }}
-                value={buyers[k]} onChange={(e) => setBuyers({ ...buyers, [k]: e.target.value.replace(/\D/g, "") })} /></div>
+              <div key={k}><FieldLabel>{label}</FieldLabel><input aria-label={`Mitgliedsnummer ${label}`} maxLength={12} style={{ width: 130, margin: 0 }}
+                value={buyers[k]} onChange={(e) => setBuyers({ ...buyers, [k]: e.target.value.replace(/[^A-Za-z0-9]/g, "") })} /></div>
             ))}
             <div><FieldLabel>Sphäre</FieldLabel><input aria-label="Sphäre" inputMode="numeric" maxLength={9} placeholder="0" style={{ width: 90, margin: 0 }} value={spid} onChange={(e) => setSpid(e.target.value.replace(/\D/g, ""))} /></div>
           </div>

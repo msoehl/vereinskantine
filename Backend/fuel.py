@@ -70,14 +70,22 @@ def validate_settings(setting: dict) -> None:
             if price is None or not 0 <= price < 100:
                 fail(f"Ungültiger Preis für {name}")
             entry = {"name": name, "price": round(price, 3)}
-            for c in CUSTOMER_TYPES:  # leer oder 0 heißt: es gilt der allgemeine Preis
-                special = number(t.get(f"price_{c}") or 0)
+            for c in CUSTOMER_TYPES:  # leer: kein fester Preis, der Pilot gibt ihn ein; 0: kostenlos
+                raw_price = t.get(f"price_{c}")
+                if raw_price is None or str(raw_price).strip() == "":
+                    entry[f"price_{c}"] = None
+                    continue
+                special = number(raw_price)
                 if special is None or not 0 <= special < 100:
                     fail(f"Ungültiger Preis für {name} ({c})")
                 entry[f"price_{c}"] = round(special, 3)
             for key in ("articleid", *(f"articleid_{c}" for c in CUSTOMER_TYPES)):
                 if key in t:
                     entry[key] = clean_text(t.get(key), 20)
+            last_no = clean_text(t.get("last_receipt_no"), 9)  # zuletzt vergebene Belegnummer dieser Sorte
+            if last_no and not (last_no.isascii() and last_no.isdigit()):
+                fail(f"Die letzte Belegnummer von {name} besteht nur aus Ziffern")
+            entry["last_receipt_no"] = str(int(last_no)) if last_no else ""
             types.append(entry)
         setting["fuel_types"] = types
     if "fuel_memberids" in setting:
@@ -87,8 +95,8 @@ def validate_settings(setting: dict) -> None:
         ids = {}
         for c in CUSTOMER_TYPES:
             value = clean_text(raw.get(c), 12)
-            if value and not (value.isascii() and value.isdigit()):
-                fail("Mitgliedsnummern bestehen nur aus Ziffern")
+            if value and not (value.isascii() and value.isalnum()):
+                fail("Mitgliedsnummern bestehen nur aus Buchstaben und Ziffern")
             ids[c] = value
         setting["fuel_memberids"] = ids
     if "fuel_spid" in setting:
@@ -184,22 +192,28 @@ def _receipts_in_month(db: Session, month: Optional[str], fuel_type: Optional[st
     return q.all()
 
 
-def _item_price(item: dict) -> float:
-    price = number(item.get("price") or 0) or 0
-    return price if 0 <= price < 100 else 0
+def _item_price(item: dict) -> Optional[float]:
+    """Preis eines Artikels aus der Auswahl; None, wenn Vereinsflieger keinen hinterlegt hat."""
+    price = number(item.get("price"))
+    return price if price is not None and 0 <= price < 100 else None
 
 
-def _article_price(article: dict) -> float:
-    """Aktuell gültiger Preis pro Einheit eines Vereinsflieger-Artikels (0, wenn keiner hinterlegt ist)."""
+def _article_price(article: dict) -> Optional[float]:
+    """Aktuell gültiger Preis pro Einheit eines Vereinsflieger-Artikels; 0 heißt kostenlos, None: kein Preis hinterlegt."""
     try:
-        return number((vereinsflieger.current_price(article.get("prices")) or {}).get("unitprice")) or 0.0
+        return number((vereinsflieger.current_price(article.get("prices")) or {}).get("unitprice"))
     except (AttributeError, IndexError, KeyError, TypeError):
-        return 0.0
+        return None
 
 
-def _price(fuel_type: dict, ctype: str) -> float:
-    """Literpreis der Sorte für die Kundenart; ohne eigenen Preis gilt der allgemeine."""
-    return number(fuel_type.get(f"price_{ctype}")) or number(fuel_type.get("price")) or 0
+def _price(fuel_type: dict, ctype: str) -> Optional[float]:
+    """Fester Literpreis der Sorte für die Kundenart (0 = kostenlos), None ohne Preis. Ein früher
+    hinterlegter allgemeiner Preis gilt weiter, solange die Kundenart keinen eigenen hat."""
+    own = number(fuel_type.get(f"price_{ctype}"))
+    if own is not None:
+        return own
+    general = number(fuel_type.get("price")) or 0
+    return general if general > 0 else None
 
 
 def _article_id(fuel_type: dict, ctype: str) -> str:
@@ -220,6 +234,20 @@ def register(app, ctx) -> None:
         if ctx.demo_mode:
             raise HTTPException(status_code=400, detail="Im Demo-Modus gibt es keine Verbindung zu Vereinsflieger")
         return cfg
+
+    def advance_receipt_number(fuel_type: str, receipt_no: Optional[str]) -> None:
+        """Die gespeicherte letzte Belegnummer der Sorte rückt nach, wenn ein Beleg eine höhere Nummer trägt."""
+        if not receipt_no or not (receipt_no.isascii() and receipt_no.isdigit()) or len(receipt_no) > 9:
+            return
+        with ctx.settings_update_lock:
+            cfg = ctx.read_settings()
+            for t in cfg.get("fuel_types", []):
+                last = str(t.get("last_receipt_no") or "")
+                if t.get("name") == fuel_type and last.isdigit() and int(receipt_no) > int(last):
+                    t["last_receipt_no"] = str(int(receipt_no))
+                    cfg.pop("demo_mode", None)
+                    ctx.write_settings(cfg)
+                    break
 
     def export_receipts(ids: Optional[list] = None, manual: bool = False) -> dict:
         """Bucht offene Tankbelege nach Vereinsflieger. Gebucht wird auf die feste Käufer-Nummer der
@@ -243,7 +271,7 @@ def register(app, ctx) -> None:
                     articleid = _article_id(types.get(r.fuel_type) or {}, r.customer_type)
                     pilot = db.get(models.User, r.pilot_user_id) if r.pilot_user_id else None
                     fixed = str(buyers.get(r.customer_type) or "").strip()
-                    memberid = int(fixed) if fixed.isdigit() else (pilot.ext_memberid if pilot else None)
+                    memberid = fixed or (pilot.ext_memberid if pilot else None)
                     if not articleid or not memberid:
                         result["skipped"] += 1
                         continue
@@ -445,7 +473,7 @@ def register(app, ctx) -> None:
         allowed = ("aircraft_id", "registration", "customer_type", "fuel_type", "liters", "counter",
                    "price_per_liter", "pilot_user_id", "pilot_pin", "force")
         data = {k: body[k] for k in allowed if k in body}
-        data["receipt_no"] = next_receipt_number(db, None)["next"]
+        data["receipt_no"] = next_receipt_number(db, clean_text(body.get("fuel_type"), 40))["next"]
         return create_fuel_receipt(data, background_tasks, db, None, None)
 
     # ── Tankbelege ──
@@ -490,7 +518,8 @@ def register(app, ctx) -> None:
 
         # Am Terminal gilt der eingestellte Preis der Kundenart; frei eingeben lässt er sich nur, wenn keiner hinterlegt ist
         configured = _price(types[fuel_type], ctype)
-        if configured > 0 and not is_admin:
+        entered = body.get("price_per_liter") not in (None, "")
+        if configured is not None and (not is_admin or not entered):
             price = configured
         else:
             price = number(body.get("price_per_liter") or 0)
@@ -547,13 +576,24 @@ def register(app, ctx) -> None:
             db.refresh(r)
         ctx.log_activity(db, "add", "fuel_receipt", r.id, registration,
                          f"Tankbeleg: {registration} {liters:g} l {fuel_type} = {r.total:.2f} €", pilot_name)
+        advance_receipt_number(r.fuel_type, r.receipt_no)
         background_tasks.add_task(export_receipts, [r.id])
         return _receipt_out(r)
 
     @app.get("/fuel-receipts/next-number")
-    def next_receipt_number(db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
-        """Nächste Belegnummer: höchste rein numerische Nummer plus 1 (leer, wenn es noch keine gibt)."""
-        rows = db.query(models.FuelReceipt.receipt_no).filter(models.FuelReceipt.receipt_no.isnot(None))
+    def next_receipt_number(db: Session = Depends(get_db), fuel_type: str = "",
+                            _: None = Depends(ctx.require_kasse_or_admin)):
+        """Nächste Belegnummer der Sorte (jede Sorte hat ihren eigenen Block): die in den Einstellungen
+        hinterlegte letzte Nummer plus 1. Ohne sie die höchste rein numerische Nummer der Sorte plus 1
+        (leer, wenn es noch keine gibt oder keine Sorte angegeben ist)."""
+        if not fuel_type:
+            return {"next": ""}
+        t = next((t for t in ctx.read_settings().get("fuel_types", []) if t.get("name") == fuel_type), {})
+        last = str(t.get("last_receipt_no") or "")
+        if last.isdigit():
+            return {"next": str(int(last) + 1)}
+        rows = (db.query(models.FuelReceipt.receipt_no)
+                .filter(models.FuelReceipt.receipt_no.isnot(None), models.FuelReceipt.fuel_type == fuel_type))
         nums = [int(no) for (no,) in rows if no.isascii() and no.isdigit()]
         return {"next": str(max(nums) + 1) if nums else ""}
 
@@ -691,7 +731,7 @@ def register(app, ctx) -> None:
                 name, aid = clean_text(it["name"], 40), clean_text(it["articleid"], 20)
                 t = by_name.get(name.lower())
                 if t is None:
-                    t = {"name": name, "price": _item_price(it),
+                    t = {"name": name, "price": 0,
                          **{f"articleid_{c}": "" for c in CUSTOMER_TYPES}}
                     types.append(t)
                     by_name[name.lower()] = t
@@ -701,7 +741,7 @@ def register(app, ctx) -> None:
                 chosen = CUSTOMER_TYPES if it.get("customer_type") == "all" else (_clean_ctype(it.get("customer_type")),)
                 for c in chosen:
                     t[f"articleid_{c}"] = aid
-                    if _item_price(it) > 0:  # der Preis aus Vereinsflieger gilt für die Kundenart des Artikels
+                    if _item_price(it) is not None:  # der Preis aus Vereinsflieger gilt für die Kundenart des Artikels
                         t[f"price_{c}"] = _item_price(it)
             change = {"fuel_types": types}
             validate_settings(change)
@@ -753,6 +793,8 @@ def register(app, ctx) -> None:
                 key = "|".join(str(sale.get(k, "")).strip() for k in
                                ("createtime", "bookingdate", "callsign", "articleid", "amount", "comment"))
                 receipt_no, pilot_text = _parse_comment(str(sale.get("comment") or ""), cfg.get("fuel_comment_format"))
+                if receipt_no and number(receipt_no) == _positive(sale.get("counter")):
+                    receipt_no = None  # in der Bemerkung stand der Zählerstand, keine Belegnummer
                 if key in known_keys or (receipt_no and receipt_no in known_nos):
                     skipped += 1
                     continue

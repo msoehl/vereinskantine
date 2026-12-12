@@ -110,7 +110,7 @@ def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid: 
         "bookingdate": bookingdate or datetime.now(timezone.utc).date().isoformat(),
         "articleid": articleid,
         "amount": liters,
-        "memberid": int(memberid),
+        "memberid": int(memberid) if str(memberid).isdigit() else str(memberid),  # auch Nummern wie "VEREIN"
         "callsign": callsign,
         "comment": comment,
         "spid": spid,
