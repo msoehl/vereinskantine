@@ -1028,6 +1028,15 @@ def check_update(_: str = Depends(_require_administrator)):
     return {"current": APP_VERSION, "latest": latest, "update_available": latest != APP_VERSION}
 
 
+def _systemctl(*args: str) -> None:
+    """Dienst steuern: per polkit-Regel (neue Installation), sonst über die alte sudoers-Regel."""
+    try:
+        subprocess.run(["systemctl", "--no-ask-password", *args],
+                       check=True, capture_output=True, timeout=15)
+    except Exception:
+        subprocess.run(["sudo", "-n", "systemctl", *args],
+                       check=True, capture_output=True, timeout=15)
+
 @app.post("/admin/trigger-update")
 def trigger_update(_: str = Depends(_require_administrator)):
     """Startet kantine-autoupdate.service. Als eigener Dienst überlebt das Script den Neustart des Backends."""
@@ -1039,10 +1048,7 @@ def trigger_update(_: str = Depends(_require_administrator)):
     # Sitzungen vorab sichern – falls der Dienst beim Neustart hart beendet wird
     _save_sessions()
     try:
-        subprocess.run(
-            ["sudo", "-n", "systemctl", "start", "--no-block", "kantine-autoupdate.service"],
-            check=True, capture_output=True, timeout=15,
-        )
+        _systemctl("start", "--no-block", "kantine-autoupdate.service")
     except Exception as e:
         logger.warning(f"trigger-update fehlgeschlagen: {e}")
         try:
@@ -1060,6 +1066,13 @@ def restart_kiosk(_: str = Depends(_require_administrator)):
     if sys.platform == "win32":
         raise HTTPException(status_code=400, detail="Kiosk-Neustart nur auf Linux/Raspberry Pi verfügbar.")
     def _restart():
+        try:
+            # Neue Installation: Browser ist ein eigener Dienst unter cage
+            _systemctl("restart", "kantine-browser.service")
+            return
+        except Exception:
+            pass
+        # Ältere Installation mit X11
         subprocess.run(["pkill", "-f", "chromium"], check=False)
         script_dir = os.path.dirname(os.path.abspath(__file__))
         kiosk_script = os.path.join(script_dir, "..", "raspi", "run-kiosk.sh")

@@ -1,0 +1,12 @@
+// VereinsKantine: der App-User darf genau diese drei Dienste starten und neu starten.
+// install-rpi.sh ersetzt __APP_USER__ und legt die Datei unter /etc/polkit-1/rules.d/ ab.
+polkit.addRule(function(action, subject) {
+  var units = ["kantine-kiosk.service", "kantine-browser.service", "kantine-autoupdate.service"];
+  var verbs = ["start", "restart"];
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      subject.user == "__APP_USER__" &&
+      units.indexOf(action.lookup("unit")) >= 0 &&
+      verbs.indexOf(action.lookup("verb")) >= 0) {
+    return polkit.Result.YES;
+  }
+});

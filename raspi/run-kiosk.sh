@@ -32,26 +32,38 @@ if [ -n "$KIOSK_SECRET" ]; then
   KASSE_URL="$KASSE_URL#ks=$KIOSK_SECRET"
 fi
 
-# Warten bis X-Display verfügbar ist (GDM braucht nach Autologin einen Moment)
-echo "Warte auf DISPLAY=:0..."
-for i in $(seq 1 120); do
-  if DISPLAY=:0 XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" xdpyinfo > /dev/null 2>&1; then
-    echo "Display bereit."
-    break
-  fi
-  sleep 0.5
+# Backend abwarten (max. 60 s). Browser und Backend starten parallel als eigene Dienste.
+for i in $(seq 1 60); do
+  curl -sf http://localhost:8000/status/info > /dev/null 2>&1 && break
+  sleep 1
 done
 
-# Bildschirmschoner: nach 3 Minuten Inaktivität blanken (unabhängig von Chromium)
-BLANK_SECS=180
-xset s ${BLANK_SECS} ${BLANK_SECS}
-xset dpms ${BLANK_SECS} ${BLANK_SECS} ${BLANK_SECS}
-xset s on
+EXTRA_FLAGS=()
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  # Läuft unter cage (Wayland). Bildschirm-Abdunkeln gibt es dort nicht.
+  EXTRA_FLAGS+=(--ozone-platform=wayland)
+else
+  # Ältere Installation mit X11: Display abwarten (GDM braucht nach Autologin einen Moment)
+  echo "Warte auf DISPLAY=:0..."
+  for i in $(seq 1 120); do
+    if DISPLAY=:0 XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" xdpyinfo > /dev/null 2>&1; then
+      echo "Display bereit."
+      break
+    fi
+    sleep 0.5
+  done
 
-# Keine System-Bildschirmtastatur: die Kasse bringt ihre eigene mit.
-# Eine noch laufende onboard-Instanz (ältere Installation/Autostart) beenden,
-# sonst erscheint beim Start eine zweite, fremde Tastatur.
-pkill -x onboard 2>/dev/null
+  # Bildschirmschoner: nach 3 Minuten Inaktivität blanken (unabhängig von Chromium)
+  BLANK_SECS=180
+  xset s ${BLANK_SECS} ${BLANK_SECS}
+  xset dpms ${BLANK_SECS} ${BLANK_SECS} ${BLANK_SECS}
+  xset s on
+
+  # Keine System-Bildschirmtastatur: die Kasse bringt ihre eigene mit.
+  # Eine noch laufende onboard-Instanz (ältere Installation/Autostart) beenden,
+  # sonst erscheint beim Start eine zweite, fremde Tastatur.
+  pkill -x onboard 2>/dev/null
+fi
 
 # HTTP-Cache leeren, damit nach Updates nie ein altes Frontend-Bundle läuft
 # (localStorage mit dem Kassen-Token liegt in ~/.config und bleibt erhalten)
@@ -82,4 +94,5 @@ exec chromium \
   --metrics-recording-only \
   --disable-features=PreventDisplaySleep,Translate,TranslateUI \
   --force-device-scale-factor="$SCALE_FACTOR" \
+  "${EXTRA_FLAGS[@]}" \
   "$KASSE_URL"

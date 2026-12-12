@@ -9,7 +9,6 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 LOG_FILE="$PROJECT_ROOT/logs/autoupdate.log"
 VERSION_FILE="$PROJECT_ROOT/VERSION"
 SETTINGS_FILE="$PROJECT_ROOT/Backend/settings.json"
-ENV_FILE="$PROJECT_ROOT/Backend/.env"
 # Wird vom Backend angelegt, wenn jemand im Admin-Panel auf "Jetzt aktualisieren" klickt
 REQUEST_FILE="$PROJECT_ROOT/Backend/.update-requested"
 REPO="msoehl/vereinskantine"
@@ -17,8 +16,12 @@ PACKAGE="raspberry-package.tar.gz"
 
 mkdir -p "$PROJECT_ROOT/logs"
 
-SERVICE_NAME=$(grep "^SERVICE_NAME=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' || true)
-SERVICE_NAME="${SERVICE_NAME:-kantine-kiosk}"
+SERVICE_NAME="kantine-kiosk"
+
+# Dienst neu starten: per polkit-Regel (neue Installation), sonst über die alte sudoers-Regel
+svc_restart() {
+  systemctl --no-ask-password restart "$1" 2>/dev/null || sudo -n systemctl restart "$1"
+}
 
 {
   echo "=========================================="
@@ -124,7 +127,7 @@ src.backup(dst); dst.close(); src.close()
     else
       echo "$INSTALLED" > "$VERSION_FILE"
     fi
-    if sudo -n systemctl restart "$SERVICE_NAME"; then
+    if svc_restart "$SERVICE_NAME"; then
       echo "Rollback abgeschlossen."
     else
       echo "Rollback: Neustart von $SERVICE_NAME fehlgeschlagen."
@@ -151,7 +154,7 @@ src.backup(dst); dst.close(); src.close()
 
   echo "Starte $SERVICE_NAME neu..."
   NEW_VERSION_STARTED=1
-  sudo -n systemctl restart "$SERVICE_NAME" || rollback
+  svc_restart "$SERVICE_NAME" || rollback
 
   # Warten bis das Backend antwortet (-f: nur eine erfolgreiche Antwort zählt)
   BACKEND_OK=0
@@ -164,6 +167,9 @@ src.backup(dst); dst.close(); src.close()
   done
 
   [ "$BACKEND_OK" -eq 1 ] || rollback
+
+  # Browser neu laden, damit er das neue Frontend zeigt (ältere Installationen haben den Dienst nicht)
+  systemctl --no-ask-password restart kantine-browser.service 2>/dev/null || true
 
   echo "Update auf $LATEST abgeschlossen: $(date)"
 

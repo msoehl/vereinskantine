@@ -26,22 +26,18 @@ Die Installation ist ein Script, das den Pi als Kasse einrichtet.
 
 ### 2.1 Voraussetzungen
 
-- Raspberry Pi mit Raspberry Pi OS (Desktop), möglichst nur als Kasse genutzt
+- Raspberry Pi mit Raspberry Pi OS (Lite oder Desktop), möglichst nur als Kasse genutzt
 - Touchscreen
-- Internetverbindung, Git, Node.js 24 oder neuer mit npm
+- Internetverbindung und ein Benutzer mit sudo-Rechten
 - optional: RFID-Leser, Barcode-Scanner, Türschloss über GPIO-Relais, SumUp-Kartenleser
 
 ### 2.2 Installieren
 
 ```bash
-git clone https://github.com/msoehl/vereinskantine.git
-cd vereinskantine/kantine-web
-npm ci && npm run build
-cd ..
-bash raspi/install-rpi.sh
+curl -fsSL https://raw.githubusercontent.com/msoehl/vereinskantine/main/raspi/bootstrap.sh | bash
 ```
 
-Das Script richtet einen Dienst, den Autologin und eingeschränkte root-Rechte ein. Am Ende **startet der Pi neu**.
+Das Script lädt das neueste Release nach `~/vereinskantine` und richtet zwei Dienste ein (Backend und Kiosk-Browser) sowie eine Regel, die dem Benutzer nur deren Neustart erlaubt. Am Ende **startet der Pi neu**. Mit `bash -s -- --no-reboot` entfällt der Neustart. Der Bildschirmschoner der Kasse bleibt, nur die Hintergrundbeleuchtung wird nicht mehr abgeschaltet.
 
 ### 2.3 Erstmals einrichten
 
@@ -381,8 +377,9 @@ Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klick
 ### 12.1 Befehle auf dem Pi
 
 ```bash
-sudo systemctl status kantine-kiosk
-sudo systemctl restart kantine-kiosk
+systemctl status kantine-kiosk kantine-browser
+systemctl restart kantine-kiosk     # Backend
+systemctl restart kantine-browser   # Kassen-Anzeige
 journalctl -u kantine-kiosk -f
 ```
 
