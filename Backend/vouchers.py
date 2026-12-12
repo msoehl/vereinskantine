@@ -38,6 +38,11 @@ _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne I, O, 0, 1
 _EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
 _DEFAULT_LAYOUT = {"x": 50.0, "y": 30.0, "w": 45.0, "qr_x": 0.0, "qr_y": 0.0, "qr_size": 0.0}
 _GRANT_SECONDS = 15 * 60
+MINUTES_FIELD = "Flugminuten"  # Zusatzangabe, aus der bei Minutenpreis der Wert berechnet wird
+_MAX_MINUTES = 600
+HEIGHT_FIELD = "Ausklinkhöhe"  # Zusatzangabe in Metern; bei Höhenpreis wächst der Wert je angefangene 100 m über der Grundhöhe
+_MAX_HEIGHT = 3000
+_HEIGHT = re.compile(r"(\d{1,4})\s*m?")
 # Frei platzierbare Texte auf einer eigenen Vorlage; "field:<Name>" steht für eine Zusatzangabe
 _TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "valid_until", "custom"}
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -140,7 +145,17 @@ def clean_voucher_type(t) -> Optional[dict]:
     if not name or price is None or not 0.01 <= round(price, 2) <= 10000:
         return None
     raw_fields = t.get("fields") if isinstance(t.get("fields"), list) else []
-    fields = list(dict.fromkeys(f for f in (clean_text(f, 40) for f in raw_fields) if f))[:6]
+    fields = list(dict.fromkeys(f for f in (clean_text(f, 40) for f in raw_fields) if f))
+    per_minute = t.get("per_minute") is True
+    if per_minute and MINUTES_FIELD not in fields:
+        fields.insert(0, MINUTES_FIELD)
+    base_m, step = number(t.get("height_base")), number(t.get("height_step"))
+    height_pricing = (t.get("height_pricing") is True and not per_minute and step is not None and 0.01 <= step <= 1000)
+    if height_pricing:
+        base_m = 500.0 if base_m is None else min(max(base_m, 0.0), float(_MAX_HEIGHT))
+        if HEIGHT_FIELD not in fields:
+            fields.append(HEIGHT_FIELD)
+    fields = fields[:6]
     template = str(t.get("template") or "")
     if not _TEMPLATE_NAME.fullmatch(template):
         template = ""
@@ -165,8 +180,9 @@ def clean_voucher_type(t) -> Optional[dict]:
     years = number(t.get("valid_years"))
     # Ohne Angabe drei Jahre wie die gesetzliche Verjährung, 0 = ohne Ablaufdatum
     years = 3 if years is None else int(min(max(years, 0), 30))
-    return {"name": name, "price": round(price, 2), "fields": fields, "template": template, "layout": layout,
-            "valid_years": years}
+    return {"name": name, "price": round(price, 2), "per_minute": per_minute, "fields": fields, "template": template,
+            "layout": layout, "valid_years": years, "height_pricing": height_pricing,
+            "height_base": int(base_m) if height_pricing else 500, "height_step": round(step, 2) if height_pricing else 0}
 
 
 def validate_settings(setting: dict) -> None:
@@ -197,7 +213,7 @@ def _out(v: models.Voucher) -> dict:
     return {"id": v.id, "code": v.code, "payment_method": v.payment_method, "sold_by": v.sold_by or "",
             "product_name": v.product_name, "value": v.value, "buyer_name": v.buyer_name,
             "recipient_name": v.recipient_name or "", "guest_name": v.guest_name or "", "street": v.street or "",
-            "phone": v.phone or "", "email": v.email or "", "extra": extra,
+            "zipcode": v.zipcode or "", "town": v.town or "", "phone": v.phone or "", "email": v.email or "", "extra": extra,
             "recipient_email": v.recipient_email or "", "mail_status": v.mail_status or "",
             "mail_error": v.mail_error or "", "created_at": v.created_at, "redeemed_at": v.redeemed_at,
             "redeemed_by": v.redeemed_by or "", "valid_until": v.valid_until,
@@ -222,7 +238,7 @@ def _vf_fields(v: models.Voucher) -> dict:
         "voucherid": v.code, "title": v.product_name, "value": f"{v.value:.2f}",
         "insertnewuser": 0,  # Käufer nicht als Person in die Mitgliederverwaltung aufnehmen
         "status": _vf_target(v), "voucherdate": v.created_at.strftime("%Y-%m-%d"),
-        "firstname": first, "lastname": last, "street": v.street, "email": v.email, "phonenumber": v.phone,
+        "firstname": first, "lastname": last, "street": v.street, "zipcode": v.zipcode, "town": v.town, "email": v.email, "phonenumber": v.phone,
         "passenger": v.guest_name or v.recipient_name, "comment": ", ".join(comment),
     }
     return {key: value for key, value in fields.items() if value not in (None, "")}
@@ -379,7 +395,7 @@ def register(app, ctx) -> None:
         vt = voucher_type(body.get("voucher_type"))
         form = {"product_name": vt["name"], "value": vt["price"], "valid_years": vt["valid_years"]}
         for key, limit in (("buyer_name", 120), ("buyer_firstname", 60), ("buyer_lastname", 60),
-                           ("recipient_name", 120), ("guest_name", 120), ("street", 120),
+                           ("recipient_name", 120), ("guest_name", 120), ("street", 120), ("zipcode", 10), ("town", 80),
                            ("phone", 50), ("email", 200), ("recipient_email", 200)):
             form[key] = clean_text(body.get(key), limit) or None
         if form["buyer_lastname"]:
@@ -396,6 +412,20 @@ def register(app, ctx) -> None:
             value = clean_text(given.get(label), 60)
             if not value:
                 raise HTTPException(status_code=400, detail=f"Angabe fehlt: {label}")
+            if vt["per_minute"] and label == MINUTES_FIELD:
+                # Wert = Minuten × Minutenpreis, immer vom Server berechnet
+                if not value.isdigit() or not 1 <= int(value) <= _MAX_MINUTES:
+                    raise HTTPException(status_code=400, detail=f"{MINUTES_FIELD}: ganze Zahl von 1 bis {_MAX_MINUTES}")
+                value = str(int(value))
+                form["value"] = round(int(value) * vt["price"], 2)
+            if vt["height_pricing"] and label == HEIGHT_FIELD:
+                m = _HEIGHT.fullmatch(value)
+                if not m or not 1 <= int(m.group(1)) <= _MAX_HEIGHT:
+                    raise HTTPException(status_code=400, detail=f"{HEIGHT_FIELD}: Meter von 1 bis {_MAX_HEIGHT}")
+                height = int(m.group(1))
+                value = f"{height} m"
+                over = max(0, height - vt["height_base"])
+                form["value"] = round(vt["price"] + -(-over // 100) * vt["height_step"], 2)  # jede angefangene 100 m
             extra.append({"label": label, "value": value})
         form["extra"] = json.dumps(extra, ensure_ascii=False) if extra else None
         return form
@@ -785,9 +815,10 @@ def register(app, ctx) -> None:
         cfg = clean_voucher_type(body)
         if not cfg:
             raise HTTPException(status_code=400, detail="Bitte Name und Preis der Gutscheinart eintragen")
-        sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": cfg["price"],
+        sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": round(cfg["price"] * 30, 2) if cfg["per_minute"]
+                  else round(cfg["price"] + -(-max(0, 700 - cfg["height_base"]) // 100) * cfg["height_step"], 2) if cfg["height_pricing"] else cfg["price"],
                   "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "Anna Beispiel",
-                  "created_at": get_local_now(), "extra": [{"label": f, "value": "…"} for f in cfg["fields"]]}
+                  "created_at": get_local_now(), "extra": [{"label": f, "value": "30" if f == MINUTES_FIELD else "700 m" if f == HEIGHT_FIELD else "…"} for f in cfg["fields"]]}
         sample["valid_until"] = models.Voucher(created_at=sample["created_at"], valid_years=cfg["valid_years"]).valid_until
         png = voucher_render.render_png(sample, str(ctx.read_settings().get("club_name") or ""), template_for(cfg))
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

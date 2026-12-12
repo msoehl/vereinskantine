@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Minus, Plus, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, Check, Minus, Plus, QrCode, Trash2, Wallet } from "lucide-react";
+import QrScan from "./QrScan";
 import { formatEuro } from "../lib/money";
 
 /* Handy-Kasse für Veranstaltungen (/fest). Der Zugang kommt aus dem QR-Code. */
@@ -33,6 +34,54 @@ function Message({ title, text, action }) {
         <p className="text-slate-500 dark:text-slate-400 m-0 max-w-sm">{text}</p>
         {action}
       </div>
+    </Screen>
+  );
+}
+
+/* Anmeldung mit dem Code der Veranstaltung oder per Foto vom QR-Code. So braucht die Homescreen-App
+   keinen Schlüssel in der Adresse: /fest wird einmal angemeldet, das Handy merkt sich den Zugang. */
+function Login({ notice, onToken }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const join = async (e) => {
+    e?.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/fest-api/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.token) onToken(data.token);
+      else setError(data.detail || "Anmeldung fehlgeschlagen");
+    } catch {
+      setError("Keine Verbindung. Bist du im WLAN des Vereins?");
+    }
+    setBusy(false);
+  };
+
+  const scanned = (text) => {
+    const token = text.includes("#") ? text.slice(text.indexOf("#") + 1) : "";
+    if (token) onToken(token);
+    else setError("Das ist kein QR-Code der Veranstaltung.");
+  };
+
+  return (
+    <Screen>
+      <form onSubmit={join} className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-6">
+        <h1 className="text-xl font-bold m-0">Handy-Kasse</h1>
+        <p className="text-slate-500 dark:text-slate-400 m-0 max-w-sm">{notice || "Gib den Code der Veranstaltung ein oder fotografiere den QR-Code."}</p>
+        <input
+          inputMode="numeric" autoComplete="off" maxLength={7} placeholder="Code" aria-label="Code der Veranstaltung"
+          value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
+          className="w-full max-w-xs min-h-14 text-center text-2xl tracking-widest rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+        />
+        {error && <p role="alert" className="text-red-500 m-0 max-w-sm">{error}</p>}
+        <button type="submit" disabled={busy || code.length !== 6} className={`${PRIMARY} max-w-xs`}>Anmelden</button>
+        <QrScan onText={scanned} onError={setError} disabled={busy} className={`${BIG} max-w-xs border border-slate-300 dark:border-slate-700 bg-transparent text-inherit flex items-center justify-center gap-2`}>
+          <QrCode size={20} aria-hidden="true" /> QR-Code scannen
+        </QrScan>
+      </form>
     </Screen>
   );
 }
@@ -132,8 +181,10 @@ export default function FestView() {
     });
   };
 
-  if (!token) return <Message title="Kein Zugang" text="Scanne den QR-Code der Veranstaltung mit der Kamera deines Handys." />;
-  if (gone) return <Message title="Kasse geschlossen" text={`${gone}. Frag nach einem neuen QR-Code.`} />;
+  if (!token || gone) {
+    const login = (t) => { localStorage.setItem(TOKEN_KEY, t); setGone(""); setEvent(null); setCart({}); setToken(t); };
+    return <Login notice={gone ? `${gone}. Melde dich mit dem aktuellen Code an.` : ""} onToken={login} />;
+  }
   if (!event) {
     return offline
       ? <Message title="Keine Verbindung" text="Bist du im WLAN des Vereins?" action={<button type="button" className={`${PRIMARY} max-w-xs`} onClick={load}>Erneut versuchen</button>} />
@@ -158,11 +209,23 @@ export default function FestView() {
 
   if (screen === "pay" && lines.length) {
     return (
-      <Pay lines={lines} total={total} onChange={change} onBack={() => setScreen("sell")}
-        onPay={async (payment) => {
+      <Pay lines={lines} total={total} onChange={change} onBack={() => setScreen("sell")} cardTypes={event.card || []}
+        startCard={async (type) => {
+          const res = await api("/fest-api/checkout", {
+            type, total, lines: lines.map((l) => ({ item_id: l.id, amount: l.amount })),
+          });
+          if (res.status === 409) await load();
+          return res.ok ? res.data : { error: res.status === 0 ? "Keine Verbindung." : res.data.detail || "SumUp-Fehler" };
+        }}
+        cardStatus={async (id) => {
+          const res = await api(`/fest-api/checkout/${encodeURIComponent(id)}/status`);
+          return res.ok ? res.data.status : null;
+        }}
+        cancelCard={(id) => api(`/fest-api/checkout/${encodeURIComponent(id)}/cancel`, {})}
+        onPay={async (payment, checkoutId) => {
           saleId.current ||= newId();
           const res = await api("/fest-api/sales", {
-            client_id: saleId.current, cashier, payment, total,
+            client_id: saleId.current, cashier, payment, total, checkout_id: checkoutId,
             lines: lines.map((l) => ({ item_id: l.id, amount: l.amount })),
           });
           if (res.ok) {
@@ -251,23 +314,120 @@ function NameForm({ event, initial, onSave, onBack }) {
   );
 }
 
-function Pay({ lines, total, onChange, onBack, onPay }) {
+function Pay({ lines, total, onChange, onBack, onPay, cardTypes, startCard, cardStatus, cancelCard }) {
   const [given, setGiven] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   // Übliche Scheine, die für den Betrag reichen
   const notes = [5, 10, 20, 50, 100].filter((n) => n > total).slice(0, 4);
 
-  const pay = async (payment) => {
+  const [choose, setChoose] = useState(false); // Terminal oder QR-Code
+  const [card, setCard] = useState(null); // laufende SumUp-Zahlung: { type, id, qr, paid }
+
+  const pay = async (payment, checkoutId) => {
     setBusy(payment);
     setError("");
-    const message = await onPay(payment);
+    const message = await onPay(payment, checkoutId);
     if (message) { setError(message); setBusy(""); }
+    return message;
   };
+
+  const startKarte = async (type) => {
+    setChoose(false);
+    setBusy("karte");
+    setError("");
+    const data = await startCard(type);
+    if (data.error) { setError(data.error); setBusy(""); return; }
+    setCard({ type, id: data.checkout_id, qr: data.qr_image || null, paid: false });
+  };
+
+  const onKarte = () => {
+    if (!cardTypes.length) pay("karte");
+    else if (cardTypes.length === 1) startKarte(cardTypes[0]);
+    else setChoose((c) => !c);
+  };
+
+  const abortCard = () => {
+    if (card) cancelCard(card.id);
+    setCard(null);
+    setBusy("");
+  };
+
+  // Zahlstatus abfragen. Verbucht wird erst, wenn SumUp „bezahlt“ meldet.
+  const cardId = card?.id;
+  const cardPaid = card?.paid;
+  const fns = useRef({});
+  fns.current = { cardStatus, cancelCard }; // die Funktionen ändern sich bei jedem Rendern, der Timer soll nicht neu starten
+  useEffect(() => {
+    if (!cardId || cardPaid) return;
+    const started = Date.now();
+    let stop = false, running = false;
+    const timer = setInterval(async () => {
+      if (stop || running) return;
+      if (Date.now() - started > 5 * 60 * 1000) {
+        stop = true;
+        fns.current.cancelCard(cardId);
+        setCard(null); setBusy("");
+        setError("Zeit abgelaufen. Falls schon bezahlt wurde, bitte bei der Kasse nachfragen.");
+        return;
+      }
+      running = true;
+      try {
+        const status = await fns.current.cardStatus(cardId);
+        if (stop) return;
+        if (status === "PAID") {
+          stop = true;
+          setCard((c) => c && { ...c, paid: true });
+        } else if (status === "FAILED" || status === "EXPIRED") {
+          stop = true;
+          setCard(null); setBusy("");
+          setError(status === "EXPIRED" ? "Die Zahlung ist abgelaufen." : "Die Zahlung hat nicht geklappt.");
+        }
+      } finally {
+        running = false;
+      }
+    }, 2500);
+    return () => { stop = true; clearInterval(timer); };
+  }, [cardId, cardPaid]);
+
+  // Bezahlt: Verkauf buchen. Klappt das nicht (WLAN), bleibt die Zahlung stehen und kann erneut gebucht werden.
+  const [booking, setBooking] = useState(false);
+  const book = async () => {
+    setBooking(true);
+    const message = await pay("karte", card.id);
+    setBooking(false);
+    if (message) setError(message);
+  };
+  useEffect(() => { if (cardPaid) book(); }, [cardPaid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Screen>
       <TopBar title="Kassieren" onBack={busy ? null : onBack} />
+      {card ? (
+        <main className="flex-1 p-4 flex flex-col items-center justify-center gap-4 text-center">
+          <strong className="text-4xl tabular-nums">{formatEuro(total)}</strong>
+          {card.paid ? (
+            <>
+              <p role="status" className="m-0 text-lg font-semibold text-emerald-600">Bezahlt</p>
+              {error
+                ? <p role="alert" className="m-0 p-3 rounded-lg bg-red-100 text-red-800 text-sm">{error}</p>
+                : <p className="m-0 text-slate-500 dark:text-slate-400">Verkauf wird gespeichert…</p>}
+              {error && <button type="button" className={`${PRIMARY} max-w-xs`} disabled={booking} onClick={book}>Erneut speichern</button>}
+            </>
+          ) : (
+            <>
+              {card.qr
+                ? (<>
+                    <img src={card.qr} alt="QR-Code zum Bezahlen" className="w-64 h-64 max-w-full bg-white p-2 rounded-xl" />
+                    <p className="m-0 text-slate-500 dark:text-slate-400">Der Gast scannt den Code mit dem Handy und bezahlt.</p>
+                  </>)
+                : <p className="m-0 text-lg">Bitte Karte am Kartenlesegerät vorhalten.</p>}
+              <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Warte auf Zahlung…</p>
+              <button type="button" onClick={abortCard} className={`${BIG} max-w-xs bg-slate-200 dark:bg-slate-700 text-inherit`}>Abbrechen</button>
+            </>
+          )}
+        </main>
+      ) : (
       <main className="flex-1 p-4 flex flex-col gap-4">
         <ul className="list-none m-0 p-0 divide-y divide-slate-200 dark:divide-slate-800">
           {lines.map((l) => (
@@ -305,16 +465,26 @@ function Pay({ lines, total, onChange, onBack, onPay }) {
             )}
           </div>
         )}
+        {choose && (
+          <div className="grid grid-cols-2 gap-2">
+            {cardTypes.map((t) => (
+              <button key={t} type="button" onClick={() => startKarte(t)} className="min-h-14 rounded-xl border-2 border-blue-600 bg-blue-50 dark:bg-blue-950 text-inherit font-semibold">
+                {t === "terminal" ? "Am Kartenleser" : "QR-Code"}
+              </button>
+            ))}
+          </div>
+        )}
         {error && <p role="alert" className="m-0 p-3 rounded-lg bg-red-100 text-red-800 text-sm">{error}</p>}
       </main>
-      <footer className="sticky bottom-0 grid grid-cols-2 gap-2 p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800">
-        <button type="button" disabled={!!busy} onClick={() => pay("karte")} className={`${BIG} bg-slate-200 dark:bg-slate-700 text-inherit`}>
-          {busy === "karte" ? "Speichere…" : "Karte"}
+      )}
+      {!card && <footer className="sticky bottom-0 grid grid-cols-2 gap-2 p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800">
+        <button type="button" disabled={!!busy} onClick={onKarte} className={`${BIG} bg-slate-200 dark:bg-slate-700 text-inherit`}>
+          {busy === "karte" ? (cardTypes.length ? "Starte…" : "Speichere…") : "Karte"}
         </button>
         <button type="button" disabled={!!busy} onClick={() => pay("bar")} className={`${BIG} bg-emerald-600 text-white`}>
           {busy === "bar" ? "Speichere…" : "Bar"}
         </button>
-      </footer>
+      </footer>}
     </Screen>
   );
 }

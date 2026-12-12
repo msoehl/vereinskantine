@@ -366,15 +366,21 @@ def sync_articles_from_vereinsflieger(db: Session) -> int:
         salestax = number(current.get("salestax"))
         if salestax is None:
             salestax = 7
+        # Zweiter Preis desselben Artikels in Vereinsflieger = Gastpreis. Gibt es nur einen Preis,
+        # bleibt ein von Hand eingetragener Gastpreis erhalten.
+        guest = vereinsflieger.guest_price_entry(art.get("prices"))
+        guest_price = number(guest["unitprice"]) if guest else None
         existing = db.query(Product).filter_by(name=name).first()
         if existing:
             existing.price = price  # type: ignore[assignment]
+            if guest_price is not None:
+                existing.guest_price = guest_price  # type: ignore[assignment]
             existing.category = category  # type: ignore[assignment]
             existing.vereinsflieger_articleid = art.get("articleid")  # type: ignore[assignment]
             existing.salestax = salestax  # type: ignore[assignment]
         else:
             existing = Product(name=name, price=price, category=category, salestax=salestax,
-                               vereinsflieger_articleid=art.get("articleid"))
+                               guest_price=guest_price, vereinsflieger_articleid=art.get("articleid"))
             db.add(existing)
             db.flush()  # doppelte Bezeichnung in der Liste → beim zweiten Mal aktualisieren
         if with_stock:

@@ -13,13 +13,16 @@ import io
 import logging
 import re
 import secrets
+import threading
+import time
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, Response
+from fastapi import Depends, Header, HTTPException, Request, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
+import schemas
 from database import get_db
 from models import get_local_now
 from phonelink import qr_link
@@ -37,6 +40,10 @@ _MAX_AMOUNT = 999
 _MAX_PRICE_CENTS = 100_000
 _MAX_STOCK = 100_000
 _CLIENT_ID = re.compile(r"[A-Za-z0-9\-]{8,64}")
+
+# SumUp-Zahlungen, die vom Handy angestoßen wurden: checkout_id → Veranstaltung, Betrag, Art, benutzt
+_checkouts: dict = {}
+_checkouts_lock = threading.Lock()
 
 
 def _cents(value) -> int:
@@ -132,6 +139,20 @@ def _event_out(event: models.Event) -> dict:
     }
 
 
+def _new_code(db: Session) -> str:
+    """Sechsstelliger Code, unter den offenen Veranstaltungen eindeutig."""
+    used = {c for (c,) in db.query(models.Event.code).filter(models.Event.closed_at.is_(None)).all() if c}
+    while True:
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        if code not in used:
+            return code
+
+
+_join_failures: dict = {}  # IP → Zeitpunkte falscher Codes, bremst das Durchprobieren
+_JOIN_MAX_FAILURES = 8
+_JOIN_WINDOW_SECONDS = 600
+
+
 def register(app, ctx) -> None:
 
     def require_enabled() -> None:
@@ -172,7 +193,7 @@ def register(app, ctx) -> None:
     @app.post("/events")
     def create_event(data: dict, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
         require_enabled()
-        event = models.Event(name=clean_name(data.get("name")), token=secrets.token_urlsafe(18),
+        event = models.Event(name=clean_name(data.get("name")), token=secrets.token_urlsafe(18), code=_new_code(db),
                              created_at=get_local_now(), track_stock=data.get("track_stock") is True)
         source = str(data.get("source") or "")
         if source == "products":
@@ -248,6 +269,7 @@ def register(app, ctx) -> None:
         if event.closed_at:
             event.closed_at = None
             event.token = secrets.token_urlsafe(18)  # alte QR-Codes bleiben ungültig
+            event.code = _new_code(db)
             db.commit()
             ctx.log_activity(db, "update", "event", event.id, event.name, f'Veranstaltung "{event.name}" wieder geöffnet', user=user)
         return _event_out(event)
@@ -257,6 +279,7 @@ def register(app, ctx) -> None:
         require_enabled()
         event = get_event(db, event_id)
         event.token = secrets.token_urlsafe(18)
+        event.code = _new_code(db)
         db.commit()
         ctx.log_activity(db, "update", "event", event.id, event.name, f'Veranstaltung "{event.name}": neuer Zugang für Handys', user=user)
         return {"status": "ok"}
@@ -280,7 +303,10 @@ def register(app, ctx) -> None:
         event = get_event(db, event_id)
         if event.closed_at:
             raise HTTPException(status_code=400, detail="Die Veranstaltung ist beendet")
-        return qr_link(origin, f"/fest#{event.token}")
+        if not event.code:  # Veranstaltungen von vor dem Code bekommen ihn beim ersten Öffnen
+            event.code = _new_code(db)
+            db.commit()
+        return {**qr_link(origin, f"/fest#{event.token}"), "code": event.code}
 
     @app.get("/events/{event_id}/export")
     def export_event(event_id: int, _: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
@@ -343,10 +369,100 @@ def register(app, ctx) -> None:
             "sales": [_sale_out(s) for s in sales[:20]],
         }
 
+    # ── Kartenzahlung über SumUp (wie an der Kasse) ──
+
+    def card_types() -> list:
+        """Welche SumUp-Wege das Handy anbieten darf. Leer: Karte wird nur von Hand verbucht."""
+        settings = ctx.read_settings()
+        if not settings.get("sumup_enabled"):
+            return []
+        return [t for t, key in (("terminal", "sumup_terminal_enabled"), ("web", "sumup_checkout_enabled"))
+                if settings.get(key)]
+
+    def build_lines(event: models.Event, rows) -> tuple:
+        if not isinstance(rows, list) or not 0 < len(rows) <= _MAX_LINES:
+            raise HTTPException(status_code=400, detail="Der Warenkorb ist leer")
+        items = {i.id: i for i in event.items}
+        lines = []
+        for row in rows:
+            item_id = row.get("item_id") if isinstance(row, dict) else None
+            amount = row.get("amount") if isinstance(row, dict) else None
+            if type(amount) is not int or not 0 < amount <= _MAX_AMOUNT:
+                raise HTTPException(status_code=400, detail="Ungültige Anzahl")
+            item = items.get(item_id) if type(item_id) is int else None
+            if not item:
+                raise HTTPException(status_code=409, detail="Die Preisliste wurde geändert. Bitte Warenkorb prüfen.")
+            lines.append(models.EventSaleLine(item_id=item.id, name=item.name, price_cents=item.price_cents, amount=amount))
+        return lines, sum(l.price_cents * l.amount for l in lines)
+
+    @app.post("/fest-api/checkout")
+    def phone_checkout(data: dict, event: models.Event = Depends(event_by_token)):
+        kind = data.get("type")
+        if kind not in card_types():
+            raise HTTPException(status_code=400, detail="Diese Kartenzahlung ist nicht aktiviert")
+        _, total = build_lines(event, data.get("lines"))
+        if _cents_or_none(data.get("total")) != total:
+            raise HTTPException(status_code=409, detail="Die Preise wurden geändert. Bitte Betrag prüfen.")
+        checkout = ctx.sumup_create(schemas.SumupCheckoutIn(
+            amount=total / 100, type=kind, description=f"{event.name}"[:100]))
+        cid = checkout.get("checkout_id")
+        if not cid:
+            raise HTTPException(status_code=502, detail="SumUp hat keine Zahlung angelegt")
+        with _checkouts_lock:
+            # Alte Einträge verwerfen, damit die Liste nicht wächst
+            for old in [k for k, v in _checkouts.items() if time.time() - v["at"] > 6 * 3600]:
+                del _checkouts[old]
+            _checkouts[cid] = {"event": event.id, "total": total, "type": kind, "at": time.time(), "used": False}
+        return checkout
+
+    def own_checkout(event: models.Event, checkout_id: str) -> dict:
+        info = _checkouts.get(checkout_id)
+        if not info or info["event"] != event.id:
+            raise HTTPException(status_code=404, detail="Zahlung nicht gefunden")
+        return info
+
+    @app.get("/fest-api/checkout/{checkout_id}/status")
+    def phone_checkout_status(checkout_id: str, event: models.Event = Depends(event_by_token)):
+        info = own_checkout(event, checkout_id)
+        try:
+            return {"status": ctx.sumup_status(checkout_id, info["type"])}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=502, detail="SumUp antwortet nicht")
+
+    @app.post("/fest-api/checkout/{checkout_id}/cancel")
+    def phone_checkout_cancel(checkout_id: str, event: models.Event = Depends(event_by_token)):
+        info = own_checkout(event, checkout_id)
+        if info["type"] == "terminal":
+            try:
+                ctx.sumup_terminate()
+            except Exception:
+                raise HTTPException(status_code=502, detail="Das Kartenlesegerät antwortet nicht")
+        return {"ok": True}
+
+    @app.post("/fest-api/join")
+    def phone_join(data: dict, request: Request, db: Session = Depends(get_db)):
+        """Anmeldung mit dem Code der Veranstaltung. Gibt den Zugang zurück, den das Handy sich merkt."""
+        if not ctx.read_settings().get("event_enabled"):
+            raise HTTPException(status_code=404, detail="Veranstaltungen sind nicht aktiviert")
+        ip = request.client.host if request.client else ""
+        now = time.time()
+        recent = [t for t in _join_failures.get(ip, []) if now - t < _JOIN_WINDOW_SECONDS]
+        if len(recent) >= _JOIN_MAX_FAILURES:
+            raise HTTPException(status_code=429, detail="Zu viele falsche Codes. Bitte in ein paar Minuten noch einmal versuchen.")
+        code = "".join(ch for ch in str(data.get("code") or "") if ch.isdigit())
+        event = db.query(models.Event).filter(models.Event.code == code, models.Event.closed_at.is_(None)).first() if len(code) == 6 else None
+        if not event:
+            _join_failures[ip] = recent + [now]
+            raise HTTPException(status_code=404, detail="Dieser Code gehört zu keiner offenen Veranstaltung")
+        _join_failures.pop(ip, None)
+        return {"token": event.token}
+
     @app.get("/fest-api/state")
     def phone_state(event: models.Event = Depends(event_by_token)):
         return {"name": event.name, "club": str(ctx.read_settings().get("club_name") or ""),
-                "items": _items_out(event)}
+                "items": _items_out(event), "card": card_types()}
 
     @app.get("/fest-api/sales")
     def phone_sales(cashier: str, event: models.Event = Depends(event_by_token), db: Session = Depends(get_db)):
@@ -373,29 +489,31 @@ def register(app, ctx) -> None:
         if sale:
             return _sale_out(sale)
 
-        rows = data.get("lines")
-        if not isinstance(rows, list) or not 0 < len(rows) <= _MAX_LINES:
-            raise HTTPException(status_code=400, detail="Der Warenkorb ist leer")
-        items = {i.id: i for i in event.items}
-        lines = []
-        for row in rows:
-            item_id = row.get("item_id") if isinstance(row, dict) else None
-            amount = row.get("amount") if isinstance(row, dict) else None
-            if type(amount) is not int or not 0 < amount <= _MAX_AMOUNT:
-                raise HTTPException(status_code=400, detail="Ungültige Anzahl")
-            item = items.get(item_id) if type(item_id) is int else None
-            if not item:
-                raise HTTPException(status_code=409, detail="Die Preisliste wurde geändert. Bitte Warenkorb prüfen.")
-            lines.append(models.EventSaleLine(item_id=item.id, name=item.name, price_cents=item.price_cents, amount=amount))
-        total = sum(l.price_cents * l.amount for l in lines)
+        lines, total = build_lines(event, data.get("lines"))
         # Das Handy zeigt sonst einen anderen Betrag an, als gebucht wird
         if _cents_or_none(data.get("total")) != total:
             raise HTTPException(status_code=409, detail="Die Preise wurden geändert. Bitte Betrag prüfen.")
+        checkout_id = str(data.get("checkout_id") or "")
+        if payment == "karte" and card_types():
+            # Mit SumUp wird Karte nur gebucht, wenn SumUp „bezahlt“ meldet
+            info = own_checkout(event, checkout_id)
+            if info["total"] != total:
+                raise HTTPException(status_code=409, detail="Der Betrag passt nicht zur Zahlung.")
+            if info["used"]:
+                raise HTTPException(status_code=409, detail="Diese Zahlung wurde schon verbucht.")
+            try:
+                paid = ctx.sumup_status(checkout_id, info["type"]) == "PAID"
+            except Exception:
+                raise HTTPException(status_code=502, detail="SumUp antwortet nicht")
+            if not paid:
+                raise HTTPException(status_code=402, detail="Die Zahlung ist noch nicht bestätigt.")
         sale = models.EventSale(event_id=event.id, client_id=client_id, cashier=cashier, payment=payment,
                                 total_cents=total, timestamp=get_local_now(), lines=lines)
         db.add(sale)
         try:
             db.commit()
+            if checkout_id in _checkouts:
+                _checkouts[checkout_id]["used"] = True
         except IntegrityError:  # derselbe Verkauf kam gleichzeitig zweimal an
             db.rollback()
             sale = existing()

@@ -338,13 +338,16 @@ function Phones({ event, showToast }) {
   };
 
   return (
-    <SectionCard title="Handys verbinden" description="Helfer scannen den Code mit der Handy-Kamera, geben ihren Namen ein und können kassieren. Das Handy muss im selben WLAN sein wie die Kantine.">
+    <SectionCard title="Handys verbinden" description="Helfer öffnen die Seite /fest auf dem Handy und melden sich mit dem Code an, oder sie scannen den QR-Code mit der Kamera. Dann geben sie ihren Namen ein und können kassieren. Das Handy muss im selben WLAN sein wie die Kantine.">
       {!event.items.length && <p role="alert" className="text-sm text-amber-600 mt-0">Die Preisliste ist noch leer.</p>}
       {qr && (
         <div className="flex flex-col items-start gap-3">
           {!qr.reachable && <p role="alert" className="text-sm text-red-500 m-0">Der Rechner ist in keinem Netzwerk. Handys können ihn so nicht erreichen.</p>}
           <img src={qr.qr_image} alt="QR-Code für die Handy-Kasse" className="w-56 max-w-full rounded-lg bg-white" />
           <a href={qr.url} target="_blank" rel="noreferrer" className="text-sm text-blue-600 dark:text-blue-400 underline break-all">{qr.url}</a>
+          {qr.code && (
+            <p className="m-0 text-sm">Code zum Anmelden: <strong className="text-2xl tracking-widest font-mono">{qr.code}</strong></p>
+          )}
           <p className="text-xs text-slate-400 m-0 max-w-md">Wer diesen Code hat, kann für diese Veranstaltung Verkäufe buchen. Beim Beenden wird er ungültig.</p>
           <Button variant="secondary" size="sm" onClick={renew}>Neuen Zugang erzeugen</Button>
         </div>

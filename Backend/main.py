@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 import copy
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse, HTMLResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from starlette.background import BackgroundTask
@@ -354,12 +354,15 @@ def _migrate_db(db: Session):
         "ALTER TABLE vouchers ADD COLUMN vf_error TEXT",
         "ALTER TABLE vouchers ADD COLUMN redeemed_by TEXT",
         "ALTER TABLE vouchers ADD COLUMN valid_years INTEGER",
+        "ALTER TABLE vouchers ADD COLUMN zipcode TEXT",
+        "ALTER TABLE vouchers ADD COLUMN town TEXT",
         "ALTER TABLE users ADD COLUMN email TEXT",
         "ALTER TABLE users ADD COLUMN mail_lowbalance BOOLEAN NOT NULL DEFAULT 1",
         "ALTER TABLE users ADD COLUMN mail_statement BOOLEAN NOT NULL DEFAULT 1",
         "ALTER TABLE users ADD COLUMN lowbalance_warned BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN statement_month TEXT",
         "ALTER TABLE events ADD COLUMN track_stock BOOLEAN NOT NULL DEFAULT 0",
+        "ALTER TABLE events ADD COLUMN code TEXT",
         "ALTER TABLE event_items ADD COLUMN stock INTEGER",
         "ALTER TABLE event_sale_lines ADD COLUMN item_id INTEGER",
     ]
@@ -680,6 +683,22 @@ async def serve_logo():
 @app.get("/manifest.webmanifest")
 async def serve_manifest():
     return FileResponse(os.path.join(web_path, "manifest.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
+_PHONE_MANIFESTS = {"/tanken": "/manifest-tanken.webmanifest", "/fest": "/manifest-fest.webmanifest"}
+
+@app.get("/manifest-tanken.webmanifest")
+async def serve_manifest_tanken():
+    return FileResponse(os.path.join(web_path, "manifest-tanken.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
+@app.get("/manifest-fest.webmanifest")
+async def serve_manifest_fest():
+    return FileResponse(os.path.join(web_path, "manifest-fest.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
+@app.get("/icon-{page}-{size}.png")
+async def serve_phone_icon(page: str, size: int):
+    if page not in ("fest", "tanken") or size not in (180, 512):
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(os.path.join(web_path, f"icon-{page}-{size}.png"), media_type="image/png")
 
 @app.get("/apple-touch-icon.png")
 async def serve_apple_touch_icon():
@@ -3173,6 +3192,7 @@ _feature_context = SimpleNamespace(
     demo_mode=_DEMO_MODE,
     sumup_create=lambda body: sumup_create_checkout(body, None),
     sumup_status=lambda checkout_id, ptype: sumup_checkout_status(checkout_id, ptype, None)["status"],
+    sumup_terminate=lambda: sumup_terminate_terminal(None),
     migrate_database=_migrate_restored_database,
     logout_all=_logout_all,
     kontoauszug=lambda user_id, month, db: get_kontoauszug(user_id=user_id, month=month, db=db, _=""),
@@ -3204,5 +3224,15 @@ vf_queue.register(app, _feature_context, _refresh_vf_stock)
 async def serve_spa(full_path: str):
     index_path = os.path.join(web_path, "index.html")
     if os.path.exists(index_path):
+        # Handy-Seiten brauchen ihr Manifest schon im ausgelieferten HTML, sonst startet "Zum Home-Bildschirm" die Kasse
+        manifest = _PHONE_MANIFESTS.get("/" + full_path.strip("/"))
+        if manifest:
+            with open(index_path, encoding="utf-8") as f:
+                html = f.read().replace('href="/manifest.webmanifest"', f'href="{manifest}"')
+            html = html.replace('href="/apple-touch-icon.png"', f'href="/icon-{full_path.strip("/")}-180.png"')
+            html = html.replace('name="apple-mobile-web-app-title" content="Kantine"', f'name="apple-mobile-web-app-title" content="{"Fest" if manifest.endswith("fest.webmanifest") else "Tanken"}"')
+            # "black" statt "black-translucent": Die Seite beginnt unter der Statusleiste und läuft nicht darunter
+            html = html.replace('name="apple-mobile-web-app-status-bar-style" content="black-translucent"', 'name="apple-mobile-web-app-status-bar-style" content="black"')
+            return HTMLResponse(html, headers=_INDEX_HEADERS)
         return FileResponse(index_path, headers=_INDEX_HEADERS)
     raise HTTPException(status_code=404, detail="Not found")

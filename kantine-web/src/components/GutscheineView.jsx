@@ -225,7 +225,7 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
                   <div className="min-w-0 max-sm:text-right">
                     <div>{v.buyer_name}</div>
                     {(v.recipient_name || v.guest_name) && <div className="text-xs text-slate-500">für {[v.recipient_name, v.guest_name].filter(Boolean).join(", ")}</div>}
-                    {(v.street || v.phone || v.email) && <div className="text-xs text-slate-500 break-words">{[v.street, v.phone, v.email].filter(Boolean).join(" · ")}</div>}
+                    {(v.street || v.zipcode || v.town || v.phone || v.email) && <div className="text-xs text-slate-500 break-words">{[v.street, [v.zipcode, v.town].filter(Boolean).join(" "), v.phone, v.email].filter(Boolean).join(" · ")}</div>}
                   </div>
                 </td>
                 <td data-label="Zahlung" className="text-sm">
@@ -289,13 +289,18 @@ const splitFields = (text) => [...new Set(text.split(",").map((f) => f.trim()).f
 const toPayload = (t) => ({
   name: t.name.trim(),
   price: num(t.price) || 0,
+  per_minute: t.per_minute === true,
+  height_pricing: t.height_pricing === true,
+  height_base: String(t.height_base).trim() === "" || Number.isNaN(num(t.height_base)) ? 500 : num(t.height_base),
+  height_step: num(t.height_step) || 0,
   fields: splitFields(t.fields),
   valid_years: Number(t.valid_years),
   template: t.template,
   layout: t.layout,
 });
 const toForm = (t) => ({
-  name: t.name || "", price: t.price ? String(t.price).replace(".", ",") : "",
+  name: t.name || "", price: t.price ? String(t.price).replace(".", ",") : "", per_minute: t.per_minute === true,
+  height_pricing: t.height_pricing === true, height_base: String(t.height_base ?? 500), height_step: t.height_step ? String(t.height_step).replace(".", ",") : "",
   fields: (t.fields || []).join(", "), valid_years: t.valid_years ?? 3, template: t.template || "", layout: { ...LAYOUT, ...(t.layout || {}) },
 });
 
@@ -360,9 +365,27 @@ function VoucherTypes({ showToast }) {
           <fieldset key={i} className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 m-0 min-w-0 flex flex-col gap-3">
             <div className="flex items-end gap-2">
               <div className="flex-1 min-w-0"><FieldLabel>Name</FieldLabel><input aria-label="Name der Gutscheinart" placeholder="z. B. Schnupperflug 30 min" maxLength={60} style={{ width: "100%", margin: 0 }} value={t.name} onChange={(e) => change(i, { name: e.target.value })} /></div>
-              <div><FieldLabel>Preis €</FieldLabel><input aria-label="Preis" inputMode="decimal" style={{ width: 90, margin: 0 }} value={t.price} onChange={(e) => change(i, { price: e.target.value })} /></div>
+              <div><FieldLabel>{t.per_minute ? "Preis € / Min." : "Preis €"}</FieldLabel><input aria-label="Preis" inputMode="decimal" style={{ width: 90, margin: 0 }} value={t.price} onChange={(e) => change(i, { price: e.target.value })} /></div>
               <IconButton icon={Trash2} label={`Gutscheinart ${t.name || i + 1} entfernen`} danger onClick={() => setTypes((l) => l.filter((_, j) => j !== i))} />
             </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" style={{ margin: 0, width: 18, height: 18 }} checked={!!t.per_minute} onChange={(e) => change(i, { per_minute: e.target.checked })} />
+              Preis pro Flugminute (die Kasse gibt die Minuten ein, Wert = Minuten × Preis)
+            </label>
+            {!t.per_minute && (
+              <div className="flex flex-col gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" style={{ margin: 0, width: 18, height: 18 }} checked={!!t.height_pricing} onChange={(e) => change(i, { height_pricing: e.target.checked })} />
+                  Preis nach Ausklinkhöhe (Grundpreis bis zur Grundhöhe, darüber Zuschlag)
+                </label>
+                {t.height_pricing && (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div><FieldLabel>Grundhöhe (m)</FieldLabel><input aria-label="Grundhöhe in Metern" inputMode="numeric" style={{ width: 90, margin: 0 }} value={t.height_base} onChange={(e) => change(i, { height_base: e.target.value })} /></div>
+                    <div><FieldLabel>Zuschlag € je angefangene 100 m</FieldLabel><input aria-label="Zuschlag je 100 m" inputMode="decimal" style={{ width: 90, margin: 0 }} value={t.height_step} onChange={(e) => change(i, { height_step: e.target.value })} /></div>
+                  </div>
+                )}
+              </div>
+            )}
             <div><FieldLabel>Zusatzangaben (mit Komma getrennt, höchstens 6)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Fluggäste, Flugminuten" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
             <div>
               <FieldLabel>Gültigkeit</FieldLabel>

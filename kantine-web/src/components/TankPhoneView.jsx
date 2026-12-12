@@ -1,8 +1,9 @@
 /* Tanken mit dem eigenen Handy (/tanken). Der Zugang kommt aus dem QR-Code an der Tanksäule.
    Das Handy merkt sich Pilot und Flugzeug; gespeichert wird erst nach Eingabe des PINs. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera } from "lucide-react";
+import { Camera, Fuel, QrCode } from "lucide-react";
 import { readMeter } from "../lib/meterOcr";
+import QrScan from "./QrScan";
 import { AircraftPicker, Flash, Message, PinDialog, S, T, btn, euro } from "./terminal/common";
 
 const TOKEN_KEY = "tankToken";
@@ -24,7 +25,45 @@ function stored(key) {
 }
 
 const EMPTY = { fuel: "", liters: "", counter: "", price: "" };
-const BIG_INPUT = { ...S.input, height: 56, fontSize: 24, fontWeight: 700 };
+/* Handy-Darstellung: größere Felder mit sichtbarem Rand, Karten mit feiner Linie, Auswahlknöpfe mit klarem Unterschied */
+const LINE2 = "#475569";
+const FIELD = { ...S.input, height: 56, borderRadius: 12, background: "#0b1220", border: `1px solid ${LINE2}`, fontSize: 18 };
+const BIG_INPUT = { ...FIELD, height: 68, fontSize: 30, fontWeight: 700, paddingRight: 44 };
+const CARD = { ...S.card, borderRadius: 16, padding: 18, marginBottom: 14, border: "1px solid #2b3a52" };
+const choice = (active, color = T.blue) => ({
+  ...btn(active, color), minHeight: 54, borderRadius: 12, fontSize: 17,
+  border: `2px solid ${active ? color : LINE2}`, background: active ? color : "#273449",
+});
+const LOGO = { width: 72, height: 72, borderRadius: 20, background: `linear-gradient(135deg, #3b82f6, #1e40af)`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" };
+
+function Unit({ children: unit, ...rest }) {
+  return <span style={{ position: "absolute", right: 14, top: 0, bottom: 0, display: "flex", alignItems: "center", color: T.muted, fontSize: 18, pointerEvents: "none" }} {...rest}>{unit}</span>;
+}
+
+/* Anmeldung per Foto vom QR-Code an der Tanksäule. So braucht die Homescreen-App keinen Schlüssel in der Adresse. */
+function ScanLogin({ notice, onToken }) {
+  const [error, setError] = useState("");
+
+  const scanned = (text) => {
+    const token = text.includes("#") ? text.slice(text.indexOf("#") + 1) : "";
+    if (token) onToken(token);
+    else setError("Das ist kein QR-Code der Tanksäule.");
+  };
+
+  return (
+    <div style={{ ...S.page, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: 14 }}>
+      <div style={LOGO} aria-hidden="true"><Fuel size={38} /></div>
+      <h1 style={{ margin: 0, fontSize: 26 }}>Tanken</h1>
+      <p style={{ margin: 0, color: T.muted, fontSize: 17, maxWidth: 320, lineHeight: 1.4 }}>{notice}</p>
+      {error && <p role="alert" style={{ margin: 0, color: "#f87171", maxWidth: 320 }}>{error}</p>}
+      <QrScan onText={scanned} onError={setError}
+        style={{ ...btn(true), width: "100%", maxWidth: 320, minHeight: 60, fontSize: 18, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+        <QrCode size={22} aria-hidden="true" /> QR-Code scannen
+      </QrScan>
+      <p style={{ margin: 0, color: T.muted, fontSize: 14 }}>Den Code findest du an der Tanksäule.</p>
+    </div>
+  );
+}
 
 export default function TankPhoneView() {
   const [token, setToken] = useState(readToken);
@@ -65,6 +104,15 @@ export default function TankPhoneView() {
     }
   }, [api, token]);
 
+  // Die Seite ist immer dunkel. Ohne das bleiben Rand, Statusleiste und Bereich unter dem Inhalt hell (Body-Farbe).
+  useEffect(() => {
+    document.body.classList.add("dark");
+    const html = document.documentElement.style;
+    const before = html.background;
+    html.background = T.bg;
+    return () => { html.background = before; };
+  }, []);
+
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
@@ -75,8 +123,10 @@ export default function TankPhoneView() {
     return () => { window.removeEventListener("hashchange", onHash); document.removeEventListener("visibilitychange", onVisible); };
   }, [load]);
 
-  if (!token) return <Message>Scanne den QR-Code an der Tanksäule mit der Kamera deines Handys.</Message>;
-  if (problem === "invalid") return <Message>Dieser QR-Code ist nicht mehr gültig. Scanne den aktuellen Code an der Tanksäule.</Message>;
+  if (!token || problem === "invalid") {
+    const login = (t) => { localStorage.setItem(TOKEN_KEY, t); setData(null); setProblem(""); setToken(t); };
+    return <ScanLogin onToken={login} notice={token ? "Dieser QR-Code ist nicht mehr gültig. Scanne den aktuellen Code an der Tanksäule." : "Scanne den QR-Code an der Tanksäule."} />;
+  }
   if (!data) {
     return problem
       ? <Message>Keine Verbindung. Bist du im Vereins-WLAN? <button type="button" style={{ ...btn(true), display: "block", marginTop: 12 }} onClick={load}>Erneut versuchen</button></Message>
@@ -203,13 +253,19 @@ export default function TankPhoneView() {
     <div style={S.page}>
       <div style={{ ...S.inner, maxWidth: 480 }}>
         <Flash flash={flash} onClose={() => setFlash(null)} />
-        <h1 style={{ margin: "0 0 12px", fontSize: 20 }}>Tanken · {data.club}</h1>
+        <header style={{ position: "sticky", top: 0, zIndex: 10, display: "flex", alignItems: "center", gap: 12, margin: "0 -12px 14px", padding: "max(8px, env(safe-area-inset-top)) 16px 10px", background: T.bg, borderBottom: "1px solid #1e293b" }}>
+          <div style={{ ...LOGO, width: 46, height: 46, borderRadius: 14 }} aria-hidden="true"><Fuel size={26} /></div>
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ margin: 0, fontSize: 22, lineHeight: 1.1 }}>Tanken</h1>
+            {data.club && <div style={{ color: T.muted, fontSize: 14, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{data.club}</div>}
+          </div>
+        </header>
 
-        <section style={S.card}>
+        <section style={CARD}>
           <h2 style={S.h}>Flugzeug</h2>
           <AircraftPicker aircraft={list} selectedId={aircraft?.id} minWidth={110}
             onPick={(a) => { setOther(false); setAcId(a.id); setForm(EMPTY); setScan(null); }}
-            extra={<button type="button" aria-pressed={other} style={btn(other)} onClick={() => { setOther(true); setForm(EMPTY); setScan(null); }}>Anderes</button>} />
+            extra={<button type="button" aria-pressed={other} style={choice(other)} onClick={() => { setOther(true); setForm(EMPTY); setScan(null); }}>Anderes</button>} />
           {other && (
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
               <input style={{ ...S.input, flex: 1 }} aria-label="Kennzeichen" placeholder="Kennzeichen, z. B. D-EABC" maxLength={20} autoFocus
@@ -223,11 +279,11 @@ export default function TankPhoneView() {
         </section>
 
         {data.fuel_types.length > 1 && (
-          <section style={S.card}>
+          <section style={CARD}>
             <h2 style={S.h}>Kraftstoff</h2>
             <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
               {data.fuel_types.map((f) => (
-                <button key={f.name} type="button" aria-pressed={fuel?.name === f.name} style={btn(fuel?.name === f.name, T.amber)}
+                <button key={f.name} type="button" aria-pressed={fuel?.name === f.name} style={choice(fuel?.name === f.name, T.amber)}
                   onClick={() => { set({ ...EMPTY, fuel: f.name }); setScan(null); }}>
                   {f.name}
                 </button>
@@ -236,15 +292,18 @@ export default function TankPhoneView() {
           </section>
         )}
 
-        <section style={S.card}>
+        <section style={CARD}>
           <h2 style={S.h}>Menge</h2>
           <label style={{ display: "block" }}>
             <span style={S.label}>Liter</span>
-            <input style={BIG_INPUT} inputMode="decimal" value={form.liters} onChange={(e) => onLiters(e.target.value)} />
+            <div style={{ position: "relative" }}>
+              <input style={BIG_INPUT} inputMode="decimal" placeholder="0" value={form.liters} onChange={(e) => onLiters(e.target.value)} />
+              <Unit>l</Unit>
+            </div>
           </label>
           <label style={{ display: "block", marginTop: 10 }}>
             <span style={S.label}>oder Zählerstand nach dem Tanken{lastCounter != null ? ` (vorher ${fmt(lastCounter)})` : " (freiwillig)"}</span>
-            <input style={S.input} inputMode="decimal" value={form.counter} onChange={(e) => { onCounter(e.target.value); setScan(null); }} />
+            <input style={FIELD} inputMode="decimal" value={form.counter} onChange={(e) => { onCounter(e.target.value); setScan(null); }} />
           </label>
           <button type="button" disabled={!fuel || scan?.busy} onClick={() => camera.current.click()}
             style={{ ...btn(false), width: "100%", marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, opacity: !fuel || scan?.busy ? 0.45 : 1 }}>
@@ -256,16 +315,13 @@ export default function TankPhoneView() {
           {fuel && fixedPrice === null && (
             <label style={{ display: "block", marginTop: 10 }}>
               <span style={S.label}>€ pro Liter</span>
-              <input style={S.input} inputMode="decimal" value={form.price} onChange={(e) => set({ price: digits(e.target.value) })} />
+              <input style={FIELD} inputMode="decimal" value={form.price} onChange={(e) => set({ price: digits(e.target.value) })} />
             </label>
           )}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 12 }}>
-            <span style={{ color: T.muted, fontSize: 14 }}>{fixedPrice !== null ? `${fuel.name} · ${fmt(fixedPrice)} €/l` : ""}</span>
-            <strong style={{ fontSize: 28 }} data-testid="total">{euro(total)}</strong>
-          </div>
+          {fixedPrice !== null && <p style={{ margin: "12px 0 0", color: T.muted, fontSize: 14 }}>{fuel.name} · {fmt(fixedPrice)} €/l</p>}
         </section>
 
-        <section style={S.card}>
+        <section style={CARD}>
           <h2 style={S.h}>Pilot</h2>
           {pilot ? (
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -277,11 +333,18 @@ export default function TankPhoneView() {
           )}
         </section>
 
-        <button type="button" disabled={!!missing} onClick={() => setPin({ error: "" })}
-          style={{ ...btn(true, T.green), width: "100%", minHeight: 60, fontSize: 20, opacity: missing ? 0.45 : 1 }}>
-          Speichern
-        </button>
-        {missing && <p style={{ ...S.hint, textAlign: "center", margin: "6px 0 0" }}>Noch offen: {missing}</p>}
+        <div style={{ height: 96 }} aria-hidden="true" />
+      </div>
+
+      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20, background: `linear-gradient(to top, ${T.bg} 70%, transparent)`, padding: "18px 12px max(12px, env(safe-area-inset-bottom))", boxSizing: "border-box" }}>
+        <div style={{ maxWidth: 480, margin: "0 auto" }}>
+          <button type="button" disabled={!!missing} onClick={() => setPin({ error: "" })}
+            style={{ width: "100%", minHeight: 64, borderRadius: 16, border: 0, fontSize: 19, fontWeight: 700, color: missing ? T.muted : "#fff",
+              background: missing ? "#273449" : T.green, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", boxShadow: missing ? "none" : "0 6px 20px rgba(21,128,61,.35)" }}>
+            <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: missing ? 16 : 19 }}>{missing ? `Noch offen: ${missing}` : "Speichern"}</span>
+            <strong style={{ fontSize: 22, whiteSpace: "nowrap", marginLeft: 12, color: missing ? "#e2e8f0" : "#fff" }} data-testid="total">{euro(total)}</strong>
+          </button>
+        </div>
       </div>
 
       {pin && <PinDialog name={pilot.username} error={pin.error} onSubmit={(code) => save(code)} onCancel={() => setPin(null)} />}

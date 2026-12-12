@@ -272,9 +272,36 @@ def render_png(v: dict, club_name: str = "", template: Optional[dict] = None) ->
     return buf.getvalue()
 
 
+def _pdf_lossless(img: Image.Image, width_mm: float = 210) -> bytes:
+    """Einseitiges PDF mit dem Bild als Flate-Stream. Pillow würde RGB als JPEG ablegen, das macht Linien und Schrift unscharf."""
+    import zlib
+    img = img.convert("RGB")
+    w_pt = width_mm / 25.4 * 72
+    h_pt = w_pt * img.height / img.width
+    data = zlib.compress(img.tobytes(), 9)
+    content = f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q".encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt:.2f} {h_pt:.2f}] /Contents 4 0 R "
+        f"/Resources << /XObject << /Im0 5 0 R >> >> >>".encode(),
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        f"<< /Type /XObject /Subtype /Image /Width {img.width} /Height {img.height} /ColorSpace /DeviceRGB "
+        f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for n, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{n} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
 def render_pdf(v: dict, club_name: str = "", template: Optional[dict] = None) -> bytes:
     """PDF in Seitenbreite 210 mm (A5 quer bzw. A4 hochkant), unabhängig von der Pixelgröße des Hintergrunds."""
-    buf = io.BytesIO()
-    img = _render(v, club_name, template)
-    img.save(buf, format="PDF", resolution=img.width / (210 / 25.4))
-    return buf.getvalue()
+    return _pdf_lossless(_render(v, club_name, template))

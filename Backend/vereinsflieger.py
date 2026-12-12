@@ -79,25 +79,50 @@ def send_sale(accesstoken: str, fields: dict) -> Optional[str]:
         return str(e)
 
 
-def current_price(prices, today: Optional[str] = None) -> Optional[dict]:
-    """Der heute gültige Eintrag aus der Preisliste eines Artikels. Gilt keiner, dann der zuletzt
-    gültige, bei nur künftigen Preisen der nächste. None, wenn es keinen Preis gibt."""
+def current_prices(prices, today: Optional[str] = None) -> list:
+    """Die heute gültigen Einträge aus der Preisliste eines Artikels, günstigster zuerst. Gilt keiner,
+    dann die des zuletzt gültigen, bei nur künftigen Preisen die des nächsten. Mehrere Einträge mit
+    gleichem Beginn (Mitglieder- und Gastpreis) kommen alle zurück. Leer, wenn es keinen Preis gibt."""
     today = today or datetime.now().date().isoformat()
     if isinstance(prices, dict):
         prices = list(prices.values())
     entries = [p for p in prices or [] if isinstance(p, dict) and p.get("unitprice") not in (None, "")]
     if not entries:
-        return None
+        return []
 
     def day(p: dict, key: str) -> str:
         value = str(p.get(key) or "")[:10]
         return "" if value.startswith("0000") else value
 
+    def price(p: dict) -> float:
+        try:
+            return float(str(p["unitprice"]).replace(",", "."))
+        except ValueError:
+            return 0.0
+
     started = [p for p in entries if day(p, "validfrom") <= today]
     valid = [p for p in started if not day(p, "validto") or day(p, "validto") >= today]
     if valid or started:
-        return max(valid or started, key=lambda p: day(p, "validfrom"))
-    return min(entries, key=lambda p: day(p, "validfrom"))
+        pool = valid or started
+        newest = max(day(p, "validfrom") for p in pool)
+    else:
+        pool = entries
+        newest = min(day(p, "validfrom") for p in pool)
+    return sorted((p for p in pool if day(p, "validfrom") == newest), key=price)
+
+
+def current_price(prices, today: Optional[str] = None) -> Optional[dict]:
+    """Der heute gültige Eintrag (bei mehreren gleichzeitigen der günstigste). None, wenn es keinen Preis gibt."""
+    found = current_prices(prices, today)
+    return found[0] if found else None
+
+
+def guest_price_entry(prices, today: Optional[str] = None) -> Optional[dict]:
+    """Zweiter, teurerer Preis desselben Artikels = Gastpreis. None, wenn es nur einen Preis gibt."""
+    found = current_prices(prices, today)
+    if len(found) > 1 and str(found[-1]["unitprice"]) != str(found[0]["unitprice"]):
+        return found[-1]
+    return None
 
 
 def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid, comment: str,

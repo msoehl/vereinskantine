@@ -1,0 +1,13 @@
+{
+  "name": "Tanken",
+  "short_name": "Tanken",
+  "start_url": "/tanken",
+  "scope": "/tanken",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icon-tanken-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-tanken-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

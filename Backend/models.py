@@ -163,6 +163,8 @@ class Voucher(Base):
     recipient_name  = Column(String, nullable=True)
     guest_name      = Column(String, nullable=True)
     street          = Column(String, nullable=True)
+    zipcode         = Column(String, nullable=True)
+    town            = Column(String, nullable=True)
     phone           = Column(String, nullable=True)
     email           = Column(String, nullable=True)                # Käufer
     recipient_email = Column(String, nullable=True)                # Beschenkter, bekommt das PDF ebenfalls
@@ -200,6 +202,7 @@ class Event(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String, nullable=False)
     token = Column(String, nullable=False, unique=True)
+    code = Column(String, nullable=True)  # kurzer Code zum Anmelden in der Handy-Kasse, ersetzt den QR-Code
     created_at = Column(DateTime, nullable=False)
     closed_at = Column(DateTime, nullable=True)
     track_stock = Column(Boolean, nullable=False, default=False)

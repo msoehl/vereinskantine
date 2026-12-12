@@ -158,6 +158,8 @@ export default function DashboardView() {
     { label: "Bestenliste",               active: !!settings.leaderboard_enabled },
     { label: "SumUp",                     active: !!settings.sumup_enabled },
     { label: "Veranstaltungen",           active: !!settings.event_enabled },
+    { label: "Gutscheine",                active: !!settings.voucher_enabled },
+    { label: "Tankstelle",                active: !!settings.fuel_enabled },
     ...(settings.vereinsflieger_enabled !== undefined
       ? [{ label: "Vereinsflieger",       active: !!settings.vereinsflieger_enabled }]
       : []),

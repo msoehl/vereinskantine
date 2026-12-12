@@ -6,16 +6,39 @@ import {
 } from "./terminal/common";
 import { readQrCode } from "../lib/qr";
 
-const EMPTY_FORM = { buyer_name: "", buyer_firstname: "", buyer_lastname: "", recipient_name: "", guest_name: "", street: "", phone: "", email: "", recipient_email: "" };
+const EMPTY_FORM = { buyer_name: "", buyer_firstname: "", buyer_lastname: "", recipient_name: "", guest_name: "", street: "", zipcode: "", town: "", phone: "", email: "", recipient_email: "" };
 const FIELDS = [
   ["buyer_name", "Käufer *", "text"], ["recipient_name", "Beschenkte Person", "text"], ["guest_name", "Name des Fluggasts", "text"],
-  ["street", "Straße", "text"], ["phone", "Telefon", "tel"], ["email", "E-Mail des Käufers", "email"],
+  ["street", "Straße", "text"], ["zipcode", "PLZ", "text"], ["town", "Ort", "text"], ["phone", "Telefon", "tel"], ["email", "E-Mail des Käufers", "email"],
   ["recipient_email", "E-Mail der beschenkten Person", "email"],
 ];
 // Vereinsflieger führt Vor- und Nachname getrennt
 const SPLIT_FIELDS = [["buyer_firstname", "Vorname Käufer", "text"], ["buyer_lastname", "Nachname Käufer *", "text"], ...FIELDS.slice(1)];
-const LIMITS = { buyer_firstname: 60, buyer_lastname: 60, phone: 50, email: 200, recipient_email: 200 };
+const LIMITS = { zipcode: 10, town: 80, buyer_firstname: 60, buyer_lastname: 60, phone: 50, email: 200, recipient_email: 200 };
 const PAY_TIMEOUT_MS = 180000;
+// Minutenpreis: Der Wert ist Flugminuten × Preis pro Minute (der Server rechnet nach)
+const MINUTES_FIELD = "Flugminuten";
+const minutesOf = (extra) => {
+  const text = String(extra[MINUTES_FIELD] || "").trim();
+  return /^\d+$/.test(text) && +text >= 1 && +text <= 600 ? +text : null;
+};
+// Höhenpreis: Grundpreis bis zur Grundhöhe, darüber je angefangene 100 m ein Zuschlag
+const HEIGHT_FIELD = "Ausklinkhöhe";
+const heightOf = (extra) => {
+  const m = String(extra[HEIGHT_FIELD] || "").trim().match(/^(\d{1,4})\s*m?$/i);
+  return m && +m[1] >= 1 && +m[1] <= 3000 ? +m[1] : null;
+};
+const totalOf = (type, extra) => {
+  if (type.per_minute) return Math.round((minutesOf(extra) || 0) * type.price * 100) / 100;
+  if (type.height_pricing) {
+    const over = Math.max(0, (heightOf(extra) || 0) - type.height_base);
+    return Math.round((type.price + Math.ceil(over / 100) * type.height_step) * 100) / 100;
+  }
+  return type.price;
+};
+const pricingNote = (type) => (type.height_pricing
+  ? `${euro(type.price)} bis ${type.height_base} m, darüber ${euro(type.height_step)} je angefangene 100 m`
+  : "");
 // Foto-Knopf nur auf Handys und Tablets, die Kasse selbst hat keine Kamera
 const HAS_CAMERA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -70,6 +93,8 @@ export default function GutscheinView() {
   const formError = () => {
     const missingField = (type.fields || []).find((f) => !String(extra[f] || "").trim());
     if (missingField) return `Bitte angeben: ${missingField}`;
+    if (type.per_minute && !minutesOf(extra)) return `${MINUTES_FIELD}: bitte eine ganze Zahl von 1 bis 600 eingeben.`;
+    if (type.height_pricing && !heightOf(extra)) return `${HEIGHT_FIELD}: bitte die Höhe in Metern eingeben (1 bis 3000).`;
     if (splitName && !form.buyer_lastname.trim()) return "Bitte den Nachnamen des Käufers eingeben.";
     if (!splitName && !form.buyer_name.trim()) return "Bitte den Namen des Käufers eingeben.";
     const bad = ["email", "recipient_email"].find((k) => form[k].trim() && !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(form[k].trim()));
@@ -254,7 +279,7 @@ export default function GutscheinView() {
                 <button key={t.name} type="button" style={{ ...btn(false), minHeight: 84 }}
                   onClick={() => { setForm(EMPTY_FORM); setExtra({}); setType(t); }}>
                   {t.name}
-                  <div style={{ fontSize: 20, marginTop: 4 }}>{euro(t.price)}</div>
+                  <div style={{ fontSize: 20, marginTop: 4 }}>{t.height_pricing ? "ab " : ""}{euro(t.price)}{t.per_minute ? " / Min." : ""}</div>
                 </button>
               ))}
             </div>
@@ -277,7 +302,15 @@ export default function GutscheinView() {
           </>
         ) : (
           <form style={S.card} onSubmit={(e) => e.preventDefault()} noValidate>
-            <h2 style={S.h}>{type.name} · {euro(type.price)}</h2>
+            <h2 style={S.h}>{type.name} · {type.per_minute ? `${euro(type.price)} pro Minute` : euro(type.price)}</h2>
+            {(type.per_minute || type.height_pricing) && (
+              <p style={{ ...S.hint, margin: "0 0 8px", fontSize: 18 }}>
+                {(type.per_minute ? minutesOf(extra) : heightOf(extra))
+                  ? <>Gesamtpreis: <strong>{euro(totalOf(type, extra))}</strong></>
+                  : `Gesamtpreis: bitte ${type.per_minute ? "die Flugminuten" : "die Ausklinkhöhe"} eingeben`}
+                {type.height_pricing && <span style={{ display: "block", fontSize: 14 }}>{pricingNote(type)}</span>}
+              </p>
+            )}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
               {(type.fields || []).map((f) => (
                 <label key={f}>
@@ -311,7 +344,7 @@ export default function GutscheinView() {
       {cash && type && (
         <div style={S.overlay}>
           <div role="dialog" aria-modal="true" aria-label="Barzahlung bestätigen" style={{ ...S.dialog, maxWidth: 440 }}>
-            <h3 style={{ margin: "0 0 4px" }}>{euro(type.price)} bar erhalten?</h3>
+            <h3 style={{ margin: "0 0 4px" }}>{euro(totalOf(type, extra))} bar erhalten?</h3>
             <p style={S.hint}>Ein Mitglied bestätigt den Empfang des Geldes. Der Name wird beim Gutschein gespeichert.</p>
             {busy ? <p style={S.hint}>Gutschein wird angelegt…</p>
               : <MemberPicker api={api} users={users} rfidEnabled={!!settings.rfid_enabled} onMember={sellCash} />}
@@ -342,7 +375,7 @@ export default function GutscheinView() {
       {pay && (
         <div style={S.overlay}>
           <div role="dialog" aria-modal="true" aria-label="Kartenzahlung" style={{ ...S.dialog, maxWidth: 360, textAlign: "center" }}>
-            <h3 style={{ margin: "0 0 8px" }}>{type ? euro(type.price) : ""}</h3>
+            <h3 style={{ margin: "0 0 8px" }}>{type ? euro(totalOf(type, extra)) : ""}</h3>
             {pay.error ? (
               <p role="alert" style={{ color: "#f87171" }}>{pay.error}</p>
             ) : pay.type === "web" && pay.qrImage ? (
