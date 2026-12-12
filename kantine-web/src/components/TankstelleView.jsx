@@ -464,7 +464,7 @@ function Config({ config, reload, vereinsflieger, showToast }) {
     setArticles(null);
     setTypes(d.fuel_types.map(toForm));
     reload();
-    showToast(`${d.added.length} Sorten angelegt, ${d.updated.length} aktualisiert.`);
+    showToast(`${d.added.length} Sorten angelegt, ${d.updated.length} aktualisiert, Preise übernommen.`);
   };
 
   const patchArticle = (i, patch) => setArticles((list) => list.map((a, j) => (j === i ? { ...a, ...patch } : a)));

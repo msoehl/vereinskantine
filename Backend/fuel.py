@@ -189,6 +189,14 @@ def _item_price(item: dict) -> float:
     return price if 0 <= price < 100 else 0
 
 
+def _article_price(article: dict) -> float:
+    """Aktuell gültiger Preis pro Einheit eines Vereinsflieger-Artikels (0, wenn keiner hinterlegt ist)."""
+    try:
+        return number((vereinsflieger.current_price(article.get("prices")) or {}).get("unitprice")) or 0.0
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return 0.0
+
+
 def _price(fuel_type: dict, ctype: str) -> float:
     """Literpreis der Sorte für die Kundenart; ohne eigenen Preis gilt der allgemeine."""
     return number(fuel_type.get(f"price_{ctype}")) or number(fuel_type.get("price")) or 0
@@ -648,10 +656,7 @@ def register(app, ctx) -> None:
             last = name.rsplit(" ", 1)
             if len(last) == 2 and last[1].lower() in suffixes:
                 base, ctype = last[0].strip(), suffixes[last[1].lower()]
-            try:
-                price = number((vereinsflieger.current_price(a.get("prices")) or {}).get("unitprice")) or 0.0
-            except (AttributeError, IndexError, KeyError, TypeError):
-                price = 0.0
+            price = _article_price(a)
             current = assigned.get(aid)
             if current:  # bereits zugeordnete Artikel zeigen ihre aktuelle Zuordnung
                 base = current[0]
@@ -664,7 +669,7 @@ def register(app, ctx) -> None:
     @app.post("/fuel-types/vereinsflieger")
     def assign_vereinsflieger_articles(body: dict, _: str = Depends(ctx.require_administrator)):
         """Übernimmt die Zuordnung {"items": [{articleid, name, customer_type, price}]}, customer_type ist
-        club, private, foreign oder all. Neue Sorten werden angelegt, der Preis bestehender bleibt."""
+        club, private, foreign oder all. Neue Sorten werden angelegt. Die Preise der Artikel gelten je Kundenart."""
         with ctx.settings_update_lock:
             cfg = ctx.read_settings()
             types = [dict(t) for t in cfg.get("fuel_types", [])]
@@ -696,7 +701,7 @@ def register(app, ctx) -> None:
                 chosen = CUSTOMER_TYPES if it.get("customer_type") == "all" else (_clean_ctype(it.get("customer_type")),)
                 for c in chosen:
                     t[f"articleid_{c}"] = aid
-                    if name in added:  # neue Sorte: der Preis des Artikels gilt für seine Kundenart
+                    if _item_price(it) > 0:  # der Preis aus Vereinsflieger gilt für die Kundenart des Artikels
                         t[f"price_{c}"] = _item_price(it)
             change = {"fuel_types": types}
             validate_settings(change)
