@@ -341,3 +341,45 @@ export function Flash({ flash, onClose }) {
 export function Message({ children }) {
   return <div style={S.page}><div style={{ ...S.inner, ...S.card }}>{children}</div></div>;
 }
+
+
+/* ── Flugzeugauswahl: Suchfeld und Gruppen nach Kundenart ───────────── */
+
+const AIRCRAFT_GROUPS = [["club", "Verein"], ["private", "Privat"]];
+const OFTEN = 3; // so viele Tankbelege in den letzten 12 Monaten, damit ein Privatflugzeug in der Auswahl steht
+
+/* Vereinsflugzeuge immer, Privatflugzeuge nur wenn sie oft tanken. Alle anderen gibt man als „Anderes Kennzeichen" ein. */
+export function AircraftPicker({ aircraft: all, selectedId, onPick, minWidth = 130, extra = null }) {
+  const aircraft = all.filter((a) => a.customer_type === "club" || (a.customer_type === "private" && (a.fuel_count || 0) >= OFTEN));
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? aircraft.filter((a) => a.registration.toLowerCase().includes(q) || (a.type || "").toLowerCase().includes(q))
+    : aircraft;
+  const groups = AIRCRAFT_GROUPS.map(([kind, label]) => [label, shown.filter((a) => a.customer_type === kind)]);
+  const grid = { ...S.grid, gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` };
+
+  return (
+    <>
+      {aircraft.length > 6 && (
+        <input style={{ ...S.input, marginBottom: 12 }} type="search" aria-label="Flugzeug suchen" placeholder="Flugzeug suchen"
+          autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
+      )}
+      {groups.filter(([, list]) => list.length > 0).map(([label, list]) => (
+        <div key={label} style={{ marginBottom: 12 }}>
+          <div style={{ ...S.label, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, fontSize: 12 }}>{label} · {list.length}</div>
+          <div style={grid}>
+            {list.map((a) => (
+              <button key={a.id} type="button" aria-pressed={selectedId === a.id} style={btn(selectedId === a.id)} onClick={() => onPick(a)}>
+                {a.registration}
+                {a.type && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{a.type}</div>}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {q && shown.length === 0 && <p style={S.hint}>Kein Flugzeug gefunden.</p>}
+      {extra && <div style={grid}>{extra}</div>}
+    </>
+  );
+}

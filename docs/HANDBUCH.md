@@ -247,7 +247,7 @@ Einmalig: Unter **Tankstelle → Handy** den QR-Code erzeugen, **Aushang drucken
 2. Flugzeug und Menge eingeben. Mit **Zählwerk fotografieren** liest das Handy die Zahl selbst. Prüfe sie vor dem Speichern.
 3. Mit dem Kassen-PIN bestätigen.
 
-Gäste ohne Mitgliedskonto nutzen das Terminal.
+Gäste ohne Mitgliedskonto nutzen das Terminal. Das steht auch auf dem Aushang.
 
 ### 8.4 Abrechnen
 

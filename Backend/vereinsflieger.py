@@ -100,7 +100,7 @@ def current_price(prices, today: Optional[str] = None) -> Optional[dict]:
     return min(entries, key=lambda p: day(p, "validfrom"))
 
 
-def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid: int, comment: str,
+def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid, comment: str,
                      callsign: str = "", spid: int = 0, counter: Optional[float] = None,
                      bookingdate: Optional[str] = None) -> Optional[str]:
     """Bucht einen Tankbeleg als Verkauf in Vereinsflieger. Preis und MwSt fehlen absichtlich:
@@ -110,11 +110,12 @@ def export_fuel_sale(accesstoken: str, articleid: str, liters: float, memberid: 
         "bookingdate": bookingdate or datetime.now(timezone.utc).date().isoformat(),
         "articleid": articleid,
         "amount": liters,
-        "memberid": int(memberid) if str(memberid).isdigit() else str(memberid),  # auch Nummern wie "VEREIN"
         "callsign": callsign,
         "comment": comment,
         "spid": spid,
     }
+    buyer = str(memberid)  # Vereinsflieger nimmt hier die Mitgliedsnummer; eine uid wird ignoriert
+    payload["memberid"] = int(buyer) if buyer.isdigit() else buyer
     if counter is not None:
         payload["counter"] = counter
     try:

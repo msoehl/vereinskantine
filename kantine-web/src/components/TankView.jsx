@@ -1,11 +1,10 @@
 /* Tank-Terminal (/tank): Flugzeug, Kraftstoff, Menge und Pilot erfassen → Tankbeleg. */
 import { useCallback, useEffect, useState } from "react";
 import {
-  ActivationScreen, Flash, MemberPicker, Message, S, T, btn, euro,
+  ActivationScreen, AircraftPicker, Flash, MemberPicker, Message, S, T, btn, euro,
   useIdleReset, useKasseToken, useSettings,
 } from "./terminal/common";
 
-const CUSTOMER = { club: "Verein", private: "Privat", foreign: "Fremd" };
 const num = (v) => Number(String(v).replace(",", "."));
 const fmt = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
 const digits = (v) => v.replace(/[^0-9.,]/g, "");
@@ -159,14 +158,7 @@ export default function TankView() {
 
         <section style={S.card}>
           <h2 style={S.h}>Flugzeug</h2>
-          <div style={S.grid}>
-            {aircraft.map((a) => (
-              <button key={a.id} type="button" aria-pressed={form.acId === a.id} style={btn(form.acId === a.id)} onClick={() => pickAircraft(a)}>
-                {a.registration}
-                <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{[a.type, CUSTOMER[a.customer_type]].filter(Boolean).join(" · ")}</div>
-              </button>
-            ))}
-          </div>
+          <AircraftPicker aircraft={aircraft} selectedId={form.acId} onPick={pickAircraft} />
           <div style={{ display: "flex", gap: 8, marginTop: aircraft.length ? 10 : 0 }}>
             <input style={{ ...S.input, flex: 1 }} aria-label="Anderes Flugzeug" placeholder="Anderes Kennzeichen" maxLength={20}
               value={form.otherReg} onChange={(e) => set({ otherReg: e.target.value.toUpperCase(), acId: null })} />

@@ -84,7 +84,7 @@ function PhoneAccess({ showToast }) {
 
   if (!link) return null;
   return (
-    <SectionCard title="Tanken mit dem eigenen Handy" description="Häng den QR-Code an die Tanksäule. Piloten scannen ihn, tragen die Menge ein und bestätigen mit ihrem Kassen-PIN. Das Handy muss ins Vereins-WLAN.">
+    <SectionCard title="Tanken mit dem eigenen Handy" description="Häng den QR-Code an die Tanksäule. Piloten scannen ihn, tragen die Menge ein und bestätigen mit ihrem Kassen-PIN. Gäste ohne Mitgliedskonto tragen sich am Terminal ein. Das Handy muss ins Vereins-WLAN.">
       {!link.active ? (
         <Button onClick={() => change("POST")}>QR-Code erzeugen</Button>
       ) : (
@@ -118,6 +118,7 @@ function printQr(image) {
   add("p", "1. Ins Vereins-WLAN einwählen");
   add("p", "2. QR-Code mit der Handy-Kamera scannen");
   add("p", "3. Flugzeug und Menge eintragen, mit PIN bestätigen");
+  add("p", "Kein Mitglied? Bitte am Terminal eintragen.");
   img.onload = () => win.print();
   img.src = image;
 }
@@ -508,7 +509,7 @@ function Config({ config, reload, vereinsflieger, showToast }) {
             Neue Tankbelege automatisch buchen
           </ToggleSwitch>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-4 mb-2">
-            Käufer-Mitgliedsnummer je Kundenart, wie sie in Vereinsflieger steht (auch Buchstaben, z. B. VEREIN). Leer heißt: Mitgliedsnummer des Piloten.
+            Käufer je Kundenart: Mitgliedsnummer aus Vereinsflieger (auch mit Buchstaben). Der Käufer muss dort eine Mitgliedsnummer haben. Leer heißt: Mitgliedsnummer des Piloten.
           </p>
           <div className="flex items-end gap-3 flex-wrap">
             {Object.entries(CUSTOMER).map(([k, label]) => (

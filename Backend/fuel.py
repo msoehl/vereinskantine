@@ -15,6 +15,7 @@ from typing import Optional
 
 from fastapi import BackgroundTasks, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
@@ -198,6 +199,14 @@ def _item_price(item: dict) -> Optional[float]:
     return price if price is not None and 0 <= price < 100 else None
 
 
+def _fuel_counts(db: Session) -> dict:
+    """Anzahl der Tankbelege je Kennzeichen in den letzten 12 Monaten."""
+    since = get_local_now().replace(tzinfo=None) - timedelta(days=365)
+    rows = (db.query(models.FuelReceipt.registration, func.count(models.FuelReceipt.id))
+            .filter(models.FuelReceipt.timestamp >= since).group_by(models.FuelReceipt.registration).all())
+    return {reg: n for reg, n in rows}
+
+
 def _article_price(article: dict) -> Optional[float]:
     """Aktuell gültiger Preis pro Einheit eines Vereinsflieger-Artikels; 0 heißt kostenlos, None: kein Preis hinterlegt."""
     try:
@@ -308,7 +317,9 @@ def register(app, ctx) -> None:
 
     @app.get("/aircraft")
     def get_aircraft(db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
-        return [_aircraft_out(a) for a in db.query(models.Aircraft).order_by(models.Aircraft.registration).all()]
+        counts = _fuel_counts(db)
+        return [{**_aircraft_out(a), "fuel_count": counts.get(a.registration, 0)}
+                for a in db.query(models.Aircraft).order_by(models.Aircraft.registration).all()]
 
     def apply_aircraft(a: models.Aircraft, body: dict, db: Session) -> None:
         reg = clean_text(body.get("registration", a.registration), 20).upper()
@@ -448,11 +459,13 @@ def register(app, ctx) -> None:
                  for t in cfg.get("fuel_types", [])]
         aircraft = (db.query(models.Aircraft).filter(models.Aircraft.active.is_(True))
                     .order_by(models.Aircraft.registration).all())
+        counts = _fuel_counts(db)
         return {
             "club": str(cfg.get("club_name") or ""),
             "fuel_types": [{**t, "counter": _last_counter(db, t["name"])} for t in types],
             "aircraft": [{"id": a.id, "registration": a.registration, "type": a.type,
-                          "fuel_type": a.fuel_type, "customer_type": a.customer_type} for a in aircraft],
+                          "fuel_type": a.fuel_type, "customer_type": a.customer_type,
+                          "fuel_count": counts.get(a.registration, 0)} for a in aircraft],
         }
 
     @app.get("/tank-api/members")

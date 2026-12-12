@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { readMeter } from "../lib/meterOcr";
-import { Flash, Message, PinDialog, S, T, btn, euro } from "./terminal/common";
+import { AircraftPicker, Flash, Message, PinDialog, S, T, btn, euro } from "./terminal/common";
 
 const TOKEN_KEY = "tankToken";
 const PILOT_KEY = "tankPilot";
@@ -33,6 +33,7 @@ export default function TankPhoneView() {
   const [acId, setAcId] = useState(() => stored(AIRCRAFT_KEY));
   const [otherReg, setOtherReg] = useState("");
   const [other, setOther] = useState(false);
+  const [otherType, setOtherType] = useState("foreign");
   const [form, setForm] = useState(EMPTY);
   const [pilot, setPilot] = useState(() => stored(PILOT_KEY));
   const [pin, setPin] = useState(null); // { error } während der PIN-Eingabe
@@ -88,7 +89,7 @@ export default function TankPhoneView() {
     || (data.fuel_types.length === 1 ? data.fuel_types[0].name : "");
   const fuel = data.fuel_types.find((f) => f.name === fuelName);
   const lastCounter = fuel?.counter ?? null;
-  const fuelPrice = fuel ? fuel[`price_${aircraft ? aircraft.customer_type : "foreign"}`] : null;
+  const fuelPrice = fuel ? fuel[`price_${aircraft ? aircraft.customer_type : otherType}`] : null;
   const fixedPrice = fuelPrice != null ? fuelPrice : null;
   const price = fixedPrice ?? num(form.price || 0);
   const liters = num(form.liters);
@@ -140,7 +141,7 @@ export default function TankPhoneView() {
     setFlash(null);
     try {
       const res = await api("/tank-api/receipts", {
-        aircraft_id: aircraft?.id ?? null, registration: aircraft ? "" : otherReg, customer_type: "foreign",
+        aircraft_id: aircraft?.id ?? null, registration: aircraft ? "" : otherReg, customer_type: otherType,
         fuel_type: fuel.name, liters, price_per_liter: price,
         counter: form.counter !== "" ? num(form.counter) : null,
         pilot_user_id: pilot.id, pilot_pin: code, force,
@@ -178,6 +179,7 @@ export default function TankPhoneView() {
     setForm(EMPTY);
     setOther(false);
     setOtherReg("");
+    setOtherType("foreign");
     setAcId(stored(AIRCRAFT_KEY));
     load();
   };
@@ -205,19 +207,18 @@ export default function TankPhoneView() {
 
         <section style={S.card}>
           <h2 style={S.h}>Flugzeug</h2>
-          <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
-            {list.map((a) => (
-              <button key={a.id} type="button" aria-pressed={aircraft?.id === a.id} style={btn(aircraft?.id === a.id)}
-                onClick={() => { setOther(false); setAcId(a.id); setForm(EMPTY); setScan(null); }}>
-                {a.registration}
-                {a.type && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{a.type}</div>}
-              </button>
-            ))}
-            <button type="button" aria-pressed={other} style={btn(other)} onClick={() => { setOther(true); setForm(EMPTY); setScan(null); }}>Anderes</button>
-          </div>
+          <AircraftPicker aircraft={list} selectedId={aircraft?.id} minWidth={110}
+            onPick={(a) => { setOther(false); setAcId(a.id); setForm(EMPTY); setScan(null); }}
+            extra={<button type="button" aria-pressed={other} style={btn(other)} onClick={() => { setOther(true); setForm(EMPTY); setScan(null); }}>Anderes</button>} />
           {other && (
-            <input style={{ ...S.input, marginTop: 10 }} aria-label="Kennzeichen" placeholder="Kennzeichen, z. B. D-EABC" maxLength={20} autoFocus
-              value={otherReg} onChange={(e) => setOtherReg(e.target.value.toUpperCase())} />
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <input style={{ ...S.input, flex: 1 }} aria-label="Kennzeichen" placeholder="Kennzeichen, z. B. D-EABC" maxLength={20} autoFocus
+                value={otherReg} onChange={(e) => setOtherReg(e.target.value.toUpperCase())} />
+              <select style={{ ...S.input, width: 110 }} aria-label="Art des Flugzeugs" value={otherType} onChange={(e) => setOtherType(e.target.value)}>
+                <option value="foreign">Fremd</option>
+                <option value="private">Privat</option>
+              </select>
+            </div>
           )}
         </section>
 
