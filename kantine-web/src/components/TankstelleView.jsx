@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Fuel, Pencil, Plane, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Fuel, Pencil, Plane, Trash2, Upload } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { PageHeader } from "./ui/page-header";
 import { SectionCard } from "./ui/section-card";
@@ -184,6 +184,18 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
     load();
   };
 
+  const bookOne = async (r) => {
+    setBusy(true);
+    const res = await authFetch(`/fuel-receipts/${r.id}/export-vereinsflieger`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) { showToast(await apiError(res, "Buchung fehlgeschlagen."), "error"); return; }
+    const d = await res.json();
+    if (d.exported) showToast(`Beleg ${r.receipt_no || r.id} gebucht.`);
+    else if (d.skipped) showToast("Ohne Artikel-ID oder Mitgliedsnummer nicht buchbar.", "error");
+    else showToast("Buchung fehlgeschlagen. Details im Protokoll.", "error");
+    load();
+  };
+
   const importRange = async () => {
     const call = (preview) => authFetch("/fuel-receipts/import-vereinsflieger", {
       method: "POST", body: JSON.stringify({ datefrom: from, dateto: to, preview }),
@@ -224,7 +236,7 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
               <span className="text-sm font-medium min-w-32 text-center">{monthLabel(month)}</span>
               <IconButton icon={ChevronRight} label="Nächster Monat" onClick={() => shift(1)} />
             </div>
-            {isAdministrator && vereinsflieger && config?.fuel_export_enabled && (
+            {isAdministrator && vereinsflieger && (
               <Button variant="secondary" size="sm" disabled={busy} onClick={book}>Offene buchen</Button>
             )}
             <Button variant="secondary" size="sm" onClick={download}>Excel</Button>
@@ -265,7 +277,8 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
                   <td data-label="Summe" className="text-sm font-semibold whitespace-nowrap">{euro(r.total)}</td>
                   <td data-label="Pilot" className="text-sm">{r.pilot_name || "–"}</td>
                   {vereinsflieger && <td data-label="Vereinsflieger">{r.exported ? <Badge variant="success">gebucht</Badge> : <Badge>offen</Badge>}</td>}
-                  <td style={{ textAlign: "right" }}>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    {isAdministrator && vereinsflieger && !r.exported && <IconButton icon={Upload} label={`Beleg ${r.receipt_no || r.id} nach Vereinsflieger buchen`} disabled={busy} onClick={() => bookOne(r)} />}
                     {isAdministrator && <IconButton icon={Trash2} label={`Beleg ${r.receipt_no || r.id} löschen`} danger onClick={() => remove(r)} />}
                   </td>
                 </tr>
@@ -421,7 +434,8 @@ function Aircraft({ fuelTypes, showToast }) {
 
 function Config({ config, reload, vereinsflieger, showToast }) {
   const authFetch = useAuth();
-  const [types, setTypes] = useState(() => config.fuel_types.map((t) => ({ ...t, price: comma(t.price) })));
+  const toForm = (t) => ({ ...t, price: comma(t.price), ...Object.fromEntries(Object.keys(CUSTOMER).map((k) => [`price_${k}`, t[`price_${k}`] > 0 ? comma(t[`price_${k}`]) : ""])) });
+  const [types, setTypes] = useState(() => config.fuel_types.map(toForm));
   const [buyers, setBuyers] = useState({ club: "", private: "", foreign: "", ...config.fuel_memberids });
   const [format, setFormat] = useState(config.fuel_comment_format);
   const [spid, setSpid] = useState(String(config.fuel_spid || ""));
@@ -448,7 +462,7 @@ function Config({ config, reload, vereinsflieger, showToast }) {
     if (!res.ok) { showToast(await apiError(res, "Zuordnen fehlgeschlagen."), "error"); return; }
     const d = await res.json();
     setArticles(null);
-    setTypes(d.fuel_types.map((t) => ({ ...t, price: comma(t.price) })));
+    setTypes(d.fuel_types.map(toForm));
     reload();
     showToast(`${d.added.length} Sorten angelegt, ${d.updated.length} aktualisiert.`);
   };
@@ -457,13 +471,17 @@ function Config({ config, reload, vereinsflieger, showToast }) {
 
   return (
     <>
-      <SectionCard title="Kraftstoffsorten" description="Mit Preis gilt dieser fest am Terminal. Ohne Preis gibt ihn der Pilot ein."
+      <SectionCard title="Kraftstoffsorten" description="Mit Preis gilt dieser fest am Terminal. Ohne Preis gibt ihn der Pilot ein. Die Preise je Kundenart sind optional; leer gilt der Preis links."
         actions={vereinsflieger && <Button variant="secondary" size="sm" onClick={loadArticles}>Artikel aus Vereinsflieger</Button>}>
         <div className="flex flex-col gap-3">
           {types.map((t, i) => (
             <div key={i} className="flex items-end gap-2 flex-wrap">
               <div className="flex-1" style={{ minWidth: 150 }}><FieldLabel>Sorte</FieldLabel><input aria-label="Sorte" maxLength={40} style={{ width: "100%", margin: 0 }} value={t.name} onChange={(e) => change(i, "name", e.target.value)} /></div>
               <div><FieldLabel>€ pro Liter</FieldLabel><input aria-label="Preis pro Liter" inputMode="decimal" style={{ width: 100, margin: 0 }} value={t.price} onChange={(e) => change(i, "price", e.target.value)} /></div>
+              {Object.entries(CUSTOMER).map(([k, label]) => (
+                <div key={k}><FieldLabel>€/l {label}</FieldLabel><input aria-label={`Preis pro Liter ${label}`} inputMode="decimal" placeholder="wie links" style={{ width: 100, margin: 0 }}
+                  value={t[`price_${k}`] ?? ""} onChange={(e) => change(i, `price_${k}`, e.target.value)} /></div>
+              ))}
               {vereinsflieger && Object.entries(CUSTOMER).map(([k, label]) => (
                 <div key={k}><FieldLabel>Artikel {label}</FieldLabel><input aria-label={`Artikel-ID ${label}`} maxLength={20} style={{ width: 100, margin: 0 }}
                   value={t[`articleid_${k}`] ?? t.articleid ?? ""} onChange={(e) => change(i, `articleid_${k}`, e.target.value)} /></div>

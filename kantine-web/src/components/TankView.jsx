@@ -60,10 +60,12 @@ export default function TankView() {
 
   const fuelTypes = settings?.fuel_types || [];
   const fuelType = fuelTypes.find((f) => f.name === form.fuel);
-  const fixedPrice = Number(fuelType?.price) > 0 ? Number(fuelType.price) : null;
+  const selected = aircraft.find((a) => a.id === form.acId);
+  const ctype = selected ? selected.customer_type : form.otherType;
+  const priceFor = (f) => Number(f?.[`price_${ctype}`]) || Number(f?.price) || 0;
+  const fixedPrice = priceFor(fuelType) > 0 ? priceFor(fuelType) : null;
   const price = fixedPrice ?? num(form.price || 0);
   const total = num(form.liters) > 0 && price >= 0 ? Math.round(num(form.liters) * price * 100) / 100 : 0;
-  const selected = aircraft.find((a) => a.id === form.acId);
 
   const missingInput = !form.acId && !form.otherReg.trim() ? "Flugzeug wählen"
     : !form.fuel ? "Kraftstoff wählen"
@@ -173,7 +175,7 @@ export default function TankView() {
             {fuelTypes.map((f) => (
               <button key={f.name} type="button" aria-pressed={form.fuel === f.name} style={btn(form.fuel === f.name, T.amber)} onClick={() => pickFuel(f.name)}>
                 {f.name}
-                {Number(f.price) > 0 && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{fmt(f.price)} €/l</div>}
+                {priceFor(f) > 0 && <div style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{fmt(priceFor(f))} €/l</div>}
               </button>
             ))}
           </div>

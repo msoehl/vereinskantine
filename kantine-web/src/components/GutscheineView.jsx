@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, FileDown, Gift, Mail, ScanQrCode, Trash2, Undo2 } from "lucide-react";
+import { Check, FileDown, Gift, Mail, ScanQrCode, Trash2, Undo2, Upload } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { PageHeader } from "./ui/page-header";
 import { SectionCard } from "./ui/section-card";
@@ -14,7 +14,6 @@ import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import VoucherTemplateEditor from "./VoucherTemplateEditor";
 import ToggleSwitch from "./ToggleSwitch";
 import { readQrCode } from "../lib/qr";
-import { MailSettings } from "./EmailSettings";
 
 const PAGE_SIZE = 15;
 const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [], images: [], shapes: [], bg: "", table_bg: "#d9d9d9", table_color: "#0f172a" };
@@ -29,7 +28,7 @@ const STATES = [["all", "Alle"], ["open", "Offen"], ["redeemed", "Eingelöst"], 
 export default function GutscheineView({ isAdministrator, vereinsflieger, showToast }) {
   const [tab, setTab] = useState("list");
   const tabs = [["list", "Verkaufte"]];
-  if (isAdministrator) tabs.push(["types", "Gutscheinarten"], ["mail", "E-Mail-Versand"]);
+  if (isAdministrator) tabs.push(["types", "Gutscheinarten"]);
   if (isAdministrator && vereinsflieger) tabs.push(["vf", "Vereinsflieger"]);
 
   return (
@@ -40,7 +39,6 @@ export default function GutscheineView({ isAdministrator, vereinsflieger, showTo
       {tab === "list" && <VoucherList isAdministrator={isAdministrator} vereinsflieger={vereinsflieger} showToast={showToast} />}
       {tab === "vf" && <VereinsfliegerSettings showToast={showToast} />}
       {tab === "types" && <VoucherTypes showToast={showToast} />}
-      {tab === "mail" && <MailSettings showToast={showToast} />}
     </>
   );
 }
@@ -56,7 +54,6 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [mail, setMail] = useState(null); // { voucher, to, busy, error }
-  const [exportOn, setExportOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const camera = useRef(null);
@@ -71,7 +68,6 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   useEffect(() => {
     load();
     authFetch("/vouchers/mail-status").then((r) => (r.ok ? r.json() : null)).then((d) => setMailReady(!!d?.configured)).catch(() => {});
-    if (vereinsflieger) fetch("/settings").then((r) => r.json()).then((c) => setExportOn(!!c.voucher_export_enabled)).catch(() => {});
   }, []);
 
   const query = search.trim().toLowerCase();
@@ -81,7 +77,20 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const open = (vouchers || []).filter((v) => stateOf(v) === "open");
-  const pending = exportOn ? (vouchers || []).filter((v) => v.vf_pending).length : 0;
+  const pending = vereinsflieger ? (vouchers || []).filter((v) => v.vf_pending).length : 0;
+
+  const transferOne = async (v) => {
+    setBusy(true);
+    const res = await authFetch(`/vouchers/${v.id}/export-vereinsflieger`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) showToast(await apiError(res, "Übertragung fehlgeschlagen."), "error");
+    else {
+      const d = await res.json();
+      if (d.failed) showToast(`${v.code} konnte nicht übertragen werden. Details im Protokoll.`, "error");
+      else showToast(`${v.code} ${d.updated ? "aktualisiert" : "übertragen"}.`);
+    }
+    load();
+  };
 
   const transfer = async () => {
     if (!(await confirm({
@@ -231,14 +240,15 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
                       : isExpired(v) ? <Badge variant="destructive">abgelaufen</Badge> : <Badge variant="success">offen</Badge>}
                     {v.mail_status === "sent" && <Badge variant="blue" className="ml-1">gemailt</Badge>}
                     {v.mail_status === "failed" && <Badge variant="destructive" className="ml-1" title={v.mail_error}>Mail-Fehler</Badge>}
-                    {exportOn && !v.vf_pending && <Badge variant="blue" className="ml-1">in Vereinsflieger</Badge>}
-                    {exportOn && v.vf_pending && (v.vf_error
+                    {vereinsflieger && !v.vf_pending && <Badge variant="blue" className="ml-1">in Vereinsflieger</Badge>}
+                    {vereinsflieger && v.vf_pending && (v.vf_error
                       ? <Badge variant="destructive" className="ml-1" title={v.vf_error}>VF-Fehler</Badge>
                       : <Badge className="ml-1">VF offen</Badge>)}
                     {v.redeemed_by && <div className="text-xs text-slate-500 mt-1">von {v.redeemed_by}</div>}
                   </div>
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  {isAdministrator && vereinsflieger && v.vf_pending && <IconButton icon={Upload} label={`${v.code} nach Vereinsflieger übertragen`} disabled={busy} onClick={() => transferOne(v)} />}
                   {!v.redeemed_at && <IconButton icon={Check} label={`${v.code} einlösen`} onClick={() => redeem(v)} />}
                   {v.redeemed_at && isAdministrator && <IconButton icon={Undo2} label={`Einlösen von ${v.code} zurücknehmen`} onClick={() => unredeem(v)} />}
                   <IconButton icon={FileDown} label={`PDF von ${v.code} herunterladen`} onClick={() => download(v)} />

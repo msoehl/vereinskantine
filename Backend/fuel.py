@@ -70,6 +70,11 @@ def validate_settings(setting: dict) -> None:
             if price is None or not 0 <= price < 100:
                 fail(f"Ungültiger Preis für {name}")
             entry = {"name": name, "price": round(price, 3)}
+            for c in CUSTOMER_TYPES:  # leer oder 0 heißt: es gilt der allgemeine Preis
+                special = number(t.get(f"price_{c}") or 0)
+                if special is None or not 0 <= special < 100:
+                    fail(f"Ungültiger Preis für {name} ({c})")
+                entry[f"price_{c}"] = round(special, 3)
             for key in ("articleid", *(f"articleid_{c}" for c in CUSTOMER_TYPES)):
                 if key in t:
                     entry[key] = clean_text(t.get(key), 20)
@@ -179,6 +184,16 @@ def _receipts_in_month(db: Session, month: Optional[str], fuel_type: Optional[st
     return q.all()
 
 
+def _item_price(item: dict) -> float:
+    price = number(item.get("price") or 0) or 0
+    return price if 0 <= price < 100 else 0
+
+
+def _price(fuel_type: dict, ctype: str) -> float:
+    """Literpreis der Sorte für die Kundenart; ohne eigenen Preis gilt der allgemeine."""
+    return number(fuel_type.get(f"price_{ctype}")) or number(fuel_type.get("price")) or 0
+
+
 def _article_id(fuel_type: dict, ctype: str) -> str:
     return str(fuel_type.get(f"articleid_{ctype}") or fuel_type.get("articleid") or "").strip()
 
@@ -198,12 +213,13 @@ def register(app, ctx) -> None:
             raise HTTPException(status_code=400, detail="Im Demo-Modus gibt es keine Verbindung zu Vereinsflieger")
         return cfg
 
-    def export_receipts(ids: Optional[list] = None) -> dict:
+    def export_receipts(ids: Optional[list] = None, manual: bool = False) -> dict:
         """Bucht offene Tankbelege nach Vereinsflieger. Gebucht wird auf die feste Käufer-Nummer der
-        Kundenart, sonst auf den Piloten. Ohne Mitgliedsnummer oder Artikel-ID bleibt der Beleg offen."""
+        Kundenart, sonst auf den Piloten. Ohne Mitgliedsnummer oder Artikel-ID bleibt der Beleg offen.
+        Von Hand (manual) geht es auch bei ausgeschalteter automatischer Buchung."""
         result = {"exported": 0, "skipped": 0, "failed": 0}
         cfg = ctx.read_settings()
-        if ctx.demo_mode or not cfg.get("vereinsflieger_enabled") or not cfg.get("fuel_export_enabled"):
+        if ctx.demo_mode or not cfg.get("vereinsflieger_enabled") or not (manual or cfg.get("fuel_export_enabled")):
             return result
         types = {t.get("name"): t for t in cfg.get("fuel_types", [])}
         buyers = cfg.get("fuel_memberids") or {}
@@ -392,14 +408,15 @@ def register(app, ctx) -> None:
     @app.get("/tank-api/state")
     def phone_state(db: Session = Depends(get_db), _: None = Depends(phone_access)):
         cfg = ctx.read_settings()
-        types = [{"name": t.get("name"), "price": number(t.get("price")) or 0} for t in cfg.get("fuel_types", [])]
+        types = [{"name": t.get("name"), **{f"price_{c}": _price(t, c) for c in CUSTOMER_TYPES}}
+                 for t in cfg.get("fuel_types", [])]
         aircraft = (db.query(models.Aircraft).filter(models.Aircraft.active.is_(True))
                     .order_by(models.Aircraft.registration).all())
         return {
             "club": str(cfg.get("club_name") or ""),
             "fuel_types": [{**t, "counter": _last_counter(db, t["name"])} for t in types],
             "aircraft": [{"id": a.id, "registration": a.registration, "type": a.type,
-                          "fuel_type": a.fuel_type} for a in aircraft],
+                          "fuel_type": a.fuel_type, "customer_type": a.customer_type} for a in aircraft],
         }
 
     @app.get("/tank-api/members")
@@ -440,16 +457,6 @@ def register(app, ctx) -> None:
         if fuel_type not in types:
             raise HTTPException(status_code=400, detail="Unbekannte Kraftstoffsorte")
 
-        # Am Terminal gilt der eingestellte Preis; frei eingeben lässt er sich nur, wenn keiner hinterlegt ist
-        configured = number(types[fuel_type].get("price")) or 0
-        if configured > 0 and not is_admin:
-            price = configured
-        else:
-            price = number(body.get("price_per_liter") or 0)
-            if price is None or not 0 <= price < 100:
-                raise HTTPException(status_code=400, detail="Ungültiger Preis pro Liter")
-        price = round(price, 3)
-
         counter = None
         if body.get("counter") not in (None, ""):
             counter = number(body.get("counter"))
@@ -472,6 +479,16 @@ def register(app, ctx) -> None:
                 ctype = "foreign"
             if not registration:
                 raise HTTPException(status_code=400, detail="Flugzeug fehlt")
+
+        # Am Terminal gilt der eingestellte Preis der Kundenart; frei eingeben lässt er sich nur, wenn keiner hinterlegt ist
+        configured = _price(types[fuel_type], ctype)
+        if configured > 0 and not is_admin:
+            price = configured
+        else:
+            price = number(body.get("price_per_liter") or 0)
+            if price is None or not 0 <= price < 100:
+                raise HTTPException(status_code=400, detail="Ungültiger Preis pro Liter")
+        price = round(price, 3)
 
         # Ein Mitglied wird nur als Pilot eingetragen, wenn es sich mit Chip oder PIN ausweist
         pilot = None
@@ -586,11 +603,20 @@ def register(app, ctx) -> None:
 
     @app.post("/fuel-receipts/export-vereinsflieger")
     def export_to_vereinsflieger(_: str = Depends(ctx.require_administrator)):
-        cfg = require_vereinsflieger()
-        if not cfg.get("fuel_export_enabled"):
-            raise HTTPException(status_code=400,
-                                detail="Das Buchen nach Vereinsflieger ist für die Tankstelle nicht aktiviert")
-        return export_receipts()
+        require_vereinsflieger()
+        return export_receipts(manual=True)
+
+    @app.post("/fuel-receipts/{receipt_id}/export-vereinsflieger")
+    def export_receipt_to_vereinsflieger(receipt_id: int, db: Session = Depends(get_db),
+                                         _: str = Depends(ctx.require_administrator)):
+        """Einen einzelnen Beleg von Hand buchen, auch wenn die automatische Buchung aus ist."""
+        require_vereinsflieger()
+        r = db.get(models.FuelReceipt, receipt_id)
+        if not r:
+            raise HTTPException(status_code=404, detail="Beleg nicht gefunden")
+        if r.exported:
+            raise HTTPException(status_code=400, detail="Der Beleg ist bereits gebucht")
+        return export_receipts([receipt_id], manual=True)
 
     @app.get("/fuel-types/vereinsflieger")
     def vereinsflieger_articles(_: str = Depends(ctx.require_administrator)):
@@ -660,8 +686,7 @@ def register(app, ctx) -> None:
                 name, aid = clean_text(it["name"], 40), clean_text(it["articleid"], 20)
                 t = by_name.get(name.lower())
                 if t is None:
-                    price = number(it.get("price") or 0) or 0
-                    t = {"name": name, "price": price if 0 <= price < 100 else 0,
+                    t = {"name": name, "price": _item_price(it),
                          **{f"articleid_{c}": "" for c in CUSTOMER_TYPES}}
                     types.append(t)
                     by_name[name.lower()] = t
@@ -671,6 +696,8 @@ def register(app, ctx) -> None:
                 chosen = CUSTOMER_TYPES if it.get("customer_type") == "all" else (_clean_ctype(it.get("customer_type")),)
                 for c in chosen:
                     t[f"articleid_{c}"] = aid
+                    if name in added:  # neue Sorte: der Preis des Artikels gilt für seine Kundenart
+                        t[f"price_{c}"] = _item_price(it)
             change = {"fuel_types": types}
             validate_settings(change)
             cfg.pop("demo_mode", None)

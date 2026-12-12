@@ -88,7 +88,8 @@ export default function TankPhoneView() {
     || (data.fuel_types.length === 1 ? data.fuel_types[0].name : "");
   const fuel = data.fuel_types.find((f) => f.name === fuelName);
   const lastCounter = fuel?.counter ?? null;
-  const fixedPrice = fuel?.price > 0 ? fuel.price : null;
+  const fuelPrice = fuel ? (fuel[`price_${aircraft ? aircraft.customer_type : "foreign"}`] || 0) : 0;
+  const fixedPrice = fuelPrice > 0 ? fuelPrice : null;
   const price = fixedPrice ?? num(form.price || 0);
   const liters = num(form.liters);
   const total = liters > 0 && price >= 0 ? Math.round(liters * price * 100) / 100 : 0;

@@ -207,7 +207,7 @@ Gutscheine (z. B. für Schnupperflüge) werden am eigenen Terminal verkauft, ged
 1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen.
 2. Mit **Design bearbeiten** Texte, Formen, QR-Code und euer Logo anordnen. Ein fertiges Design lässt sich auf andere Arten kopieren.
 3. Gültigkeit je Art einstellen. Standard ist der 31.12. drei Jahre nach Ausstellung, oder **Ohne Ablaufdatum**.
-4. Für den E-Mail-Versand unter **Gutscheine → E-Mail-Versand** den SMTP-Zugang eintragen.
+4. Für den E-Mail-Versand unter **Einstellungen → Integrationen** den SMTP-Zugang eintragen.
 
 ### 7.2 Verkaufen
 

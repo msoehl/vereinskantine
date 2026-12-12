@@ -271,9 +271,11 @@ def register(app, ctx) -> None:
 
     # ── Vereinsflieger ──
 
-    def export_enabled() -> bool:
+    def export_enabled(manual: bool = False) -> bool:
+        """Von Hand (manual) geht die Übertragung auch bei ausgeschalteter automatischer Übertragung."""
         cfg = ctx.read_settings()
-        return bool(not ctx.demo_mode and cfg.get("vereinsflieger_enabled") and cfg.get("voucher_export_enabled"))
+        return bool(not ctx.demo_mode and cfg.get("vereinsflieger_enabled")
+                    and (manual or cfg.get("voucher_export_enabled")))
 
     def log_export_error(db: Session, voucher_id: Optional[int], code: str, text: str) -> None:
         logger.error(f"Vereinsflieger Gutschein {code}: {text}")
@@ -281,10 +283,10 @@ def register(app, ctx) -> None:
                                   entity_name=code, description=f"Vereinsflieger Gutschein {code}: {text}"[:500],
                                   timestamp=get_local_now()))
 
-    def export_vouchers(ids: Optional[list] = None) -> dict:
+    def export_vouchers(ids: Optional[list] = None, manual: bool = False) -> dict:
         """Überträgt neue Gutscheine und geänderte Status (eingelöst) nach Vereinsflieger."""
         result = {"exported": 0, "updated": 0, "failed": 0}
-        if not export_enabled():
+        if not export_enabled(manual):
             return result
         with _vf_lock:
             db = SessionLocal()
@@ -552,9 +554,19 @@ def register(app, ctx) -> None:
     @app.post("/vouchers/export-vereinsflieger")
     def export_to_vereinsflieger(_: str = Depends(ctx.require_administrator)):
         """Alle noch nicht übertragenen Gutscheine und Statusänderungen nachholen."""
-        if not export_enabled():
-            raise HTTPException(status_code=400, detail="Die Übertragung nach Vereinsflieger ist nicht aktiviert")
-        return export_vouchers()
+        if not export_enabled(manual=True):
+            raise HTTPException(status_code=400, detail="Vereinsflieger ist nicht aktiviert")
+        return export_vouchers(manual=True)
+
+    @app.post("/vouchers/{voucher_id}/export-vereinsflieger")
+    def export_voucher_to_vereinsflieger(voucher_id: int, db: Session = Depends(get_db),
+                                         _: str = Depends(ctx.require_administrator)):
+        """Einen einzelnen Gutschein von Hand übertragen, auch wenn die automatische Übertragung aus ist."""
+        if not export_enabled(manual=True):
+            raise HTTPException(status_code=400, detail="Vereinsflieger ist nicht aktiviert")
+        if not db.get(models.Voucher, voucher_id):
+            raise HTTPException(status_code=404, detail="Gutschein nicht gefunden")
+        return export_vouchers([voucher_id], manual=True)
 
     @app.get("/vouchers/mail-status")
     def mail_status(_: str = Depends(ctx.require_admin)):

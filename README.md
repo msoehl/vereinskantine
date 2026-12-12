@@ -135,7 +135,7 @@ Terminal unter `/gutschein`.
 
 Mit Vereinsflieger kannst du unter **Gutscheine → Vereinsflieger** die automatische Übertragung einschalten. Verkaufte Gutscheine erscheinen dann in der Gutscheinverwaltung von Vereinsflieger, eingelöste und gelöschte bekommen dort den passenden Status.
 
-Für den Versand per E-Mail trägst du unter **Gutscheine → E-Mail-Versand** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
+Für den Versand per E-Mail trägst du unter **Einstellungen → Integrationen** deinen SMTP-Zugang ein. Eingelöste Gutscheine markierst du in der Liste der verkauften Gutscheine.
 
 ### Veranstaltungen
 
