@@ -47,7 +47,7 @@ echo "VereinsKantine installieren: $PROJECT_ROOT für Benutzer $APP_USER"
 
 echo "[1/6] Pakete installieren..."
 sudo apt-get update -q
-sudo apt-get install -y -q python3 python3-venv curl openssh-client chromium polkitd fonts-noto-color-emoji
+sudo apt-get install -y -q python3 python3-venv python3-rpi-lgpio curl openssh-client chromium polkitd fonts-noto-color-emoji
 
 echo "[2/6] Python-Umgebung..."
 [ -x "$PROJECT_ROOT/.venv/bin/python" ] || python3 -m venv "$PROJECT_ROOT/.venv"

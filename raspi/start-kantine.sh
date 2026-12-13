@@ -7,14 +7,24 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_ROOT"
 
+# Das GPIO-Modul fürs Türschloss kommt aus Pi OS (python3-rpi-lgpio), nicht über pip: für neue
+# Python-Versionen gibt es dort keine fertigen Pakete. Deshalb darf die Umgebung die Systempakete
+# sehen; die eigenen haben Vorrang. Steht hier, damit auch ein Update bestehende Installationen erreicht.
+allow_system_packages() {
+  sed -i 's/^include-system-site-packages = false/include-system-site-packages = true/' \
+    "$PROJECT_ROOT/.venv/pyvenv.cfg"
+}
+
 # Virtuelle Umgebung aktivieren
 if [ -f "$PROJECT_ROOT/.venv/bin/activate" ]; then
+  allow_system_packages
   source "$PROJECT_ROOT/.venv/bin/activate"
 else
   echo "⚠️  Virtuelle Umgebung nicht gefunden – erstelle sie jetzt..."
   python3 -m venv "$PROJECT_ROOT/.venv"
   source "$PROJECT_ROOT/.venv/bin/activate"
   pip install -q -r "$PROJECT_ROOT/requirements.txt"
+  allow_system_packages
   echo "✅ Venv erstellt und Pakete installiert."
 fi
 
