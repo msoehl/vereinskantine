@@ -16,6 +16,7 @@ from models import get_local_now
 import models, schemas
 from models import Transaction, TransactionItem, User, Product, FreedrinkPool
 import vereinsflieger
+from textutil import age_on
 import vf_queue
 from textutil import number
 from vereinsflieger import get_vereinsflieger_token
@@ -111,6 +112,10 @@ def _validate_transaction(trans: schemas.TransactionIn, db_user: Optional[User],
         # Nur Rundungsrauschen zulassen: eine Toleranz je Stück summiert sich bei großen Mengen
         if not is_free and (item.price < 0 or abs(item.price - float(expected or 0)) > 1e-6):
             raise ValueError(f"Preis für „{product.name}“ hat sich geändert – bitte Warenkorb neu zusammenstellen")
+        # Jugendschutz; ohne hinterlegtes Geburtsdatum und im Gästeverkauf nicht prüfbar
+        age = None if is_guest else age_on(db_user.birthdate, get_local_now().date())
+        if age is not None and age < (product.min_age or 0):
+            raise ValueError(f"„{product.name}“ gibt es erst ab {product.min_age} Jahren")
         computed += item.price * item.amount
     if abs(computed - trans.total) > 0.01:
         raise ValueError("Summe stimmt nicht mit den Positionen überein")

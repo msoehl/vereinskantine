@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from models import ActivityLog, Transaction, TransactionItem, get_local_now
+from textutil import parse_birthdate
 from services import adjust_balance, import_users_from_vereinsflieger
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -68,6 +69,9 @@ async def import_users_from_csv(
     mail_column = next((name for name in reader.fieldnames
                         if (name or "").strip().lower() in ("e-mail", "email", "mail", "e-mail-adresse", "emailadresse")), None)
 
+    birth_column = next((name for name in reader.fieldnames
+                         if (name or "").strip().lower() in ("geburtsdatum", "geburtstag", "geb.datum")), None)
+
     for row in reader:
         firstname = (row.get(col_vorname) or "").strip()
         lastname = (row.get(col_nachname) or "").strip()
@@ -89,8 +93,15 @@ async def import_users_from_csv(
         except HTTPException:
             email = None
 
+        try:
+            birthdate = parse_birthdate(row.get(birth_column)) if birth_column else None
+        except ValueError:
+            birthdate = None
+
         existing = db.query(models.User).filter_by(username=username).first()
         if existing:
+            if birthdate and not existing.birthdate:
+                existing.birthdate = birthdate
             if email and not existing.email:  # fehlende Adresse nachtragen, vorhandene nie überschreiben
                 existing.email = email
             skipped.append(username)
@@ -98,7 +109,8 @@ async def import_users_from_csv(
         if rfid and db.query(models.User).filter_by(rfid=rfid).first():
             rfid = None
 
-        db.add(models.User(username=username, rfid=rfid or None, password=None, ext_memberid=memberid, email=email))
+        db.add(models.User(username=username, rfid=rfid or None, password=None, ext_memberid=memberid, email=email,
+                           birthdate=birthdate))
         db.flush()  # sonst sieht die Prüfung oben Doppelte innerhalb derselben Datei nicht
         created_users.append(username)
 

@@ -222,6 +222,7 @@ export default function FestView() {
           return res.ok ? res.data.status : null;
         }}
         cancelCard={(id) => api(`/fest-api/checkout/${encodeURIComponent(id)}/cancel`, {})}
+        ageLimit={Math.max(0, ...event.items.filter((i) => cart[i.id]).map((i) => i.min_age || 0))}
         onPay={async (payment, checkoutId) => {
           saleId.current ||= newId();
           const res = await api("/fest-api/sales", {
@@ -267,6 +268,7 @@ export default function FestView() {
                 : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"}`}>
               <span className="text-base font-semibold leading-tight break-words max-w-full">{item.name}</span>
               <span className="text-sm text-slate-500 dark:text-slate-400">{formatEuro(item.price)}</span>
+              {item.min_age > 0 && <span className="text-xs font-bold text-amber-600">ab {item.min_age}</span>}
               {item.remaining != null && (
                 <span className={`text-xs font-medium ${item.remaining <= 0 ? "text-red-600" : "text-slate-500 dark:text-slate-400"}`}>
                   {item.remaining > 0 ? `noch ${item.remaining}` : "ausverkauft"}
@@ -314,7 +316,11 @@ function NameForm({ event, initial, onSave, onBack }) {
   );
 }
 
-function Pay({ lines, total, onChange, onBack, onPay, cardTypes, startCard, cardStatus, cancelCard }) {
+const AgeHint = ({ age }) => (age > 0
+  ? <p role="alert" className="m-3 mb-0 p-3 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-semibold text-center">Ab {age} Jahren: bitte Alter prüfen</p>
+  : null);
+
+function Pay({ lines, total, ageLimit, onChange, onBack, onPay, cardTypes, startCard, cardStatus, cancelCard }) {
   const [given, setGiven] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -408,7 +414,8 @@ function Pay({ lines, total, onChange, onBack, onPay, cardTypes, startCard, card
 
   return (
     <Screen>
-      <TopBar title="Kassieren" onBack={busy ? null : onBack} />
+      <TopBar title="Kassieren" onBack={busy ? null : onBack} />
+      <AgeHint age={ageLimit} />
       {card ? (
         <main className="flex-1 p-4 flex flex-col items-center justify-center gap-4 text-center">
           <strong className="text-4xl tabular-nums">{formatEuro(total)}</strong>

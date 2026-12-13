@@ -4,6 +4,10 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ## Unveröffentlicht
 
+### Neu
+
+- **Jugendschutz:** Produkte bekommen eine Altersgrenze (16 oder 18). Die Kasse prüft sie bei Mitgliedern mit Geburtsdatum, Gäste bestätigen ihr Alter selbst, bei Festen sehen Helfer einen Hinweis.
+
 ### Geändert
 
 - Gutscheine und Einrichtung verwenden neutrale Begriffe (zum Beispiel „Gast“ statt „Fluggast“), passend für alle Vereine.

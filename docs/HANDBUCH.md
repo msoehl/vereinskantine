@@ -153,7 +153,16 @@ Unter **Produkte** legst du ein neues Produkt an. Name, Preis und Kategorie sind
 
 Ein Mitgliederpreis von 0 € mit gesetztem Gastpreis macht ein Produkt, das nur Gäste kaufen.
 
-### 4.3 Freigetränke
+### 4.3 Jugendschutz
+
+Beim Produkt stellst du unter **Jugendschutz** **Ab 16** oder **Ab 18 Jahren** ein, beim Mitglied unter **Benutzer** das **Geburtsdatum** (auch per CSV-Spalte `Geburtsdatum`).
+
+- Ist ein Mitglied zu jung, nimmt die Kasse den Artikel nicht an.
+- **Ohne hinterlegtes Geburtsdatum wird nicht geprüft.**
+- Gäste bestätigen ihr Alter selbst per Knopfdruck. Das ersetzt keine Ausweiskontrolle.
+- Bei Veranstaltungen wird nichts gesperrt. Die Helfer sehen am Handy den Hinweis, das Alter zu prüfen. Die Grenze kommt vom Produkt und lässt sich in der Preisliste ändern.
+
+### 4.4 Freigetränke
 
 1. Beim Kasten **Kasten-Produkt** einschalten und eintragen, wie viele Freigetränke er enthält (z. B. 24).
 2. Beim Getränk **Freigetränk** einschalten und unter **Aus Kasten-Pool(s) abziehen** den Kasten wählen.

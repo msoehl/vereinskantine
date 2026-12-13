@@ -81,7 +81,7 @@ def _items_out(event: models.Event) -> list:
     sold = _sold(event) if event.track_stock else {}
     result = []
     for i in sorted(event.items, key=lambda i: (i.sort_order, i.id)):
-        row = {"id": i.id, "name": i.name, "price": i.price_cents / 100}
+        row = {"id": i.id, "name": i.name, "price": i.price_cents / 100, "min_age": i.min_age or 0}
         if event.track_stock:
             row["stock"] = i.stock
             row["remaining"] = None if i.stock is None else i.stock - sold.get(i.id, 0)
@@ -203,13 +203,14 @@ def register(app, ctx) -> None:
             # Gäste zahlen den Gastpreis, falls es einen gibt
             products = (db.query(models.Product).filter(models.Product.deleted_at.is_(None))
                         .order_by(models.Product.category, models.Product.sort_order, models.Product.id).all())
-            rows = [(p.name, p.guest_price if p.guest_price is not None else p.price) for p in products]
-            rows = [(n, v) for n, v in rows if v and 0 < v <= _MAX_PRICE_CENTS / 100][:_MAX_ITEMS]
-            event.items = [models.EventItem(name=clean_text(n, 60), price_cents=round(v * 100), sort_order=i)
-                           for i, (n, v) in enumerate(rows)]
+            rows = [(p.name, p.guest_price if p.guest_price is not None else p.price, p.min_age or 0) for p in products]
+            rows = [(n, v, a) for n, v, a in rows if v and 0 < v <= _MAX_PRICE_CENTS / 100][:_MAX_ITEMS]
+            event.items = [models.EventItem(name=clean_text(n, 60), price_cents=round(v * 100), sort_order=i, min_age=a)
+                           for i, (n, v, a) in enumerate(rows)]
         elif source.isdigit():
             old = get_event(db, int(source))
             event.items = [models.EventItem(name=i.name, price_cents=i.price_cents, sort_order=i.sort_order,
+                                            min_age=i.min_age,
                                             stock=i.stock if event.track_stock else None)
                            for i in old.items]
         db.add(event)
@@ -247,6 +248,8 @@ def register(app, ctx) -> None:
                 row_id = row.get("id")
                 item = (existing.pop(row_id, None) if isinstance(row_id, int) else None) or models.EventItem()
                 item.name, item.price_cents, item.sort_order = name, _cents(row.get("price")), position
+                if row.get("min_age") in (0, 16, 18):
+                    item.min_age = row["min_age"]
                 if event.track_stock and "stock" in row:
                     item.stock = _stock(row.get("stock"))
                 items.append(item)

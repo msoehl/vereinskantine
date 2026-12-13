@@ -1,6 +1,7 @@
 """Buchung, Storno, PIN-Sperre, Belegnummern und SumUp beim Fest."""
 import itertools
 import uuid
+from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -205,3 +206,24 @@ def test_gutschein_preisberechnung_mit_eigener_bezeichnung():
     assert _calc_value(platz["price"], platz["calc"], _quantity("3", "h")) == 36.0
     assert _quantity("0", "h") is None and _quantity("2,5", "h") is None
     assert clean_voucher_type(platz) == platz
+
+
+def test_jugendschutz_alter_und_geburtsdatum():
+    from datetime import date
+    from textutil import age_on, parse_birthdate
+
+    assert parse_birthdate("01.03.2010") == "2010-03-01" and parse_birthdate("") is None
+    with pytest.raises(ValueError):
+        parse_birthdate("31.02.2010")
+    assert age_on("2010-03-01", date(2026, 2, 28)) == 15
+    assert age_on("2010-03-01", date(2026, 3, 1)) == 16
+    assert age_on(None, date(2026, 3, 1)) is None
+
+
+def test_jugendschutz_sperrt_den_verkauf(client, admin, main, db):
+    bier = client.post("/products", headers=admin, json={"name": "Bier-Test", "price": 2.0, "category": "Bier", "min_age": 16}).json()
+    kind = client.post("/users", headers=admin, json={"username": "Kim Jung", "birthdate": f"{date.today().year - 10}-01-01"}).json()
+    cart = {"user_id": kind["id"], "total": 2.0,
+            "items": [{"product_id": bier["id"], "product_name": "Bier-Test", "price": 2.0}]}
+    res = client.post("/transaction", headers=admin, json=cart)
+    assert res.status_code == 400 and "ab 16" in res.json()["detail"]

@@ -250,6 +250,7 @@ export default function KasseView() {
   const [topupStatus, setTopupStatus]             = useState(null); // null | "loading" | "paid" | "error"
   const topupPollRef                              = useRef(null);
   const [cart, setCart]                 = useState({});
+  const cartItemsCount = Object.keys(cart).length;
   const [showForOther, setShowForOther] = useState(false);
 
   /* history */
@@ -813,13 +814,12 @@ export default function KasseView() {
           showBarcodeToast(`EAN ${code} – Produkt nicht gefunden`, false);
           return;
         }
-        addToCart(found, 1);
-        showBarcodeToast(found.name, true);
+        if (addToCart(found, 1)) showBarcodeToast(found.name, true);
       });
     } else {
       setHandler(null);
     }
-  }, [loginState, users, products, currentUser, guestSponsor, freigetraenke]);
+  }, [loginState, users, products, currentUser, guestSponsor, freigetraenke, guestAge]);
 
   /* ── SumUp: buchen und abbrechen ──────────────────────────────────── */
   const openQrRef = useRef(null); // QR-Zahlung, die noch bezahlt werden kann
@@ -1002,7 +1002,18 @@ export default function KasseView() {
     }
   };
 
-  const addToCart = (product, delta = 1) => {
+  // Jugendschutz: Mitglieder mit Geburtsdatum werden geprüft, Gäste bestätigen ihr Alter selbst
+  const [guestAge, setGuestAge] = useState(0);      // bestätigtes Alter des Gastes
+  const [ageAsk, setAgeAsk] = useState(null);       // Produkt, für das die Bestätigung aussteht
+  useEffect(() => { setGuestAge(0); setAgeAsk(null); }, [currentUser?.id, cartItemsCount === 0]);
+
+  const addToCart = (product, delta = 1, confirmedAge = guestAge) => {
+    const minAge = delta > 0 ? product.min_age || 0 : 0;
+    if (isGuest && minAge > confirmedAge) { setAgeAsk(product); return false; }
+    if (!isGuest && minAge && currentUser?.age != null && currentUser.age < minAge) {
+      showBarcodeToast(`${product.name}: erst ab ${minAge} Jahren`, false);
+      return false;
+    }
     setCart(prev => {
       const effectiveProd = withEffectivePrice(product);
 
@@ -2014,6 +2025,18 @@ export default function KasseView() {
           }}
         />
       )}
+      {ageAsk && (
+        <div role="dialog" aria-modal="true" aria-label="Altersbestätigung" style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ background: T.cartBg, color: T.t2, border: `1px solid ${T.border}`, borderRadius: 16, padding: 24, maxWidth: 420, textAlign: "center" }}>
+            <p style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>{ageAsk.name}: ab {ageAsk.min_age} Jahren</p>
+            <p style={{ fontSize: 17, margin: "0 0 20px" }}>Bist du mindestens {ageAsk.min_age} Jahre alt?</p>
+            <div style={{ display: "flex", gap: 12 }}>
+              <button type="button" onClick={() => setAgeAsk(null)} style={{ flex: 1, minHeight: 56, borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.t2, fontSize: 18, cursor: "pointer" }}>Nein</button>
+              <button type="button" onClick={() => { setGuestAge(ageAsk.min_age); addToCart(ageAsk, 1, ageAsk.min_age); setAgeAsk(null); }} style={{ flex: 1, minHeight: 56, borderRadius: 10, border: "none", background: "#16a34a", color: "#fff", fontSize: 18, fontWeight: 700, cursor: "pointer" }}>Ja</button>
+            </div>
+          </div>
+        </div>
+      )}
       {txStatus && (
         <TxFeedbackOverlay
           status={txStatus}
@@ -2347,6 +2370,7 @@ function ProductCard({ product, qty, color, isFree, isGuest, memberPrice, isFavo
         }}>
           {isFavorite && <span style={{ color: "#fbbf24", fontSize: nameFontSize - 2, flexShrink: 0 }}>★</span>}
           <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{product.name}</span>
+          {product.min_age > 0 && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, border: "1px solid currentColor", borderRadius: 6, padding: "0 5px", marginLeft: 6 }}>ab {product.min_age}</span>}
         </div>
         <div style={{ fontSize: priceFontSize, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: hasBg ? "0 1px 3px rgba(0,0,0,0.6)" : "none" }}>
           {isFree ? (

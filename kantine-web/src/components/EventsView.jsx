@@ -253,7 +253,7 @@ function Stats({ event, showToast }) {
 }
 
 let rowKey = 0;
-const toRow = (i) => ({ key: ++rowKey, id: i.id, name: i.name, price: i.price.toFixed(2).replace(".", ","), stock: i.stock ?? "" });
+const toRow = (i) => ({ key: ++rowKey, id: i.id, name: i.name, price: i.price.toFixed(2).replace(".", ","), stock: i.stock ?? "", min_age: i.min_age || 0 });
 
 function PriceList({ event, showToast, onSaved }) {
   const authFetch = useAuth();
@@ -272,7 +272,7 @@ function PriceList({ event, showToast, onSaved }) {
   const save = async (e) => {
     e.preventDefault();
     const items = rows.map((r) => ({
-      id: r.id, name: r.name.trim(), price: Number(r.price.replace(",", ".")),
+      id: r.id, name: r.name.trim(), price: Number(r.price.replace(",", ".")), min_age: r.min_age || 0,
       ...(event.track_stock ? { stock: String(r.stock).trim() === "" ? null : Number(r.stock) } : {}),
     }));
     const bad = items.find((i, n) => !i.name || !rows[n].price.trim() || !Number.isFinite(i.price) || i.price < 0);
@@ -299,6 +299,11 @@ function PriceList({ event, showToast, onSaved }) {
             <input aria-label={`Artikel ${i + 1}: Name`} placeholder="Artikel" maxLength={60} value={r.name} onChange={(e) => set(i, "name", e.target.value)} className="flex-1 min-w-0 basis-full sm:basis-0" style={{ margin: 0 }} />
             <input aria-label={`Artikel ${i + 1}: Preis in Euro`} placeholder="0,00" inputMode="decimal" value={r.price} onChange={(e) => set(i, "price", e.target.value)} style={{ margin: 0, width: 90, textAlign: "right" }} />
             <span className="text-sm text-slate-500 mr-auto sm:mr-2">€</span>
+            <select aria-label={`Artikel ${i + 1}: Altersgrenze`} value={r.min_age || 0} onChange={(e) => set(i, "min_age", Number(e.target.value))} style={{ margin: 0, width: 90 }}>
+              <option value={0}>ohne</option>
+              <option value={16}>ab 16</option>
+              <option value={18}>ab 18</option>
+            </select>
             {event.track_stock && (
               <input aria-label={`Artikel ${i + 1}: Bestand`} placeholder="Bestand" inputMode="numeric" value={r.stock} onChange={(e) => set(i, "stock", e.target.value)} style={{ margin: 0, width: 90, textAlign: "right" }} />
             )}
@@ -308,7 +313,7 @@ function PriceList({ event, showToast, onSaved }) {
           </div>
         ))}
         <div className="flex gap-2 flex-wrap mt-3">
-          <Button type="button" variant="secondary" size="sm" onClick={() => update([...rows, { key: ++rowKey, name: "", price: "", stock: "" }])}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => update([...rows, { key: ++rowKey, name: "", price: "", stock: "", min_age: 0 }])}>
             <Plus size={16} aria-hidden="true" /> Artikel hinzufügen
           </Button>
           <Button type="submit" size="sm" disabled={!dirty || busy}>Preisliste speichern</Button>

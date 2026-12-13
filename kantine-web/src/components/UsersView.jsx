@@ -253,6 +253,7 @@ export default function UsersView({ isAdministrator,
       rfid: data.rfid || null,
       ext_memberid: data.ext_memberid,
       email: data.email || null,
+      birthdate: data.birthdate || null,
       password: data.password || null,
       role: data.role,
       pos_enabled: data.pos_enabled,
@@ -349,6 +350,10 @@ export default function UsersView({ isAdministrator,
                   {errors.ext_memberid && <span className="text-red-500 text-xs">{errors.ext_memberid.message}</span>}
                 </div>
               )}
+              <div>
+                <FieldLabel>Geburtsdatum (für den Jugendschutz)</FieldLabel>
+                <input {...register("birthdate")} type="date" aria-label="Geburtsdatum" style={{ width: "100%", margin: 0 }} />
+              </div>
               <div className="sm:col-span-2">
                 <FieldLabel>E-Mail (optional)</FieldLabel>
                 <input {...register("email")} type="text" inputMode="email" aria-label="E-Mail" style={{ width: "100%", margin: 0 }} />
@@ -601,6 +606,13 @@ export default function UsersView({ isAdministrator,
                         <FieldLabel>Mitgliedsnummer</FieldLabel>
                         <input {...registerEdit("ext_memberid")} style={{ width: "100%", margin: 0 }} />
                         {editErrors.ext_memberid && <span className="text-red-500 text-xs">{editErrors.ext_memberid.message}</span>}
+                      </div>
+                    )}
+                    {mail && (
+                      <div>
+                        <FieldLabel>Geburtsdatum (für den Jugendschutz)</FieldLabel>
+                        <input type="date" aria-label="Geburtsdatum" style={{ width: "100%", margin: 0 }} value={mail.birthdate}
+                          onChange={e => setMail({ ...mail, birthdate: e.target.value })} />
                       </div>
                     )}
                     {mail && (

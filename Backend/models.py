@@ -32,6 +32,7 @@ class Product(Base):
     stock = Column(Integer, nullable=True)  # None = Lagerbestand nicht verfolgt
     freedrink_kast_ids = Column(String, nullable=True)   # JSON-Liste von Kasten-Produkt-IDs, z.B. "[3,7]"
     deleted_at = Column(DateTime, nullable=True)
+    min_age = Column(Integer, default=0)                # Jugendschutz: 0 = frei, sonst 16 oder 18
 
 class FreedrinkPool(Base):
     __tablename__ = "freedrink_pool"
@@ -76,6 +77,7 @@ class User(Base):
     monthly_budget_limit = Column(Float, nullable=True) # None = kein Limit
     max_overdraft = Column(Float, nullable=True)         # None = globales min_balance gilt
     email = Column(String, nullable=True)
+    birthdate = Column(String, nullable=True)           # JJJJ-MM-TT, für den Jugendschutz
     mail_lowbalance = Column(Boolean, default=True)      # Warnung bei knappem Guthaben erwünscht
     mail_statement = Column(Boolean, default=True)       # monatlicher Kontoauszug erwünscht
     lowbalance_warned = Column(Boolean, default=False)   # schon gewarnt, bis wieder genug drauf ist
@@ -233,6 +235,7 @@ class EventItem(Base):
     price_cents = Column(Integer, nullable=False)
     sort_order = Column(Integer, default=0)
     stock = Column(Integer, nullable=True)  # mitgebrachte Menge, leer = wird nicht gezählt
+    min_age = Column(Integer, default=0)     # nur ein Hinweis für die Helfer, gesperrt wird nichts
 
 class EventSale(Base):
     __tablename__ = "event_sales"

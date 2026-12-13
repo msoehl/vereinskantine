@@ -64,6 +64,9 @@ def _migrate_db(db: Session):
         "ALTER TABLE transaction_items ADD COLUMN stock_deducted INTEGER",
         "ALTER TABLE event_items ADD COLUMN stock INTEGER",
         "ALTER TABLE event_sale_lines ADD COLUMN item_id INTEGER",
+        "ALTER TABLE products ADD COLUMN min_age INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN birthdate TEXT",
+        "ALTER TABLE event_items ADD COLUMN min_age INTEGER NOT NULL DEFAULT 0",
     ]
     for sql in migrations:
         try:

@@ -1,7 +1,14 @@
 from pydantic import BaseModel, ConfigDict, model_validator, field_validator
 from typing import List, Any
-from datetime import datetime
+from datetime import date, datetime
+from textutil import age_on, parse_birthdate
 from typing import Optional
+
+
+def _min_age(v: int) -> int:
+    if v not in (0, 16, 18):
+        raise ValueError("Altersgrenze muss 0, 16 oder 18 sein")
+    return v
 
 
 class InputModel(BaseModel):
@@ -25,6 +32,7 @@ class ProductOut(BaseModel):
     ean: Optional[str] = None
     stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
+    min_age: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -41,6 +49,9 @@ class ProductCreate(InputModel):
     ean: Optional[str] = None
     stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
+    min_age: int = 0
+
+    _check_min_age = field_validator("min_age")(_min_age)
 
     @field_validator("price")
     @classmethod
@@ -70,6 +81,9 @@ class ProductUpdate(InputModel):
     ean: Optional[str] = None
     stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
+    min_age: int = 0
+
+    _check_min_age = field_validator("min_age")(_min_age)
 
     @field_validator("price")
     @classmethod
@@ -126,6 +140,9 @@ class UserCreate(InputModel):
     email: Optional[str] = None
     mail_lowbalance: bool = True
     mail_statement: bool = True
+    birthdate: Optional[str] = None
+
+    _check_birthdate = field_validator("birthdate")(parse_birthdate)
 
 class UserUpdate(InputModel):
     username: str
@@ -141,6 +158,9 @@ class UserUpdate(InputModel):
     email: Optional[str] = None
     mail_lowbalance: Optional[bool] = None
     mail_statement: Optional[bool] = None
+    birthdate: Optional[str] = None  # leer = löschen
+
+    _check_birthdate = field_validator("birthdate")(parse_birthdate)
 
 
 class UserOut(BaseModel):
@@ -156,6 +176,7 @@ class UserOut(BaseModel):
     balance: float = 0.0
     monthly_budget_limit: Optional[float] = None
     max_overdraft: Optional[float] = None
+    age: Optional[int] = None  # nur das Alter: das Geburtsdatum braucht die Kasse nicht
 
     @model_validator(mode="before")
     @classmethod
@@ -181,6 +202,7 @@ class UserOut(BaseModel):
                     "balance": getattr(data, "balance", 0.0) or 0.0,
                     "monthly_budget_limit": getattr(data, "monthly_budget_limit", None),
                     "max_overdraft": getattr(data, "max_overdraft", None),
+                    "age": age_on(getattr(data, "birthdate", None), date.today()),
                 }
         return data
 

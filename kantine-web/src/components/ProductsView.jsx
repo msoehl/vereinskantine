@@ -137,6 +137,15 @@ function KastMultiSelect({ kastProducts, value, onChange, label }) {
   );
 }
 
+// React 19 reicht ref als gewöhnliche Eigenschaft durch, register() passt damit direkt
+const AgeSelect = (props) => (
+  <select aria-label="Jugendschutz" style={{ width: "100%", margin: 0 }} {...props}>
+    <option value={0}>Ohne Altersgrenze</option>
+    <option value={16}>Ab 16 Jahren</option>
+    <option value={18}>Ab 18 Jahren</option>
+  </select>
+);
+
 const addSchema = yup.object({
   name: yup.string().required("Name ist erforderlich"),
   price: yup.number().typeError("Preis muss eine Zahl sein").min(0, "Preis darf nicht negativ sein").required(),
@@ -149,6 +158,7 @@ const addSchema = yup.object({
   kast_drinks: yup.number().integer().min(1).default(24),
   is_freedrink: yup.boolean().default(false),
   freedrink_kast_ids: yup.string().nullable(),
+  min_age: yup.number().default(0),
 }).required();
 
 const editSchema = yup.object({
@@ -163,6 +173,7 @@ const editSchema = yup.object({
   kast_drinks: yup.number().integer().min(1).default(24),
   is_freedrink: yup.boolean().default(false),
   freedrink_kast_ids: yup.string().nullable(),
+  min_age: yup.number().default(0),
 }).required();
 
 export default function ProductsView({
@@ -267,6 +278,7 @@ export default function ProductsView({
       is_kast: editingProduct.is_kast || false,
       kast_drinks: editingProduct.kast_drinks || 24,
       is_freedrink: editingProduct.is_freedrink || false,
+      min_age: editingProduct.min_age || 0,
     } : {},
   });
 
@@ -294,6 +306,7 @@ export default function ProductsView({
       ean: data.ean || null,
       stock: data.stock != null && data.stock !== "" ? parseInt(data.stock, 10) : null,
       freedrink_kast_ids: data.freedrink_kast_ids || null,
+      min_age: Number(data.min_age) || 0,
     });
     reset();
   };
@@ -312,6 +325,7 @@ export default function ProductsView({
       ean: data.ean || null,
       stock: data.stock != null && data.stock !== "" ? parseInt(data.stock, 10) : null,
       freedrink_kast_ids: data.freedrink_kast_ids || null,
+      min_age: Number(data.min_age) || 0,
     });
   };
 
@@ -327,6 +341,7 @@ export default function ProductsView({
       setValue("is_freedrink", editingProduct.is_freedrink || false);
       setValue("guest_price", editingProduct.guest_price ?? "");
       setValue("ean", editingProduct.ean || "");
+      setValue("min_age", editingProduct.min_age || 0);
       setValue("stock", editingProduct.stock ?? "");
       setValue("freedrink_kast_ids", editingProduct.freedrink_kast_ids || "");
       setEditImageUrl(editingProduct.image_url || null);
@@ -395,6 +410,10 @@ export default function ProductsView({
               <div>
                 <FieldLabel>MwSt. (%)</FieldLabel>
                 <input type="number" step="0.1" {...registerAdd("salestax")} style={{ width: "100%", margin: 0 }} />
+              </div>
+              <div>
+                <FieldLabel>Jugendschutz</FieldLabel>
+                <AgeSelect {...registerAdd("min_age")} />
               </div>
               <div>
                 <FieldLabel>Kategorie</FieldLabel>
@@ -527,6 +546,7 @@ export default function ProductsView({
                             <div className="font-medium text-sm">{prod.name}</div>
                             <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-2">
                               {prod.is_freedrink && <Badge variant="success" className="text-xs">Freigetränk</Badge>}
+                              {prod.min_age > 0 && <Badge variant="default" className="text-xs">ab {prod.min_age}</Badge>}
                               {prod.is_kast && <span>Kasten ×{prod.kast_drinks}</span>}
                               {useGuest && prod.price === 0 && prod.guest_price != null && <Badge variant="blue" className="text-xs">Nur Gäste</Badge>}
                             </div>
@@ -593,6 +613,10 @@ export default function ProductsView({
                   <div>
                     <FieldLabel>MwSt. (%)</FieldLabel>
                     <input {...registerEdit("salestax")} type="number" step="0.1" min="0" max="100" style={{ width: "100%", margin: 0 }} />
+                  </div>
+                  <div>
+                    <FieldLabel>Jugendschutz</FieldLabel>
+                    <AgeSelect {...registerEdit("min_age")} />
                   </div>
                   <div>
                     <FieldLabel>Kategorie</FieldLabel>

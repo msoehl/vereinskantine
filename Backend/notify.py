@@ -264,7 +264,7 @@ def register(app, ctx) -> None:
         db = SessionLocal()
         try:
             return {str(u.id): {"email": u.email or "", "mail_lowbalance": bool(u.mail_lowbalance),
-                                "mail_statement": bool(u.mail_statement)}
+                                "mail_statement": bool(u.mail_statement), "birthdate": u.birthdate or ""}
                     for u in db.query(models.User).all()}
         finally:
             db.close()
