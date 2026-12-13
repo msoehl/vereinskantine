@@ -1,0 +1,52 @@
+# Changelog
+
+Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite [soehlsoftware.de/vereinskantine/changelog](https://soehlsoftware.de/vereinskantine/changelog/). Sie zeigt nur Abschnitte mit Versionsnummer.
+
+## Unveröffentlicht
+
+### Geändert
+
+- Nur noch 64-Bit-Raspberry-Pi-OS. Bestehende 32-Bit-Installationen bleiben beim alten Stand.
+- Pakete werden bei der Installation per Prüfsumme geprüft.
+- Die Seiten der Terminals und die Verwaltung laden erst bei Bedarf.
+
+## 0.2.0 - 2026-12-13
+
+### Neu
+
+- **Feste und Veranstaltungen:** eigene Preisliste je Fest, Handys als Kassen, Abrechnung je Helfer und Artikel, auf Wunsch mit eigenem Lagerbestand. Anmeldung per QR-Code oder sechsstelligem Code.
+- **Tankstelle für Flugzeuge:** Tankbelege am Terminal oder mit dem eigenen Handy, Zählerstand per Foto, Spritpreise je Kundenart.
+- **Gutscheinverkauf:** eigenes Terminal, Design-Editor, Versand per E-Mail, Einlösen per QR-Code.
+- **Mein Konto auf dem Handy:** Guthaben und Verlauf sehen, Buchungen beanstanden, mit SumUp aufladen, PIN ändern.
+- E-Mails an Mitglieder bei knappem Guthaben und als Kontoauszug, Monatsbericht für den Vorstand, anpassbare Vorlagen.
+- Tägliches Backup mit Wiederherstellung.
+- Handbuch in der Verwaltung unter „Hilfe“.
+- Installation mit einem Befehl, ohne Git und Node.js.
+
+### Geändert
+
+- Verwalter übernehmen das Tagesgeschäft, Einstellungen bleiben bei den Administratoren.
+- Updates werden nur noch mit gültiger Signatur installiert.
+- Admin-Panel auf dem Handy überarbeitet.
+- Vereinsflieger: Verkäufe werden nachgebucht, Stornos gegengebucht, Mitglieder und Lagerbestand abgeglichen.
+
+### Behoben
+
+- Ein Barcode-Scan nach dem Tippen auf **+** buchte einen Artikel zu viel.
+- Die automatische Abmeldung schloss Verlauf und andere persönliche Fenster nicht.
+- Der Kontoauszug rechnet Aufladungen in den Saldo ein.
+- Der CSV-Import erkennt Semikolons und übersteht doppelte Zeilen.
+- Das Türschloss schaltet wirklich, statt nur simuliert zu werden.
+- Kartenzahlung, Storno, PIN-Sperre und Belegnummern abgesichert.
+- Sicherheitslücken in Abhängigkeiten geschlossen.
+
+### Entfernt
+
+- Die easyVerein-Anbindung. Sie war nie mit einem echten Konto getestet.
+
+## 0.1.0 - 2026-12-10
+
+### Neu
+
+- Erste öffentliche Version unter der GNU AGPL v3.
+- Updates über GitHub Releases, per Knopfdruck oder automatisch.
