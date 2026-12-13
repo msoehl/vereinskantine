@@ -386,7 +386,7 @@ Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klick
 | Kasse fragt nach einem Kassen-Token | Token unter **Einstellungen → Geräte** kopieren und an der Kasse eingeben. |
 | „Unbekannte RFID“ | Die Karte ist niemandem zugeordnet. Unter **Benutzer** beim Mitglied einlesen. |
 | „Kasse für diesen Benutzer deaktiviert“ | Beim Mitglied **Kasse aktiv** einschalten. |
-| PIN vergessen | Verwalter setzt den PIN unter **Benutzer** zurück. |
+| PIN vergessen | Verwalter setzt den PIN unter **Benutzer** zurück. Bei Verwalter- und Administrator-Konten macht das ein Administrator. |
 | Gast kann ein Produkt nicht kaufen | Beim Produkt einen **Gastpreis** setzen. |
 | Gastverkauf lässt sich nicht abschließen | In den Einstellungen eine Zahlungsart einschalten. |
 | Handy erreicht die Kantine nicht (Fest, Tankstelle) | Handy ins Vereins-WLAN. Hat sich die IP des Pi geändert, neuen QR-Code erzeugen. |

@@ -446,7 +446,7 @@ export default function UsersView({ isAdministrator,
                       {balanceEnabled && u.username !== "Gästeverkauf" && u.pos_enabled && (
                         <IconButton icon={ReceiptText} label={`Kontoauszug von ${u.username}`} onClick={() => { setKontoauszugUser(u); openKontoauszug(u, kontoauszugMonth); }} />
                       )}
-                      {u.kassen_pin_set && (
+                      {canManage(u) && u.kassen_pin_set && (
                         <IconButton icon={KeyRound} label={`PIN von ${u.username} zurücksetzen`} onClick={() => askResetPin(u)} />
                       )}
                       {canManage(u) && u.username !== "admin" && u.username !== "Gästeverkauf" && (

@@ -468,11 +468,12 @@ const saveProductEdit = async (payload) => {
 
   const resetUserPin = async (id) => {
     const user = users.find(u => u.id === id);
-    await fetch("/kasse/reset-pin", {
+    const res = await fetch("/kasse/reset-pin", {
       method: "POST",
       headers: adminHeaders(),
       body: JSON.stringify({ user_id: id }),
     });
+    if (!res.ok) return showApiError(res, "PIN konnte nicht zurückgesetzt werden.");
     await fetchUsers();
     showToast(`PIN von „${user?.username}“ zurückgesetzt.`);
   };

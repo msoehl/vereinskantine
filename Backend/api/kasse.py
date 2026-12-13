@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from api.core import pwd_context
 from api.realtime import manager
 from api.sessions import _require_admin, _require_administrator, _require_kasse_or_admin
+from api.users import _members_only, _staff
 
 router = APIRouter()
 
@@ -110,12 +111,13 @@ def verify_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = De
     return {"ok": True}
 
 @router.post("/kasse/reset-pin")
-def reset_kassen_pin(payload: dict, db: Session = Depends(get_db), _: str = Depends(_require_admin)):
-    """Setzt den Kassen-PIN eines Benutzers zurück (nur Admin/Verwalter)."""
+def reset_kassen_pin(payload: dict, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
+    """Setzt den Kassen-PIN zurück. Verwalter nur bei Mitgliedern."""
     user_id = payload.get("user_id")
     db_user = db.get(models.User, user_id)
     if not db_user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+    _members_only(actor, db_user)
     db_user.kassen_pin = None
     db.commit()
     return {"ok": True}

@@ -43,6 +43,7 @@ def test_verwalter_laesst_hoehere_konten_in_ruhe(client, verwalter, main, db, ro
     other = add(main, db, role=role, admin_enabled=True)
     assert client.put(f"/users/{other.id}", headers=verwalter, json={"username": "gekapert"}).status_code == 403
     assert client.delete(f"/users/{other.id}", headers=verwalter).status_code == 403
+    assert client.post("/kasse/reset-pin", headers=verwalter, json={"user_id": other.id}).status_code == 403
 
 
 @pytest.mark.parametrize("path", ["/env", "/admin/backup", "/member-phone", "/admin/kasse-tokens"])
