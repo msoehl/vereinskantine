@@ -262,7 +262,15 @@ tools/          Release bauen und signieren
 
 Einmalig `tools/sign-release.sh --init` ausführen und `raspi/release-signers` committen. Den privaten Schlüssel (`~/.ssh/vereinskantine-release`) getrennt sichern und nie zu GitHub hochladen. Wer einen Fork betreibt, legt einen eigenen Schlüssel an.
 
-Je Release:
+Je Release, nachdem der Stand auf `main` gepusht ist (in Git Bash):
+
+```bash
+tools/sign-release.sh --publish v1.2.0
+```
+
+Das setzt das Tag auf `origin/main`, wartet auf die Tests und den Release-Entwurf, baut und signiert das Paket, lädt beide Dateien hoch und veröffentlicht das Release. Dafür braucht es einmalig die GitHub CLI (`winget install GitHub.cli`, dann `gh auth login`).
+
+Ohne GitHub CLI:
 
 1. Tag setzen und pushen (`git tag v1.2.0 && git push origin v1.2.0`). GitHub legt einen Release-Entwurf an.
 2. `tools/sign-release.sh v1.2.0` ausführen.
