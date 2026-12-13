@@ -358,7 +358,7 @@ Zugangsdaten für E-Mail und Schnittstellen sind nicht im Backup. Es enthält Mi
 
 ### 11.3 Updates
 
-Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klicken oder tägliche automatische Updates einschalten (ab Werk aus). Vorher wird die Datenbank gesichert. Startet die neue Version nicht, kommt der alte Stand zurück.
+Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klicken oder tägliche automatische Updates einschalten (ab Werk aus). Vorher wird die Datenbank gesichert. Startet die neue Version nicht, kommt der alte Stand zurück. Pakete ohne gültige Signatur des Herausgebers werden nicht installiert.
 
 ## 12 Probleme lösen
 

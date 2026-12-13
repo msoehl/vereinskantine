@@ -53,3 +53,6 @@ Thumbs.db
 graphify-out/
 /CLAUDE.md
 .claude/settings.json
+
+# Signiertes Release-Paket (tools/sign-release.sh)
+/dist/

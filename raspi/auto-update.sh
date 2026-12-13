@@ -77,6 +77,22 @@ sys.exit(0 if json.load(open(sys.argv[1])).get('auto_update_enabled') is True el
     exit 1
   fi
 
+  # Herkunft prüfen, bevor irgendetwas angefasst wird
+  if [ -s "$SCRIPT_DIR/release-signers" ]; then
+    if ! curl -sfL --max-time 60 -o "$TMP_PKG.sig" \
+        "https://github.com/$REPO/releases/download/$LATEST/$PACKAGE.sig"; then
+      echo "Keine Signatur zum Release $LATEST. Update abgebrochen."
+      exit 1
+    fi
+    if ! bash "$SCRIPT_DIR/verify-release.sh" "$TMP_PKG" "$TMP_PKG.sig" "$LATEST" "$INSTALLED"; then
+      echo "Update abgebrochen."
+      exit 1
+    fi
+    echo "Signatur geprüft."
+  else
+    echo "WARNUNG: Kein Schlüssel in raspi/release-signers – Herkunft des Pakets wird nicht geprüft."
+  fi
+
   echo "Installiere $LATEST..."
 
   # ── Persistentes DB-Backup ───────────────────────────────────────────────

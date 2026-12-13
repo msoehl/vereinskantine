@@ -95,7 +95,7 @@ Weitere Kassengeräte aktivierst du einmalig mit dem Kassen-Token aus **Einstell
 
 Das System ist für das lokale Netz gedacht und spricht unverschlüsseltes HTTP. Gib den Port nicht ins Internet frei.
 
-**Updates** installierst du unter **Einstellungen → System → Updates**, per Knopfdruck oder täglich automatisch (standardmäßig aus). Der Pi lädt dazu das neueste [Release](https://github.com/msoehl/vereinskantine/releases) von GitHub, sichert vorher die Datenbank und stellt den alten Stand wieder her, falls die neue Version nicht startet. Das Protokoll liegt in `logs/autoupdate.log`.
+**Updates** installierst du unter **Einstellungen → System → Updates**, per Knopfdruck oder täglich automatisch (standardmäßig aus). Der Pi lädt dazu das neueste [Release](https://github.com/msoehl/vereinskantine/releases) von GitHub, sichert vorher die Datenbank und stellt den alten Stand wieder her, falls die neue Version nicht startet. Installiert wird nur ein Paket mit gültiger Signatur des Herausgebers. Das Protokoll liegt in `logs/autoupdate.log`.
 
 **Dienst verwalten**
 
@@ -249,11 +249,23 @@ Das Backend ist in FastAPI mit SQLite geschrieben, das Frontend in React mit Vit
 
 ```
 Backend/        API, Datenmodell, Integrationen
+  api/          Routen nach Themen (Benutzer, Produkte, Buchungen …)
   frontend/     gebautes Web-Frontend
 kantine-web/    Frontend-Quellcode
 raspi/          Installation, Start, Kiosk, Updates
 docs/           Screenshots
+tools/          Release bauen und signieren
 ```
+
+### Release veröffentlichen
+
+Einmalig `tools/sign-release.sh --init` ausführen und `raspi/release-signers` committen. Den privaten Schlüssel (`~/.ssh/vereinskantine-release`) getrennt sichern und nie zu GitHub hochladen. Wer einen Fork betreibt, legt einen eigenen Schlüssel an.
+
+Je Release:
+
+1. Tag setzen und pushen (`git tag v1.2.0 && git push origin v1.2.0`). GitHub legt einen Release-Entwurf an.
+2. `tools/sign-release.sh v1.2.0` ausführen.
+3. Beide Dateien aus `dist/` an den Entwurf hängen und ihn veröffentlichen.
 
 ## Lizenz
 

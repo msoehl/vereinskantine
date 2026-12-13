@@ -1,6 +1,7 @@
 name: Release
 
-# Ein Tag wie v1.2.0 baut das Paket, das raspi/auto-update.sh installiert
+# Ein Tag wie v1.2.0 legt einen Release-Entwurf an. Das Paket baut und signiert
+# tools/sign-release.sh lokal, damit der Schlüssel nie bei GitHub liegt.
 on:
   push:
     tags:
@@ -16,30 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: kantine-web/package-lock.json
-
-      - name: Frontend bauen
-        run: |
-          cd kantine-web
-          npm ci
-          npm run build
-
-      - name: Paket packen
-        run: |
-          mkdir -p vereinskantine/Backend
-          rsync -a --exclude='__pycache__' Backend/ vereinskantine/Backend/
-          cp -r raspi requirements.txt LICENSE README.md vereinskantine/
-          echo "$GITHUB_REF_NAME" > vereinskantine/VERSION
-          tar -czf raspberry-package.tar.gz vereinskantine/
-
-      - name: GitHub-Release erstellen
+      - name: Release-Entwurf erstellen
         uses: softprops/action-gh-release@v3
         with:
-          files: raspberry-package.tar.gz
+          draft: true
           generate_release_notes: true
           # Tags mit Bindestrich (v1.2.0-beta) installiert der Updater nicht
           prerelease: ${{ contains(github.ref_name, '-') }}
