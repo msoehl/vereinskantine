@@ -1,8 +1,9 @@
-/* Mein Konto auf dem eigenen Handy (/konto): Guthaben und Verlauf, nur lesend.
+/* Mein Konto auf dem eigenen Handy (/konto): Guthaben und Verlauf, mit Beanstanden, Aufladen und PIN-Ändern.
    Der Zugang kommt aus dem QR-Code im Vereinsheim, die eigenen Daten erst nach dem Kassen-PIN. */
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, QrCode, Wallet } from "lucide-react";
 import QrScan from "./QrScan";
+import { DisputeDialog, PinChangeDialog, TopupDialog } from "./KontoDialogs";
 import { CARD, FIELD, LOGO, Message, PhoneHeader, PinDialog, S, T, btn, euro, useIdleReset } from "./terminal/common";
 
 const TOKEN_KEY = "kontoToken";
@@ -119,6 +120,8 @@ export default function KontoView() {
   const [month, setMonth] = useState(thisMonth);
   const [data, setData] = useState(null);
   const [offline, setOffline] = useState(false);
+  const [dialog, setDialog] = useState(null); // { type: "dispute", entry } | { type: "pin" } | { type: "topup" }
+  const [notice, setNotice] = useState("");
 
   const api = useCallback(
     (url, body) => fetch(url, {
@@ -138,6 +141,8 @@ export default function KontoView() {
     sessionStorage.removeItem(SESSION_KEY);
     setSession("");
     setData(null);
+    setDialog(null);
+    setNotice("");
   }, []);
   const logout = () => { api("/konto-api/logout", {}).catch(() => {}); end(); };
   const onInvalid = useCallback(() => { end(); setInvalid(true); }, [end]);
@@ -173,8 +178,11 @@ export default function KontoView() {
     return () => { window.removeEventListener("hashchange", onHash); document.removeEventListener("visibilitychange", onVisible); };
   }, [load, end]);
 
-  // Liegt das Handy herum, ist nach fünf Minuten wieder abgemeldet
-  useIdleReset(!!session, logout, 5 * 60 * 1000);
+  // Liegt das Handy herum, ist nach fünf Minuten wieder abgemeldet – nicht mitten im Bezahlen
+  useIdleReset(!!session && dialog?.type !== "topup", logout, 5 * 60 * 1000);
+
+  const close = () => setDialog(null);
+  const done = useCallback((text) => { setDialog(null); setNotice(text); load(); }, [load]);
 
   if (!token || invalid) {
     const login = (t) => { localStorage.setItem(TOKEN_KEY, t); setInvalid(false); setToken(t); };
@@ -203,6 +211,8 @@ export default function KontoView() {
 
         {offline && <p role="alert" style={{ color: "#fbbf24" }}>Keine Verbindung. Der Stand ist nicht aktuell.</p>}
 
+        {notice && <p role="status" style={{ margin: "0 0 14px", padding: "12px 16px", borderRadius: 10, background: T.green, color: "#fff", fontWeight: 600 }}>{notice}</p>}
+
         <section style={CARD}>
           <h2 style={S.h}>Mitglied</h2>
           <div style={{ fontSize: 20, fontWeight: 700, overflowWrap: "anywhere" }}>{data.username}</div>
@@ -212,6 +222,10 @@ export default function KontoView() {
               <strong style={{ fontSize: 34, whiteSpace: "nowrap", color: data.balance < 0 ? "#f87171" : "#4ade80" }}>{euro(data.balance)}</strong>
             </div>
           )}
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            {data.topup && <button type="button" style={{ ...btn(true), flex: 1, borderRadius: 12 }} onClick={() => { setNotice(""); setDialog({ type: "topup" }); }}>Aufladen</button>}
+            <button type="button" style={{ ...btn(false), flex: 1, borderRadius: 12 }} onClick={() => { setNotice(""); setDialog({ type: "pin" }); }}>PIN ändern</button>
+          </div>
         </section>
 
         <section style={CARD}>
@@ -231,6 +245,13 @@ export default function KontoView() {
               <div style={{ minWidth: 0 }}>
                 <div style={{ overflowWrap: "anywhere" }}>{e.text || "Buchung"}</div>
                 <div style={{ color: T.muted, fontSize: 13 }}>{when(e.timestamp)}</div>
+                {e.dispute && <div style={{ color: "#fbbf24", fontSize: 13 }}>{e.dispute === "open" ? "Beanstandet, wird geprüft" : "Beanstandung abgelehnt"}</div>}
+                {e.id && !e.dispute && (
+                  <button type="button" onClick={() => { setNotice(""); setDialog({ type: "dispute", entry: e }); }}
+                    style={{ background: "none", border: 0, padding: "6px 0", color: "#60a5fa", fontSize: 14, cursor: "pointer" }}>
+                    Stimmt nicht?
+                  </button>
+                )}
               </div>
               <div style={{ fontWeight: 700, whiteSpace: "nowrap", color: e.amount > 0 ? "#4ade80" : T.text }}>
                 {e.amount > 0 ? "+" : ""}{euro(e.amount)}
@@ -239,6 +260,9 @@ export default function KontoView() {
           ))}
         </section>
       </div>
+      {dialog?.type === "dispute" && <DisputeDialog api={api} entry={dialog.entry} onClose={close} onDone={done} />}
+      {dialog?.type === "pin" && <PinChangeDialog api={api} onClose={close} onDone={done} />}
+      {dialog?.type === "topup" && <TopupDialog api={api} onClose={() => { close(); load(); }} onDone={done} />}
     </div>
   );
 }

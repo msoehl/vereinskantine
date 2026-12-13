@@ -12,6 +12,7 @@ import { Button } from "./ui/button";
 import { useConfirm } from "./ui/confirm";
 import { PageHeader } from "./ui/page-header";
 import SalesOverview, { salesMonths } from "./SalesOverview";
+import DisputesCard from "./DisputesCard";
 import { cn } from "@/lib/utils";
 
 const ONLINE_THRESHOLD_MS = 90_000;
@@ -189,6 +190,8 @@ export default function DashboardView() {
           {allAlerts.map((a, i) => <AlertCard key={i} alert={a} />)}
         </div>
       )}
+
+      <DisputesCard />
 
       {/* ── Stat Cards ── */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

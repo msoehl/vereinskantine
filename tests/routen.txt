@@ -25,6 +25,7 @@ GET /admin/notifications administrator
 GET /aircraft kasse_or_admin
 GET /apple-touch-icon.png offen
 GET /categories offen
+GET /disputes admin
 GET /ean/capture-poll admin
 GET /env administrator
 GET /env/reveal/{key} administrator
@@ -52,6 +53,7 @@ GET /kasse-token-local offen
 GET /kasse/reload-signal offen
 GET /konto-api/members offen
 GET /konto-api/statement offen
+GET /konto-api/topup/{checkout_id} offen
 GET /leaderboard offen
 GET /logo-icon.svg offen
 GET /logs admin
@@ -112,6 +114,8 @@ POST /aircraft/from-receipts admin
 POST /categories admin
 POST /categories/reorder admin
 POST /create_guest kasse_or_admin
+POST /disputes/{dispute_id}/accept administrator
+POST /disputes/{dispute_id}/reject administrator
 POST /ean/cancel-capture admin
 POST /ean/start-capture admin
 POST /ean/submit kasse_or_admin
@@ -140,8 +144,11 @@ POST /kasse/reload administrator
 POST /kasse/reset-pin admin
 POST /kasse/set-pin kasse_or_admin
 POST /kasse/verify-pin kasse_or_admin
+POST /konto-api/disputes offen
 POST /konto-api/login offen
 POST /konto-api/logout offen
+POST /konto-api/pin offen
+POST /konto-api/topup offen
 POST /lock/close kasse_or_admin
 POST /lock/open kasse_or_admin
 POST /login offen

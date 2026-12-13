@@ -102,6 +102,19 @@ class PendingTopup(Base):
     credited    = Column(Boolean, nullable=False, default=False)
     created_at  = Column(DateTime, default=lambda: get_local_now())
 
+class Dispute(Base):
+    """Ein Mitglied beanstandet eine eigene Buchung. Nummern von Buchungen werden nach einem Storno
+    neu vergeben, deshalb gehört der Zeitpunkt der Buchung mit zur Zuordnung."""
+    __tablename__ = "disputes"
+    id             = Column(Integer, primary_key=True)
+    transaction_id = Column(Integer, nullable=False)
+    txn_time       = Column(String, nullable=False)
+    user_id        = Column(Integer, nullable=False)
+    reason         = Column(String, nullable=False, default="")
+    status         = Column(String, nullable=False, default="open")  # open | accepted | rejected
+    resolved_by    = Column(String)
+    created_at     = Column(DateTime, default=lambda: get_local_now())
+
 class ActivityLog(Base):
     __tablename__ = "activity_logs"
     id = Column(Integer, primary_key=True, index=True)

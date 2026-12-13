@@ -53,7 +53,7 @@ from api.sessions import (
     _save_sessions,
 )
 from api.users import _BALANCE_LOG_RE, get_kontoauszug
-from api import auth, config, kasse, member_phone, pages, payments, products, realtime, sessions, system, transactions, users
+from api import auth, config, disputes, kasse, member_phone, pages, payments, products, realtime, sessions, system, transactions, users
 
 
 @asynccontextmanager
@@ -262,7 +262,7 @@ os.makedirs(PRODUCT_IMAGES_DIR, exist_ok=True)
 app.mount("/product-images", StaticFiles(directory=PRODUCT_IMAGES_DIR), name="product-images")
 
 # Reihenfolge ist unkritisch, solange der SPA-Fallback ganz unten in dieser Datei bleibt
-for _module in (realtime, pages, system, kasse, products, users, auth, transactions, payments, config, member_phone):
+for _module in (realtime, pages, system, kasse, products, users, auth, transactions, payments, config, member_phone, disputes):
     app.include_router(_module.router)
 
 _feature_context = SimpleNamespace(

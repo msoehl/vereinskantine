@@ -168,15 +168,14 @@ def _settle_topup(checkout_id: str, status: str, db: Session) -> None:
         ).delete(synchronize_session=False)
         db.commit()
 
-@router.post("/sumup/topup/create")
-def sumup_topup_create(body: dict, db: Session = Depends(get_db), _: str = Depends(_require_kasse_or_admin)):
-    """Erstellt einen SumUp Web-Checkout zum Aufladen des Guthabens."""
-    import base64
+def _create_topup(user_id: int, amount, db: Session) -> tuple[str, str]:
+    """Legt einen SumUp-Checkout zum Aufladen an. Rückgabe: (Checkout-ID, Bezahlseite)."""
     if not _read_settings().get("sumup_enabled"):
         raise HTTPException(status_code=400, detail="SumUp nicht aktiviert")
-
-    amount_eur = round(float(body.get("amount", 0)), 2)
-    user_id    = int(body.get("user_id", 0))
+    try:
+        amount_eur = round(float(amount), 2)
+    except (TypeError, ValueError):
+        amount_eur = 0.0
     if not math.isfinite(amount_eur) or amount_eur < 1 or amount_eur > 500:
         raise HTTPException(status_code=400, detail="Betrag muss zwischen 1 € und 500 € liegen")
     user = db.get(models.User, user_id)
@@ -185,28 +184,41 @@ def sumup_topup_create(body: dict, db: Session = Depends(get_db), _: str = Depen
 
     if _DEMO_MODE:
         import uuid as _uuid
-        cid = f"demo-topup-{_uuid.uuid4().hex[:8]}"
-        db.add(models.PendingTopup(checkout_id=cid, user_id=user_id, amount=amount_eur))
-        db.commit()
-        _demo_checkouts[cid] = time.time()
-        import qrcode as _qr, io as _io
-        buf = _io.BytesIO()
-        _qr.make("https://example.com").save(buf, format="PNG")
-        qr_b64 = base64.b64encode(buf.getvalue()).decode()
-        return {"checkout_id": cid, "qr_image": f"data:image/png;base64,{qr_b64}"}
-
-    try:
-        data         = _sumup.create_web_checkout(amount_eur, "Guthaben aufladen")
-        checkout_id  = data.get("id", "")
-        checkout_url = data.get("checkout_url", "")
-        if not checkout_id:
-            raise ValueError("SumUp hat keine Checkout-ID geliefert")
-        qr_b64       = base64.b64encode(_sumup.make_qr_png(checkout_url)).decode()
-    except Exception as exc:
-        logger.error(f"SumUp Topup-Fehler: {exc}")
-        raise HTTPException(status_code=502, detail=f"SumUp-Fehler: {exc}")
+        checkout_id, checkout_url = f"demo-topup-{_uuid.uuid4().hex[:8]}", "https://example.com"
+        _demo_checkouts[checkout_id] = time.time()
+    else:
+        try:
+            data         = _sumup.create_web_checkout(amount_eur, "Guthaben aufladen")
+            checkout_id  = data.get("id", "")
+            checkout_url = data.get("checkout_url", "")
+            if not checkout_id:
+                raise ValueError("SumUp hat keine Checkout-ID geliefert")
+        except Exception as exc:
+            logger.error(f"SumUp Topup-Fehler: {exc}")
+            raise HTTPException(status_code=502, detail=f"SumUp-Fehler: {exc}")
     db.add(models.PendingTopup(checkout_id=checkout_id, user_id=user_id, amount=amount_eur))
     db.commit()
+    return checkout_id, checkout_url
+
+def _check_topup(checkout_id: str, db: Session) -> str:
+    """Fragt den Zahlungsstatus ab und schreibt das Guthaben bei PAID genau einmal gut."""
+    if _DEMO_MODE:
+        created = _demo_checkouts.get(checkout_id, time.time())
+        status  = "PAID" if time.time() - created >= 4 else "PENDING"
+    else:
+        try:
+            status = _sumup.get_web_checkout_status(checkout_id)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"SumUp-Fehler: {exc}")
+    _settle_topup(checkout_id, status, db)
+    return status
+
+@router.post("/sumup/topup/create")
+def sumup_topup_create(body: dict, db: Session = Depends(get_db), _: str = Depends(_require_kasse_or_admin)):
+    """Erstellt einen SumUp Web-Checkout zum Aufladen des Guthabens."""
+    import base64
+    checkout_id, checkout_url = _create_topup(int(body.get("user_id", 0)), body.get("amount", 0), db)
+    qr_b64 = base64.b64encode(_sumup.make_qr_png(checkout_url)).decode()
     return {"checkout_id": checkout_id, "qr_image": f"data:image/png;base64,{qr_b64}"}
 
 # Synchron (nicht async): der SumUp-Aufruf blockiert, FastAPI führt ihn so im Threadpool aus
@@ -217,16 +229,7 @@ def sumup_topup_status(
     db: Session = Depends(get_db),
 ):
     """Pollt Topup-Zahlungsstatus; schreibt Guthaben genau einmal bei PAID gut."""
-    if _DEMO_MODE:
-        created = _demo_checkouts.get(checkout_id, time.time())
-        status  = "PAID" if time.time() - created >= 4 else "PENDING"
-    else:
-        try:
-            status = _sumup.get_web_checkout_status(checkout_id)
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"SumUp-Fehler: {exc}")
-    _settle_topup(checkout_id, status, db)
-    return {"status": status}
+    return {"status": _check_topup(checkout_id, db)}
 
 def _topup_reconcile_loop() -> None:
     """Schreibt bezahlte Aufladungen auch gut, wenn die Kasse nicht mehr nachfragt

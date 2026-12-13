@@ -51,7 +51,7 @@ export default function MemberPhoneAccess({ showToast }) {
 
   if (!link) return null;
   return (
-    <SectionCard title="Handy-Ansicht für Mitglieder" description="Mitglieder sehen Guthaben und Verlauf auf dem eigenen Handy. Häng den QR-Code im Vereinsheim aus. Angemeldet wird mit dem Kassen-PIN, das Handy muss ins Vereins-WLAN.">
+    <SectionCard title="Handy-Ansicht für Mitglieder" description="Mitglieder sehen auf dem eigenen Handy Guthaben und Verlauf, melden falsche Buchungen, ändern ihren PIN und laden mit SumUp auf. Häng den QR-Code im Vereinsheim aus. Angemeldet wird mit dem Kassen-PIN, das Handy muss ins Vereins-WLAN.">
       {!link.active ? (
         <Button onClick={() => change("POST")}>QR-Code erzeugen</Button>
       ) : (

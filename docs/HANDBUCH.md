@@ -90,7 +90,7 @@ Nach 3 Minuten ohne Eingabe meldet die Kasse automatisch ab.
 
 ### 3.4 Mein Konto auf dem Handy
 
-Mitglieder sehen ihr Guthaben und ihre Buchungen je Monat auf dem eigenen Handy. Ändern können sie dort nichts.
+Mitglieder sehen ihr Guthaben und ihre Buchungen je Monat auf dem eigenen Handy.
 
 Einmalig: Unter **Einstellungen → Kasse → Handy-Ansicht für Mitglieder** den QR-Code erzeugen, **Aushang drucken** und im Vereinsheim aufhängen.
 
@@ -98,6 +98,12 @@ Einmalig: Unter **Einstellungen → Kasse → Handy-Ansicht für Mitglieder** de
 2. Den eigenen Namen suchen und den Kassen-PIN eingeben.
 
 Nach 5 Minuten ohne Eingabe wird abgemeldet. Wer den PIN noch nicht festgelegt hat, macht das zuerst an der Kasse.
+
+| Funktion | So geht's |
+| --- | --- |
+| Falsche Buchung melden | Beim Eintrag **Stimmt nicht?** antippen und kurz beschreiben. Die Meldung steht im Dashboard, ein Administrator storniert oder lehnt ab. |
+| Guthaben aufladen | **Aufladen**, Betrag wählen und auf der Seite von SumUp bezahlen. Nur mit eingerichteter Kartenzahlung und Guthaben-System. Das Handy braucht dafür Internet. |
+| PIN ändern | **PIN ändern**: alten PIN, dann zweimal den neuen. |
 
 ### 3.5 Gastverkauf
 
