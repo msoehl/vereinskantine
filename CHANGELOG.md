@@ -6,6 +6,8 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ### Geändert
 
+- Gutscheine und Einrichtung verwenden neutrale Begriffe (zum Beispiel „Gast“ statt „Fluggast“), passend für alle Vereine.
+- **Gutscheinpreise frei berechnen:** Bezeichnung, Einheit, Grundmenge und Zuschlag legst du je Gutscheinart selbst fest, statt nur Flugminuten oder Ausklinkhöhe. Bestehende Gutscheinarten bleiben erhalten.
 - Nur noch 64-Bit-Raspberry-Pi-OS. Bestehende 32-Bit-Installationen bleiben beim alten Stand.
 - Pakete werden bei der Installation per Prüfsumme geprüft.
 - Die Seiten der Terminals und die Verwaltung laden erst bei Bedarf.

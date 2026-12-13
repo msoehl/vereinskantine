@@ -214,11 +214,11 @@ Alle Verkäufe stehen unter **Transaktionen**, nach Monaten geordnet.
 
 ## 7 Gutscheine
 
-Gutscheine (z. B. für Schnupperflüge) werden am eigenen Terminal verkauft, gedruckt oder per E-Mail verschickt. Das Modul schaltest du unter **Einstellungen** ein.
+Gutscheine (z. B. für Schnupperkurse) werden am eigenen Terminal verkauft, gedruckt oder per E-Mail verschickt. Das Modul schaltest du unter **Einstellungen** ein.
 
 ### 7.1 Vorbereiten
 
-1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen.
+1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen. Bei **Preis** wählst du **Fester Preis**, **Preis pro Einheit** (z. B. je Stunde) oder **Grundpreis + Aufpreis** (z. B. je angefangene 100 m Ausklinkhöhe) und füllst die Lücken in den Sätzen darunter aus.
 2. Mit **Design bearbeiten** Texte, Formen, QR-Code und euer Logo anordnen. Ein fertiges Design lässt sich auf andere Arten kopieren.
 3. Gültigkeit je Art einstellen. Standard ist der 31.12. drei Jahre nach Ausstellung, oder **Ohne Ablaufdatum**.
 4. Für den E-Mail-Versand unter **Einstellungen → E-Mail** den SMTP-Zugang eintragen.

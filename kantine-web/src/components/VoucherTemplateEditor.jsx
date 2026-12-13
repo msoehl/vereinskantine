@@ -11,14 +11,14 @@ import SYMBOLS from "../../../Backend/voucher_symbols.json";
    (Breiten und Schriftgrößen bezogen auf die Bildbreite), genau so zeichnet sie auch der Server. */
 
 const TEXT_TYPES = [
-  ["name", "Gutscheinart", "Schnupperflug 30 min"],
+  ["name", "Gutscheinart", "Schnupperkurs 30 min"],
   ["value", "Wert", "99,00 €"],
   ["code", "Gutscheinnummer", "GS-ABCD2345"],
   ["date", "Ausstellungsdatum", new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })],
   ["valid_until", "Gültig bis", `Gültig bis 31.12.${new Date().getFullYear() + 3}`],
   ["buyer", "Käufer", "Max Mustermann"],
   ["recipient", "Beschenkte Person", "Erika Beispiel"],
-  ["guest", "Fluggast", "Anna Beispiel"],
+  ["guest", "Gast", "Anna Beispiel"],
 ];
 const MAX_TEXTS = 20;
 const MAX_IMAGES = 10;

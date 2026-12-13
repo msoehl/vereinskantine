@@ -8,7 +8,7 @@ import { readQrCode } from "../lib/qr";
 
 const EMPTY_FORM = { buyer_name: "", buyer_firstname: "", buyer_lastname: "", recipient_name: "", guest_name: "", street: "", zipcode: "", town: "", phone: "", email: "", recipient_email: "" };
 const FIELDS = [
-  ["buyer_name", "Käufer *", "text"], ["recipient_name", "Beschenkte Person", "text"], ["guest_name", "Name des Fluggasts", "text"],
+  ["buyer_name", "Käufer *", "text"], ["recipient_name", "Beschenkte Person", "text"], ["guest_name", "Name des Gasts", "text"],
   ["street", "Straße", "text"], ["zipcode", "PLZ", "text"], ["town", "Ort", "text"], ["phone", "Telefon", "tel"], ["email", "E-Mail des Käufers", "email"],
   ["recipient_email", "E-Mail der beschenkten Person", "email"],
 ];
@@ -16,28 +16,22 @@ const FIELDS = [
 const SPLIT_FIELDS = [["buyer_firstname", "Vorname Käufer", "text"], ["buyer_lastname", "Nachname Käufer *", "text"], ...FIELDS.slice(1)];
 const LIMITS = { zipcode: 10, town: 80, buyer_firstname: 60, buyer_lastname: 60, phone: 50, email: 200, recipient_email: 200 };
 const PAY_TIMEOUT_MS = 180000;
-// Minutenpreis: Der Wert ist Flugminuten × Preis pro Minute (der Server rechnet nach)
-const MINUTES_FIELD = "Flugminuten";
-const minutesOf = (extra) => {
-  const text = String(extra[MINUTES_FIELD] || "").trim();
-  return /^\d+$/.test(text) && +text >= 1 && +text <= 600 ? +text : null;
-};
-// Höhenpreis: Grundpreis bis zur Grundhöhe, darüber je angefangene 100 m ein Zuschlag
-const HEIGHT_FIELD = "Ausklinkhöhe";
-const heightOf = (extra) => {
-  const m = String(extra[HEIGHT_FIELD] || "").trim().match(/^(\d{1,4})\s*m?$/i);
-  return m && +m[1] >= 1 && +m[1] <= 3000 ? +m[1] : null;
+// Preisberechnung aus einer Mengenangabe (type.calc), Bezeichnung und Einheit legt der Verein fest
+const quantityOf = (calc, extra) => {
+  let text = String(extra[calc.label] || "").trim();
+  if (calc.unit && text.toLowerCase().endsWith(calc.unit.toLowerCase())) text = text.slice(0, -calc.unit.length).trim();
+  return /^\d+$/.test(text) && +text >= 1 && +text <= 10000 ? +text : null;
 };
 const totalOf = (type, extra) => {
-  if (type.per_minute) return Math.round((minutesOf(extra) || 0) * type.price * 100) / 100;
-  if (type.height_pricing) {
-    const over = Math.max(0, (heightOf(extra) || 0) - type.height_base);
-    return Math.round((type.price + Math.ceil(over / 100) * type.height_step) * 100) / 100;
-  }
-  return type.price;
+  const { calc, price } = type;
+  if (!calc) return price;
+  const n = quantityOf(calc, extra) || 0;
+  const total = calc.mode === "unit" ? n * price : price + Math.ceil(Math.max(0, n - calc.base) / calc.block) * calc.step;
+  return Math.round(total * 100) / 100;
 };
-const pricingNote = (type) => (type.height_pricing
-  ? `${euro(type.price)} bis ${type.height_base} m, darüber ${euro(type.height_step)} je angefangene 100 m`
+const perUnit = ({ calc }) => calc.unit || calc.label;
+const pricingNote = ({ calc, price }) => (calc?.mode === "step"
+  ? `${euro(price)} bis ${calc.base} ${calc.unit}, darüber ${euro(calc.step)} je angefangene ${calc.block} ${calc.unit}`
   : "");
 // Foto-Knopf nur auf Handys und Tablets, die Kasse selbst hat keine Kamera
 const HAS_CAMERA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -93,8 +87,7 @@ export default function GutscheinView() {
   const formError = () => {
     const missingField = (type.fields || []).find((f) => !String(extra[f] || "").trim());
     if (missingField) return `Bitte angeben: ${missingField}`;
-    if (type.per_minute && !minutesOf(extra)) return `${MINUTES_FIELD}: bitte eine ganze Zahl von 1 bis 600 eingeben.`;
-    if (type.height_pricing && !heightOf(extra)) return `${HEIGHT_FIELD}: bitte die Höhe in Metern eingeben (1 bis 3000).`;
+    if (type.calc && !quantityOf(type.calc, extra)) return `${type.calc.label}: bitte eine ganze Zahl von 1 bis 10000 eingeben.`;
     if (splitName && !form.buyer_lastname.trim()) return "Bitte den Nachnamen des Käufers eingeben.";
     if (!splitName && !form.buyer_name.trim()) return "Bitte den Namen des Käufers eingeben.";
     const bad = ["email", "recipient_email"].find((k) => form[k].trim() && !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(form[k].trim()));
@@ -307,7 +300,7 @@ export default function GutscheinView() {
                 <button key={t.name} type="button" style={{ ...btn(false), minHeight: 84 }}
                   onClick={() => { setForm(EMPTY_FORM); setExtra({}); setType(t); }}>
                   {t.name}
-                  <div style={{ fontSize: 20, marginTop: 4 }}>{t.height_pricing ? "ab " : ""}{euro(t.price)}{t.per_minute ? " / Min." : ""}</div>
+                  <div style={{ fontSize: 20, marginTop: 4 }}>{t.calc?.mode === "step" ? "ab " : ""}{euro(t.price)}{t.calc?.mode === "unit" ? ` / ${perUnit(t)}` : ""}</div>
                 </button>
               ))}
             </div>
@@ -330,20 +323,20 @@ export default function GutscheinView() {
           </>
         ) : (
           <form style={S.card} onSubmit={(e) => e.preventDefault()} noValidate>
-            <h2 style={S.h}>{type.name} · {type.per_minute ? `${euro(type.price)} pro Minute` : euro(type.price)}</h2>
-            {(type.per_minute || type.height_pricing) && (
+            <h2 style={S.h}>{type.name} · {type.calc?.mode === "unit" ? `${euro(type.price)} / ${perUnit(type)}` : euro(type.price)}</h2>
+            {type.calc && (
               <p style={{ ...S.hint, margin: "0 0 8px", fontSize: 18 }}>
-                {(type.per_minute ? minutesOf(extra) : heightOf(extra))
+                {quantityOf(type.calc, extra)
                   ? <>Gesamtpreis: <strong>{euro(totalOf(type, extra))}</strong></>
-                  : `Gesamtpreis: bitte ${type.per_minute ? "die Flugminuten" : "die Ausklinkhöhe"} eingeben`}
-                {type.height_pricing && <span style={{ display: "block", fontSize: 14 }}>{pricingNote(type)}</span>}
+                  : `Gesamtpreis: bitte ${type.calc.label} eingeben`}
+                {type.calc.mode === "step" && <span style={{ display: "block", fontSize: 14 }}>{pricingNote(type)}</span>}
               </p>
             )}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
               {(type.fields || []).map((f) => (
                 <label key={f}>
-                  <span style={S.label}>{f} *</span>
-                  <input style={S.input} maxLength={60} value={extra[f] || ""} onChange={(e) => setExtra((v) => ({ ...v, [f]: e.target.value }))} />
+                  <span style={S.label}>{f}{type.calc?.label === f && type.calc.unit ? ` (${type.calc.unit})` : ""} *</span>
+                  <input style={S.input} inputMode={type.calc?.label === f ? "numeric" : undefined} maxLength={60} value={extra[f] || ""} onChange={(e) => setExtra((v) => ({ ...v, [f]: e.target.value }))} />
                 </label>
               ))}
               {(splitName ? SPLIT_FIELDS : FIELDS).map(([name, label, inputType]) => (
@@ -386,7 +379,7 @@ export default function GutscheinView() {
           <div role="dialog" aria-modal="true" aria-label="Gutschein einlösen" style={{ ...S.dialog, maxWidth: 440, maxHeight: "calc(100dvh - 24px)", overflowY: "auto" }}>
             <h3 style={{ margin: "0 0 4px" }}>{found.product_name} · {euro(found.value)}</h3>
             <p style={{ ...S.hint, margin: "0 0 4px" }}>
-              {[found.code, `Käufer: ${found.buyer_name}`, found.recipient_name && `für ${found.recipient_name}`, found.guest_name && `Fluggast: ${found.guest_name}`,
+              {[found.code, `Käufer: ${found.buyer_name}`, found.recipient_name && `für ${found.recipient_name}`, found.guest_name && `Gast: ${found.guest_name}`,
                 ...found.extra.map((e) => `${e.label}: ${e.value}`)].filter(Boolean).join(" · ")}
             </p>
             {found.valid_until && new Date(`${found.valid_until}T23:59:59`) < new Date()

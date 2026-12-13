@@ -38,11 +38,7 @@ _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne I, O, 0, 1
 _EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
 _DEFAULT_LAYOUT = {"x": 50.0, "y": 30.0, "w": 45.0, "qr_x": 0.0, "qr_y": 0.0, "qr_size": 0.0}
 _GRANT_SECONDS = 15 * 60
-MINUTES_FIELD = "Flugminuten"  # Zusatzangabe, aus der bei Minutenpreis der Wert berechnet wird
-_MAX_MINUTES = 600
-HEIGHT_FIELD = "Ausklinkhöhe"  # Zusatzangabe in Metern; bei Höhenpreis wächst der Wert je angefangene 100 m über der Grundhöhe
-_MAX_HEIGHT = 3000
-_HEIGHT = re.compile(r"(\d{1,4})\s*m?")
+_MAX_QUANTITY = 10000  # Höchstmenge bei einer Preisberechnung
 # Frei platzierbare Texte auf einer eigenen Vorlage; "field:<Name>" steht für eine Zusatzangabe
 _TEXT_KEYS = {"name", "value", "buyer", "recipient", "guest", "code", "date", "valid_until", "custom"}
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -136,6 +132,47 @@ def _clean_shape_element(e) -> Optional[dict]:
     return {"kind": e["kind"], **pos, "color": _color(e.get("color"), "#0f172a")}
 
 
+def _clean_calc(t: dict) -> Optional[dict]:
+    """Preisberechnung aus einer frei benannten Mengenangabe, None bei Festpreis.
+    "unit": Wert = Menge × Preis. "step": Preis bis zur Grundmenge, darüber je angefangenem Block ein Zuschlag."""
+    calc = t.get("calc")
+    if "calc" not in t:  # Gutscheinarten bis 0.2.0 kannten nur Flugminuten und Ausklinkhöhe
+        if t.get("per_minute") is True:
+            calc = {"mode": "unit", "label": "Flugminuten", "unit": "Min."}
+        elif t.get("height_pricing") is True:
+            base = number(t.get("height_base"))
+            calc = {"mode": "step", "label": "Ausklinkhöhe", "unit": "m", "base": 500 if base is None else base,
+                    "block": 100, "step": t.get("height_step")}
+    if not isinstance(calc, dict) or calc.get("mode") not in ("unit", "step"):
+        return None
+    # Ohne Komma: die Verwaltung trennt die Zusatzangaben damit
+    label = clean_text(str(calc.get("label") or "").replace(",", " "), 40)
+    if not label:
+        return None
+    out = {"mode": calc["mode"], "label": label, "unit": clean_text(calc.get("unit"), 10)}
+    if out["mode"] == "step":
+        base, block, step = (number(calc.get(k)) for k in ("base", "block", "step"))
+        if block is None or block < 1 or step is None or not 0.01 <= step <= 1000:
+            return None
+        out.update(base=int(min(max(base or 0, 0), _MAX_QUANTITY)), block=int(min(block, _MAX_QUANTITY)),
+                   step=round(step, 2))
+    return out
+
+
+def _quantity(value: str, unit: str) -> Optional[int]:
+    """Ganze Zahl von 1 bis _MAX_QUANTITY, die Einheit darf dahinter stehen."""
+    suffix = rf"\s*(?:{re.escape(unit)})?" if unit else ""
+    m = re.fullmatch(rf"([0-9]{{1,5}}){suffix}", value, re.IGNORECASE)
+    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= _MAX_QUANTITY else None
+
+
+def _calc_value(price: float, calc: dict, quantity: int) -> float:
+    if calc["mode"] == "unit":
+        return round(quantity * price, 2)
+    over = max(0, quantity - calc["base"])
+    return round(price + -(-over // calc["block"]) * calc["step"], 2)  # jeder angefangene Block zählt
+
+
 def clean_voucher_type(t) -> Optional[dict]:
     """Gutscheinart prüfen und bereinigen (Name, Preis, Zusatzfelder, Vorlage, Layout); None wenn unbrauchbar."""
     if not isinstance(t, dict):
@@ -146,15 +183,9 @@ def clean_voucher_type(t) -> Optional[dict]:
         return None
     raw_fields = t.get("fields") if isinstance(t.get("fields"), list) else []
     fields = list(dict.fromkeys(f for f in (clean_text(f, 40) for f in raw_fields) if f))
-    per_minute = t.get("per_minute") is True
-    if per_minute and MINUTES_FIELD not in fields:
-        fields.insert(0, MINUTES_FIELD)
-    base_m, step = number(t.get("height_base")), number(t.get("height_step"))
-    height_pricing = (t.get("height_pricing") is True and not per_minute and step is not None and 0.01 <= step <= 1000)
-    if height_pricing:
-        base_m = 500.0 if base_m is None else min(max(base_m, 0.0), float(_MAX_HEIGHT))
-        if HEIGHT_FIELD not in fields:
-            fields.append(HEIGHT_FIELD)
+    calc = _clean_calc(t)
+    if calc and calc["label"] not in fields:
+        fields = [calc["label"], *fields[:5]] if calc["mode"] == "unit" else [*fields[:5], calc["label"]]
     fields = fields[:6]
     template = str(t.get("template") or "")
     if not _TEMPLATE_NAME.fullmatch(template):
@@ -180,9 +211,8 @@ def clean_voucher_type(t) -> Optional[dict]:
     years = number(t.get("valid_years"))
     # Ohne Angabe drei Jahre wie die gesetzliche Verjährung, 0 = ohne Ablaufdatum
     years = 3 if years is None else int(min(max(years, 0), 30))
-    return {"name": name, "price": round(price, 2), "per_minute": per_minute, "fields": fields, "template": template,
-            "layout": layout, "valid_years": years, "height_pricing": height_pricing,
-            "height_base": int(base_m) if height_pricing else 500, "height_step": round(step, 2) if height_pricing else 0}
+    return {"name": name, "price": round(price, 2), "fields": fields, "calc": calc, "template": template,
+            "layout": layout, "valid_years": years}
 
 
 def validate_settings(setting: dict) -> None:
@@ -412,20 +442,14 @@ def register(app, ctx) -> None:
             value = clean_text(given.get(label), 60)
             if not value:
                 raise HTTPException(status_code=400, detail=f"Angabe fehlt: {label}")
-            if vt["per_minute"] and label == MINUTES_FIELD:
-                # Wert = Minuten × Minutenpreis, immer vom Server berechnet
-                if not value.isdigit() or not 1 <= int(value) <= _MAX_MINUTES:
-                    raise HTTPException(status_code=400, detail=f"{MINUTES_FIELD}: ganze Zahl von 1 bis {_MAX_MINUTES}")
-                value = str(int(value))
-                form["value"] = round(int(value) * vt["price"], 2)
-            if vt["height_pricing"] and label == HEIGHT_FIELD:
-                m = _HEIGHT.fullmatch(value)
-                if not m or not 1 <= int(m.group(1)) <= _MAX_HEIGHT:
-                    raise HTTPException(status_code=400, detail=f"{HEIGHT_FIELD}: Meter von 1 bis {_MAX_HEIGHT}")
-                height = int(m.group(1))
-                value = f"{height} m"
-                over = max(0, height - vt["height_base"])
-                form["value"] = round(vt["price"] + -(-over // 100) * vt["height_step"], 2)  # jede angefangene 100 m
+            calc = vt["calc"]
+            if calc and label == calc["label"]:
+                # Der Wert wird immer vom Server berechnet
+                quantity = _quantity(value, calc["unit"])
+                if quantity is None:
+                    raise HTTPException(status_code=400, detail=f"{label}: ganze Zahl von 1 bis {_MAX_QUANTITY}")
+                value = f"{quantity} {calc['unit']}".strip()
+                form["value"] = _calc_value(vt["price"], calc, quantity)
             extra.append({"label": label, "value": value})
         form["extra"] = json.dumps(extra, ensure_ascii=False) if extra else None
         return form
@@ -842,10 +866,14 @@ def register(app, ctx) -> None:
         cfg = clean_voucher_type(body)
         if not cfg:
             raise HTTPException(status_code=400, detail="Bitte Name und Preis der Gutscheinart eintragen")
-        sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": round(cfg["price"] * 30, 2) if cfg["per_minute"]
-                  else round(cfg["price"] + -(-max(0, 700 - cfg["height_base"]) // 100) * cfg["height_step"], 2) if cfg["height_pricing"] else cfg["price"],
+        calc, value, shown = cfg["calc"], cfg["price"], ""
+        if calc:
+            quantity = 30 if calc["mode"] == "unit" else min(calc["base"] + 2 * calc["block"], _MAX_QUANTITY)
+            value, shown = _calc_value(cfg["price"], calc, quantity), f"{quantity} {calc['unit']}".strip()
+        sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": value,
                   "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "Anna Beispiel",
-                  "created_at": get_local_now(), "extra": [{"label": f, "value": "30" if f == MINUTES_FIELD else "700 m" if f == HEIGHT_FIELD else "…"} for f in cfg["fields"]]}
+                  "created_at": get_local_now(),
+                  "extra": [{"label": f, "value": shown if calc and f == calc["label"] else "…"} for f in cfg["fields"]]}
         sample["valid_until"] = models.Voucher(created_at=sample["created_at"], valid_years=cfg["valid_years"]).valid_until
         png = voucher_render.render_png(sample, str(ctx.read_settings().get("club_name") or ""), template_for(cfg))
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

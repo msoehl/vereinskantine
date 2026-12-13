@@ -285,23 +285,39 @@ function VoucherList({ vereinsflieger, showToast }) {
 
 const splitFields = (text) => [...new Set(text.split(",").map((f) => f.trim()).filter(Boolean))].slice(0, 6);
 
+// Bezeichnung der Mengenangabe, so wie der Server sie speichert
+const calcLabel = (t) => (t.calc_mode ? t.calc_label.replaceAll(",", " ").replace(/\s+/g, " ").trim() : "");
+// Zusatzangaben samt Mengenangabe, in der Reihenfolge des Servers
+const allFields = (t) => {
+  const label = calcLabel(t);
+  const fields = splitFields(t.fields);
+  if (!label || fields.includes(label)) return fields;
+  return t.calc_mode === "unit" ? [label, ...fields.slice(0, 5)] : [...fields.slice(0, 5), label];
+};
+
+const Line = ({ children }) => <div className="flex flex-wrap items-center gap-2">{children}</div>;
+
 // Formularwerte → das Format, das der Server speichert
 const toPayload = (t) => ({
   name: t.name.trim(),
   price: num(t.price) || 0,
-  per_minute: t.per_minute === true,
-  height_pricing: t.height_pricing === true,
-  height_base: String(t.height_base).trim() === "" || Number.isNaN(num(t.height_base)) ? 500 : num(t.height_base),
-  height_step: num(t.height_step) || 0,
-  fields: splitFields(t.fields),
+  calc: t.calc_mode ? {
+    mode: t.calc_mode, label: calcLabel(t), unit: t.calc_unit.trim(),
+    base: num(t.calc_base) || 0, block: num(t.calc_block) || 0, step: num(t.calc_step) || 0,
+  } : null,
+  fields: allFields(t),
   valid_years: Number(t.valid_years),
   template: t.template,
   layout: t.layout,
 });
+const german = (value) => (value ? String(value).replace(".", ",") : "");
 const toForm = (t) => ({
-  name: t.name || "", price: t.price ? String(t.price).replace(".", ",") : "", per_minute: t.per_minute === true,
-  height_pricing: t.height_pricing === true, height_base: String(t.height_base ?? 500), height_step: t.height_step ? String(t.height_step).replace(".", ",") : "",
-  fields: (t.fields || []).join(", "), valid_years: t.valid_years ?? 3, template: t.template || "", layout: { ...LAYOUT, ...(t.layout || {}) },
+  name: t.name || "", price: german(t.price), valid_years: t.valid_years ?? 3,
+  calc_mode: t.calc?.mode || "", calc_label: t.calc?.label || "", calc_unit: t.calc?.unit || "",
+  calc_base: String(t.calc?.base ?? ""), calc_block: String(t.calc?.block ?? ""), calc_step: german(t.calc?.step),
+  // Die Mengenangabe steht im eigenen Feld, sonst bliebe sie beim Umbenennen doppelt stehen
+  fields: (t.fields || []).filter((f) => f !== t.calc?.label).join(", "),
+  template: t.template || "", layout: { ...LAYOUT, ...(t.layout || {}) },
 });
 
 function VoucherTypes({ showToast }) {
@@ -321,6 +337,12 @@ function VoucherTypes({ showToast }) {
   const change = (i, patch) => setTypes((list) => list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
 
   const save = async (list = types, done = "Gutscheinarten gespeichert.") => {
+    const broken = list.find((t) => t.calc_mode && (!calcLabel(t)
+      || (t.calc_mode === "step" && !(num(t.calc_block) >= 1 && num(t.calc_step) >= 0.01 && num(t.calc_step) <= 1000))));
+    if (broken) {
+      showToast(`${broken.name.trim() || "Gutscheinart"}: Bitte die Preisberechnung vollständig ausfüllen.`, "error");
+      return;
+    }
     const res = await authFetch("/settings", { method: "POST", body: JSON.stringify({ voucher_types: list.map(toPayload) }) });
     if (res.ok) showToast(done);
     else showToast(await apiError(res, "Speichern fehlgeschlagen."), "error");
@@ -341,6 +363,12 @@ function VoucherTypes({ showToast }) {
     setEditing(null);
     save(list, "Design gespeichert.");
   };
+
+  // Lücke in den Sätzen der Preisangabe
+  const blank = (i, key, label, placeholder, width, maxLength) => (
+    <input aria-label={label} placeholder={placeholder} maxLength={maxLength} style={{ width, margin: 0 }}
+      value={types[i][key]} onChange={(e) => change(i, { [key]: e.target.value })} />
+  );
 
   const typeName = (i) => types[i].name.trim() || `Gutscheinart ${i + 1}`;
   const copyDesign = () => {
@@ -364,29 +392,37 @@ function VoucherTypes({ showToast }) {
         {types.map((t, i) => (
           <fieldset key={i} className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 m-0 min-w-0 flex flex-col gap-3">
             <div className="flex items-end gap-2">
-              <div className="flex-1 min-w-0"><FieldLabel>Name</FieldLabel><input aria-label="Name der Gutscheinart" placeholder="z. B. Schnupperflug 30 min" maxLength={60} style={{ width: "100%", margin: 0 }} value={t.name} onChange={(e) => change(i, { name: e.target.value })} /></div>
-              <div><FieldLabel>{t.per_minute ? "Preis € / Min." : "Preis €"}</FieldLabel><input aria-label="Preis" inputMode="decimal" style={{ width: 90, margin: 0 }} value={t.price} onChange={(e) => change(i, { price: e.target.value })} /></div>
+              <div className="flex-1 min-w-0"><FieldLabel>Name</FieldLabel><input aria-label="Name der Gutscheinart" placeholder="z. B. Schnupperkurs 30 min" maxLength={60} style={{ width: "100%", margin: 0 }} value={t.name} onChange={(e) => change(i, { name: e.target.value })} /></div>
               <IconButton icon={Trash2} label={`Gutscheinart ${t.name || i + 1} entfernen`} danger onClick={() => setTypes((l) => l.filter((_, j) => j !== i))} />
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" style={{ margin: 0, width: 18, height: 18 }} checked={!!t.per_minute} onChange={(e) => change(i, { per_minute: e.target.checked })} />
-              Preis pro Flugminute (die Kasse gibt die Minuten ein, Wert = Minuten × Preis)
-            </label>
-            {!t.per_minute && (
-              <div className="flex flex-col gap-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" style={{ margin: 0, width: 18, height: 18 }} checked={!!t.height_pricing} onChange={(e) => change(i, { height_pricing: e.target.checked })} />
-                  Preis nach Ausklinkhöhe (Grundpreis bis zur Grundhöhe, darüber Zuschlag)
-                </label>
-                {t.height_pricing && (
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div><FieldLabel>Grundhöhe (m)</FieldLabel><input aria-label="Grundhöhe in Metern" inputMode="numeric" style={{ width: 90, margin: 0 }} value={t.height_base} onChange={(e) => change(i, { height_base: e.target.value })} /></div>
-                    <div><FieldLabel>Zuschlag € je angefangene 100 m</FieldLabel><input aria-label="Zuschlag je 100 m" inputMode="decimal" style={{ width: 90, margin: 0 }} value={t.height_step} onChange={(e) => change(i, { height_step: e.target.value })} /></div>
-                  </div>
-                )}
+            <div className="flex flex-col gap-2 text-sm">
+              <FieldLabel>Preis</FieldLabel>
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                {[["", "Fester Preis"], ["unit", "Preis pro Einheit"], ["step", "Grundpreis + Aufpreis"]].map(([mode, text]) => (
+                  <label key={mode} className="flex items-center gap-2 cursor-pointer min-h-11">
+                    <input type="radio" name={`preisart-${i}`} style={{ margin: 0, width: 18, height: 18 }} checked={t.calc_mode === mode} onChange={() => change(i, { calc_mode: mode })} />
+                    {text}
+                  </label>
+                ))}
               </div>
-            )}
-            <div><FieldLabel>Zusatzangaben (mit Komma getrennt, höchstens 6)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Fluggäste, Flugminuten" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
+              {t.calc_mode === "" && (
+                <Line>Der Gutschein kostet {blank(i, "price", "Preis", "40,00", 90)} €.</Line>
+              )}
+              {t.calc_mode === "unit" && (
+                <>
+                  <Line>Das Terminal fragt nach {blank(i, "calc_label", "Name der Angabe", "z. B. Stunden", 180, 40)}</Line>
+                  <Line>Jede {blank(i, "calc_unit", "Einheit", "Std.", 80, 10)} kostet {blank(i, "price", "Preis", "12,00", 90)} €.</Line>
+                </>
+              )}
+              {t.calc_mode === "step" && (
+                <>
+                  <Line>Das Terminal fragt nach {blank(i, "calc_label", "Name der Angabe", "z. B. Ausklinkhöhe", 180, 40)} in {blank(i, "calc_unit", "Einheit", "m", 80, 10)}</Line>
+                  <Line>Bis {blank(i, "calc_base", "Grundmenge", "500", 90)} {t.calc_unit} kostet der Gutschein {blank(i, "price", "Grundpreis", "40,00", 90)} €.</Line>
+                  <Line>Darüber kommen je angefangene {blank(i, "calc_block", "Schrittgröße", "100", 90)} {t.calc_unit} {blank(i, "calc_step", "Aufpreis in Euro", "5,00", 90)} € dazu.</Line>
+                </>
+              )}
+            </div>
+            <div><FieldLabel>Weitere Angaben ohne Einfluss auf den Preis (mit Komma getrennt)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Personen, Wunschtermin" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
             <div>
               <FieldLabel>Gültigkeit</FieldLabel>
               <select aria-label="Gültigkeit" style={{ margin: 0, maxWidth: "100%" }} value={t.valid_years} onChange={(e) => change(i, { valid_years: Number(e.target.value) })}>
@@ -412,7 +448,7 @@ function VoucherTypes({ showToast }) {
 
       {editing && types[editing.index] && (
         <VoucherTemplateEditor title={types[editing.index].name.trim()} price={num(types[editing.index].price) || 0}
-          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={splitFields(types[editing.index].fields)} validYears={Number(types[editing.index].valid_years)}
+          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={allFields(types[editing.index])} validYears={Number(types[editing.index].valid_years)}
           showToast={showToast} onClose={() => setEditing(null)} onApply={applyDesign} />
       )}
 

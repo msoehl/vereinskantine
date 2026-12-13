@@ -153,6 +153,8 @@ _SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", "fuel_phone_token", "member_phone
 @router.get("/settings")
 def get_settings(authorization: Optional[str] = Header(default=None)):
     data = _read_settings()
+    # Bereinigt ausliefern, damit ältere Gutscheinarten im Terminal schon das heutige Format haben
+    data["voucher_types"] = [c for c in map(vouchers.clean_voucher_type, data.get("voucher_types") or []) if c]
     session = _get_session(authorization)
     if not session or session["role"] != "Administrator":
         data.pop("kasse_token", None)

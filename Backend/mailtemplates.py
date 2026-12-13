@@ -81,7 +81,7 @@ TEMPLATES = {
                  "Viele Grüße\n{verein}\n"),
         "placeholders": [("gutschein", "Name der Gutscheinart"), ("wert", "Wert, z. B. 150,00 €"), ("code", "Gutscheincode"),
                          ("fuer", "„ für Name“ des Beschenkten, sonst leer"), ("verein", "Name des Vereins")],
-        "sample": {"gutschein": "Schnupperflug", "wert": "150,00 €", "code": "GS-ABCD2345", "fuer": " für Erika Beispiel"},
+        "sample": {"gutschein": "Schnupperkurs", "wert": "150,00 €", "code": "GS-ABCD2345", "fuer": " für Erika Beispiel"},
     },
 }
 

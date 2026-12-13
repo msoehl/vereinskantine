@@ -187,3 +187,21 @@ def test_fest_bucht_nichts_ohne_bezahlung(client, main, db, fest):
     assert client.post("/fest-api/sales", headers=headers, json=sale).status_code == 402
     main.app.state.reconcile_event_checkouts(db)
     assert sales() == []
+
+
+def test_gutschein_preisberechnung_mit_eigener_bezeichnung():
+    from vouchers import _calc_value, _quantity, clean_voucher_type
+
+    alt = clean_voucher_type({"name": "F", "price": 40, "height_pricing": True, "height_base": 500,
+                              "height_step": 5, "fields": ["Wunschtermin"]})
+    assert alt["fields"] == ["Wunschtermin", "Ausklinkhöhe"]
+    assert _calc_value(alt["price"], alt["calc"], _quantity("701 m", "m")) == 55.0
+
+    minuten = clean_voucher_type({"name": "M", "price": 2, "per_minute": True, "fields": ["Flugminuten"]})
+    assert minuten["fields"] == ["Flugminuten"] and minuten["calc"]["mode"] == "unit"
+
+    platz = clean_voucher_type({"name": "P", "price": 12, "calc": {"mode": "unit", "label": "Stunden", "unit": "h"}})
+    assert platz["fields"] == ["Stunden"]
+    assert _calc_value(platz["price"], platz["calc"], _quantity("3", "h")) == 36.0
+    assert _quantity("0", "h") is None and _quantity("2,5", "h") is None
+    assert clean_voucher_type(platz) == platz

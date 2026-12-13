@@ -107,7 +107,7 @@ export default function SetupWizard({ onComplete }) {
                 <input
                   className={inputCls}
                   style={inputStyle}
-                  placeholder="z. B. Flugsportclub Musterstadt"
+                  placeholder="z. B. Sportverein Musterstadt"
                   value={clubName}
                   onChange={e => setClubName(e.target.value)}
                   onKeyDown={e => e.key === "Enter" && handleStep1Next()}
