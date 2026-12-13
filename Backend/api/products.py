@@ -3,9 +3,8 @@ import models
 import os
 import schemas
 from database import get_db
-from datetime import datetime
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from models import Product
+from models import Product, get_local_now
 from services import sync_articles_from_vereinsflieger
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -208,7 +207,7 @@ def _claim_product_name_and_ean(db: Session, name: str, ean: Optional[str], excl
 def create_product(prod: schemas.ProductCreate, request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_admin)):
     _claim_product_name_and_ean(db, prod.name, prod.ean)
     count = db.query(models.Product).filter(models.Product.deleted_at == None).count()
-    db_item = models.Product(**prod.dict(), sort_order=count)
+    db_item = models.Product(**prod.model_dump(), sort_order=count)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -222,7 +221,7 @@ def update_product(id: int, product: schemas.ProductUpdate, request: Request, db
     if not db_product or db_product.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Produkt nicht gefunden")
     _claim_product_name_and_ean(db, product.name, product.ean, exclude_id=id)
-    for attr, value in product.dict(exclude_unset=True).items():
+    for attr, value in product.model_dump(exclude_unset=True).items():
         setattr(db_product, attr, value)
     db.commit()
     db.refresh(db_product)
@@ -235,7 +234,7 @@ def delete_product(product_id: int, request: Request, db: Session = Depends(get_
     product = db.query(models.Product).filter(models.Product.id == product_id, models.Product.deleted_at == None).first()
     if product:
         product_name = product.name
-        product.deleted_at = datetime.utcnow()
+        product.deleted_at = get_local_now()
         db.commit()
         log_activity(db, "delete", "product", product_id, product_name, f'Produkt "{product_name}" (ID: {product_id}) gelöscht', user=admin_user)
         manager.broadcast_sync("products_changed")

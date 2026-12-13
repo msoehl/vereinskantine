@@ -1,19 +1,23 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import AdminPanel from './AdminPanel';
-import KasseView from './components/KasseView';
-import TankView from './components/TankView';
-import GutscheinView from './components/GutscheinView';
-import FestView from './components/FestView';
-import TankPhoneView from './components/TankPhoneView';
-import KontoView from './components/KontoView';
 import './index.css';
 
-const TERMINALS = { '/kasse': KasseView, '/tank': TankView, '/gutschein': GutscheinView, '/fest': FestView, '/tanken': TankPhoneView, '/konto': KontoView };
+// Jede Seite wird erst bei Bedarf geladen, damit Pi und Handy nicht das ganze Admin-Panel holen
+const TERMINALS = {
+  '/kasse': lazy(() => import('./components/KasseView')),
+  '/tank': lazy(() => import('./components/TankView')),
+  '/gutschein': lazy(() => import('./components/GutscheinView')),
+  '/fest': lazy(() => import('./components/FestView')),
+  '/tanken': lazy(() => import('./components/TankPhoneView')),
+  '/konto': lazy(() => import('./components/KontoView')),
+};
+const AdminPanel = lazy(() => import('./AdminPanel'));
 const Page = TERMINALS[window.location.pathname.replace(/\/+$/, '')] || AdminPanel;
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Page />
+    <Suspense fallback={null}>
+      <Page />
+    </Suspense>
   </React.StrictMode>
 );

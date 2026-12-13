@@ -1,5 +1,5 @@
 # Direkte Abhängigkeiten. requirements.txt mit festen Versionen entsteht daraus:
-#   uv pip compile --universal --python-version 3.11 requirements.in -o requirements.txt
+#   uv pip compile --universal --python-version 3.11 --generate-hashes requirements.in -o requirements.txt
 # Vorhandene Versionen bleiben dabei erhalten; zum Anheben --upgrade anhängen.
 fastapi
 uvicorn[standard]

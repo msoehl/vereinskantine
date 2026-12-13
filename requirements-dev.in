@@ -1,0 +1,5 @@
+# Zusätzlich für die Tests. requirements-dev.txt mit festen Versionen und Hashes entsteht daraus:
+#   uv pip compile --universal --python-version 3.11 --generate-hashes -c requirements.txt requirements-dev.in -o requirements-dev.txt
+-r requirements.in
+pytest==9.2.0
+httpx==0.29.0

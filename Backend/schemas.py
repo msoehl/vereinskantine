@@ -26,8 +26,7 @@ class ProductOut(BaseModel):
     stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ProductCreate(InputModel):
     name: str
@@ -108,8 +107,7 @@ class TransactionFull(BaseModel):
     product_id: int
     product_name: str
     timestamp: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class LoginRequest(BaseModel):
     username: str
@@ -186,8 +184,7 @@ class UserOut(BaseModel):
                 }
         return data
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class LoginResponse(BaseModel):
     status: str
@@ -208,8 +205,7 @@ class CategoryOut(BaseModel):
     name: str
     color: str
     sort_order: int = 0
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class BalanceUpdate(InputModel):
     amount: float
@@ -229,8 +225,7 @@ class ActivityLogOut(BaseModel):
     timestamp: datetime
     user: Optional[str]
     
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class KasseTokenCreate(BaseModel):
     name: str

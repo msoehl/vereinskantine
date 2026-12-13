@@ -1,0 +1,31 @@
+# GitHub liest diese Datei vom Standard-Branch (main). Die Pull Requests gehen gegen dev.
+# Nach einem Python-Update prüfen, dass requirements.txt Hashes und Marker behalten hat.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /kantine-web
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      frontend:
+        update-types: [minor, patch]
+    # Major-Sprünge (React, Vite) werden von Hand geplant
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly

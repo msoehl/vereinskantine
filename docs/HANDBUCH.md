@@ -27,7 +27,7 @@ Die Installation ist ein Script, das den Pi als Kasse einrichtet.
 
 ### 2.1 Voraussetzungen
 
-- Raspberry Pi mit Raspberry Pi OS mit Desktop (mit Autologin), möglichst nur als Kasse genutzt
+- Raspberry Pi ab Modell 3 oder Zero 2 W mit 64-Bit-Raspberry-Pi-OS mit Desktop (mit Autologin), möglichst nur als Kasse genutzt
 - Touchscreen
 - Internetverbindung und ein Benutzer mit sudo-Rechten
 - optional: RFID-Leser, Barcode-Scanner, Türschloss über GPIO-Relais, SumUp-Kartenleser

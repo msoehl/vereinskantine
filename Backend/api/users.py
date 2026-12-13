@@ -135,14 +135,14 @@ def _clean_email(value: Optional[str]) -> Optional[str]:
 
 @router.post("/users", response_model=schemas.UserOut)
 def create_user(user: schemas.UserCreate, request: Request, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
-    _members_only(actor, values=user.dict())
+    _members_only(actor, values=user.model_dump())
     _check_user_unique(db, user.username, user.rfid)
     user.email = _clean_email(user.email)
     if user.password:
         hashed = pwd_context.hash(user.password)
     else:
         hashed = None
-    db_user = models.User(**{**user.dict(), "password": hashed})
+    db_user = models.User(**{**user.model_dump(), "password": hashed})
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
@@ -165,7 +165,7 @@ def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session
     db_user = db.get(models.User, id)
     if not db_user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
-    update_data = user.dict(exclude_unset=True)
+    update_data = user.model_dump(exclude_unset=True)
     _members_only(actor, db_user, update_data)
     if "email" in update_data:
         update_data["email"] = _clean_email(update_data["email"])

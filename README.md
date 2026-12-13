@@ -79,7 +79,7 @@ Bedienung und Verwaltung beschreibt das [Handbuch](docs/HANDBUCH.md). In der Sof
 
 ## Installation auf dem Raspberry Pi
 
-**Voraussetzungen:** Raspberry Pi mit Raspberry Pi OS mit Desktop (mit Autologin), Internetverbindung, ein Benutzer mit sudo-Rechten. Git und Node.js brauchst du nicht.
+**Voraussetzungen:** Raspberry Pi ab Modell 3 oder Zero 2 W mit 64-Bit-Raspberry-Pi-OS mit Desktop (mit Autologin), Internetverbindung, ein Benutzer mit sudo-Rechten. Git und Node.js brauchst du nicht.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/msoehl/vereinskantine/main/raspi/bootstrap.sh | bash
@@ -228,7 +228,7 @@ Für Vereine, die Vereinsflieger als Vereinsverwaltung nutzen: Mitglieder und Ar
 
 ## Entwicklung
 
-Benötigt Python 3.10 oder neuer und Node.js 24 oder neuer.
+Benötigt Python 3.11 oder neuer und Node.js 24 oder neuer.
 
 ```bash
 # Backend

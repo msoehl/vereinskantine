@@ -43,6 +43,11 @@ if [ ! -f /usr/share/wayland-sessions/rpd-labwc.desktop ] && [ ! -f /usr/share/w
   exit 1
 fi
 
+if [ "$(getconf LONG_BIT)" != 64 ]; then
+  echo "FEHLER: VereinsKantine braucht ein 64-Bit-Raspberry-Pi-OS (ab Pi 3 oder Zero 2 W)."
+  exit 1
+fi
+
 echo "VereinsKantine installieren: $PROJECT_ROOT für Benutzer $APP_USER"
 
 echo "[1/6] Pakete installieren..."

@@ -15,6 +15,10 @@ if [ "$(id -u)" -eq 0 ]; then
   echo "FEHLER: Nicht als root starten, sondern als normaler Benutzer mit sudo-Rechten."
   exit 1
 fi
+if [ "$(getconf LONG_BIT)" != 64 ]; then
+  echo "FEHLER: VereinsKantine braucht ein 64-Bit-Raspberry-Pi-OS (ab Pi 3 oder Zero 2 W)."
+  exit 1
+fi
 command -v curl > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q curl ca-certificates; }
 
 TAG=$(curl -sf --max-time 20 -H "User-Agent: vereinskantine-bootstrap" \
