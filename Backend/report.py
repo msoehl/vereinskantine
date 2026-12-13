@@ -171,7 +171,7 @@ def register(app, ctx) -> None:
                 "mail_ready": mailer.is_configured(), "default_month": previous_month(get_local_now())}
 
     @app.get("/report")
-    def get_report(_: str = Depends(ctx.require_administrator)):
+    def get_report(_: str = Depends(ctx.require_admin)):
         return state()
 
     @app.post("/report")
@@ -190,7 +190,7 @@ def register(app, ctx) -> None:
         return state()
 
     @app.post("/report/send")
-    def send_report(body: dict, _: str = Depends(ctx.require_administrator)):
+    def send_report(body: dict, _: str = Depends(ctx.require_admin)):
         month = str(body.get("month") or previous_month(get_local_now()))
         if not _MONTH.fullmatch(month):
             raise HTTPException(status_code=400, detail="Bitte einen Monat wählen")

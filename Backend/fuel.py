@@ -630,7 +630,7 @@ def register(app, ctx) -> None:
 
     @app.delete("/fuel-receipts/{receipt_id}")
     def delete_receipt(receipt_id: int, db: Session = Depends(get_db),
-                       user: str = Depends(ctx.require_administrator)):
+                       user: str = Depends(ctx.require_admin)):
         r = db.get(models.FuelReceipt, receipt_id) if int_id(receipt_id) else None
         if not r:
             raise HTTPException(status_code=404, detail="Beleg nicht gefunden")
@@ -665,13 +665,13 @@ def register(app, ctx) -> None:
     # ── Vereinsflieger ──
 
     @app.post("/fuel-receipts/export-vereinsflieger")
-    def export_to_vereinsflieger(_: str = Depends(ctx.require_administrator)):
+    def export_to_vereinsflieger(_: str = Depends(ctx.require_admin)):
         require_vereinsflieger()
         return export_receipts(manual=True)
 
     @app.post("/fuel-receipts/{receipt_id}/export-vereinsflieger")
     def export_receipt_to_vereinsflieger(receipt_id: int, db: Session = Depends(get_db),
-                                         _: str = Depends(ctx.require_administrator)):
+                                         _: str = Depends(ctx.require_admin)):
         """Einen einzelnen Beleg von Hand buchen, auch wenn die automatische Buchung aus ist."""
         require_vereinsflieger()
         r = db.get(models.FuelReceipt, receipt_id)
@@ -767,7 +767,7 @@ def register(app, ctx) -> None:
 
     @app.post("/fuel-receipts/import-vereinsflieger")
     def import_from_vereinsflieger(body: dict, db: Session = Depends(get_db),
-                                   user: str = Depends(ctx.require_administrator)):
+                                   user: str = Depends(ctx.require_admin)):
         """Importiert zurückliegende Tank-Verkäufe: {datefrom, dateto, preview}. Erkannt werden Verkäufe über
         die Artikel-IDs der Sorten. Vorhandene Belege (gleicher Verkauf oder gleiche Belegnummer) werden
         übersprungen, importierte gelten als gebucht."""

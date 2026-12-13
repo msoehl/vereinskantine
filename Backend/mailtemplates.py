@@ -60,6 +60,18 @@ TEMPLATES = {
                               "Summe der Käufe: 6,50 €\n\nAufladungen und Abbuchungen\n  10.05. 09:00  +20,00 €\n\n"
                               "Dein Guthaben heute (01.06.2026): 13,50 €")},
     },
+    "dispute": {
+        "label": "Beanstandung",
+        "description": "Geht an die Verwalter, wenn ein Mitglied eine Buchung beanstandet.",
+        "subject": "Beanstandung von {name}",
+        "body": ("Hallo,\n\n{name} hat eine Buchung beanstandet:\n\n  {datum}  {betrag}  {artikel}\n\n"
+                 "Begründung: {grund}\n\nEntscheiden kannst du in der Verwaltung auf dem Dashboard.\n\n"
+                 "Viele Grüße\n{verein}\n"),
+        "placeholders": [("name", "Name des Mitglieds"), ("datum", "Zeitpunkt der Buchung"), ("betrag", "Betrag"),
+                         ("artikel", "Gekaufte Artikel"), ("grund", "Begründung des Mitglieds"), ("verein", "Name des Vereins")],
+        "sample": {"name": "Max Mustermann", "datum": "17.05.2026 12:40", "betrag": "4,00 €",
+                   "artikel": "Bratwurst x1", "grund": "Ich hatte nur ein Wasser."},
+    },
     "voucher": {
         "label": "Gutschein",
         "description": "Geht mit dem PDF an Käufer und Beschenkte.",

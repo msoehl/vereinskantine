@@ -116,7 +116,7 @@ const HelpView = lazy(() => import("./components/HelpView"));
 // Sichtbare Views pro Rolle
 const VIEWS_BY_ROLE = {
   Administrator: ["dashboard", "products", "transactions", "users", "categories", "fuel", "vouchers", "events", "settings", "status", "help"],
-  Verwalter:     ["dashboard", "products", "transactions", "categories", "fuel", "vouchers", "events", "help"],
+  Verwalter:     ["dashboard", "products", "transactions", "users", "categories", "fuel", "vouchers", "events", "help"],
 };
 
 export default function AdminPanel() {
@@ -1142,12 +1142,16 @@ const addProduct = async (payload) => {
             setSelectedMonth={setSelectedMonth}
             getUsernameById={getUsernameById}
             fetchTransactions={fetchTransactions}
+            useVereinsfl={useVereinsfl}
+            isDemo={isDemo}
+            showToast={showToast}
           />
         </>
       )}
 
       {view === "users" && (
         <UsersView
+          isAdministrator={userRole === "Administrator"}
           useVereinsfl={useVereinsfl}
           balanceEnabled={balanceEnabled}
           importUsers={importUsers}
@@ -1190,7 +1194,7 @@ const addProduct = async (payload) => {
       )}
 
       {view === "events" && eventEnabled && (
-        <EventsView isAdministrator={userRole === "Administrator"} showToast={showToast} />
+        <EventsView showToast={showToast} />
       )}
 
       {view === "status" && (

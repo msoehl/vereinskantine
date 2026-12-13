@@ -194,7 +194,7 @@ def register(app, ctx) -> None:
         return [_event_out(e) for e in events]
 
     @app.post("/events")
-    def create_event(data: dict, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def create_event(data: dict, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = models.Event(name=clean_name(data.get("name")), token=secrets.token_urlsafe(18), code=_new_code(db),
                              created_at=get_local_now(), track_stock=data.get("track_stock") is True)
@@ -226,7 +226,7 @@ def register(app, ctx) -> None:
                 "sales": [_sale_out(s) for s in sales]}
 
     @app.put("/events/{event_id}")
-    def update_event(event_id: int, data: dict, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def update_event(event_id: int, data: dict, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = get_event(db, event_id)
         if "name" in data:
@@ -256,7 +256,7 @@ def register(app, ctx) -> None:
         return {**_event_out(event), "items": _items_out(event)}
 
     @app.post("/events/{event_id}/close")
-    def close_event(event_id: int, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def close_event(event_id: int, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = get_event(db, event_id)
         if not event.closed_at:
@@ -266,7 +266,7 @@ def register(app, ctx) -> None:
         return _event_out(event)
 
     @app.post("/events/{event_id}/reopen")
-    def reopen_event(event_id: int, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def reopen_event(event_id: int, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = get_event(db, event_id)
         if event.closed_at:
@@ -278,7 +278,7 @@ def register(app, ctx) -> None:
         return _event_out(event)
 
     @app.post("/events/{event_id}/new-link")
-    def new_link(event_id: int, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def new_link(event_id: int, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = get_event(db, event_id)
         event.token = secrets.token_urlsafe(18)
@@ -288,7 +288,7 @@ def register(app, ctx) -> None:
         return {"status": "ok"}
 
     @app.delete("/events/{event_id}")
-    def delete_event(event_id: int, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def delete_event(event_id: int, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = get_event(db, event_id)
         if event.sales:
@@ -309,7 +309,7 @@ def register(app, ctx) -> None:
 
     # Nur Administratoren: der QR-Code erlaubt das Kassieren
     @app.get("/events/{event_id}/qr")
-    def event_qr(event_id: int, origin: str, _: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def event_qr(event_id: int, origin: str, _: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         require_enabled()
         event = get_event(db, event_id)
         if event.closed_at:

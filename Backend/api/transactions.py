@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from api.core import _DEMO_MODE, _read_settings, _xl_safe, log_activity
 from api.realtime import manager
-from api.sessions import _require_admin, _require_administrator, _require_kasse_or_admin
+from api.sessions import _require_admin, _require_kasse_or_admin
 
 router = APIRouter()
 
@@ -184,7 +184,7 @@ def delete_transaction(
     transaction_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    admin_user: str = Depends(_require_administrator),
+    admin_user: str = Depends(_require_admin),
 ):
     # Solange storniert wird, darf der Verkauf nicht gleichzeitig an Vereinsflieger gehen
     with vf_queue.locked():

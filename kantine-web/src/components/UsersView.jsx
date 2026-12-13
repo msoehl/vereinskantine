@@ -52,18 +52,18 @@ const buildEditSchema = () =>
     max_overdraft: yup.number().nullable().min(0, "Darf nicht negativ sein").transform(v => (v === "" || isNaN(v) ? null : v)),
   }).required();
 
-function RoleFields({ control, register, errors, prefix = "", isEdit = false }) {
+function RoleFields({ control, register, errors, prefix = "", isEdit = false, isAdministrator = true }) {
   const role = useWatch({ control, name: prefix + "role", defaultValue: "Mitglied" });
   const isMitglied = role === "Mitglied";
 
   return (
     <>
-      <div>
+      {isAdministrator && <div>
         <FieldLabel>Rolle</FieldLabel>
         <select {...register(prefix + "role")} style={{ width: "100%", margin: 0 }}>
           {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
         </select>
-      </div>
+      </div>}
 
       {!isMitglied && (
         <div>
@@ -140,7 +140,7 @@ const roleBadgeVariant = (role) => {
   return "default";
 };
 
-export default function UsersView({
+export default function UsersView({ isAdministrator,
   useVereinsfl,
   importUsers,
   importUsersCSV,
@@ -280,6 +280,9 @@ export default function UsersView({
     saveUserEdit(payload);
   };
 
+  // Verwalter pflegen nur Mitglieder, das prüft auch der Server
+  const canManage = (u) => isAdministrator || ((u.role || "Mitglied") === "Mitglied" && u.username !== "Gästeverkauf");
+
   const [mail, setMail] = React.useState(null);
   useEffect(() => {
     setMail(null);
@@ -351,7 +354,7 @@ export default function UsersView({
                 <input {...register("email")} type="text" inputMode="email" aria-label="E-Mail" style={{ width: "100%", margin: 0 }} />
                 {errors.email && <span className="text-red-500 text-xs">{errors.email.message}</span>}
               </div>
-              <RoleFields control={control} register={register} errors={errors} />
+              <RoleFields isAdministrator={isAdministrator} control={control} register={register} errors={errors} />
               <div className="sm:col-span-2 pt-2">
                 <Button type="submit" variant="primary">Benutzer hinzufügen</Button>
               </div>
@@ -439,14 +442,14 @@ export default function UsersView({
                   </td>
                   <td className="c-end">
                     <div className="flex items-center justify-end gap-1">
-                      <IconButton icon={Pencil} label={`${u.username} bearbeiten`} onClick={() => startEditUser(u)} />
+                      {canManage(u) && <IconButton icon={Pencil} label={`${u.username} bearbeiten`} onClick={() => startEditUser(u)} />}
                       {balanceEnabled && u.username !== "Gästeverkauf" && u.pos_enabled && (
                         <IconButton icon={ReceiptText} label={`Kontoauszug von ${u.username}`} onClick={() => { setKontoauszugUser(u); openKontoauszug(u, kontoauszugMonth); }} />
                       )}
                       {u.kassen_pin_set && (
                         <IconButton icon={KeyRound} label={`PIN von ${u.username} zurücksetzen`} onClick={() => askResetPin(u)} />
                       )}
-                      {u.username !== "admin" && u.username !== "Gästeverkauf" && (
+                      {canManage(u) && u.username !== "admin" && u.username !== "Gästeverkauf" && (
                         <IconButton icon={Trash2} danger label={`${u.username} löschen`} onClick={() => askDelete(u)} />
                       )}
                     </div>
@@ -613,7 +616,7 @@ export default function UsersView({
                         )}
                       </div>
                     )}
-                    <RoleFields control={controlEdit} register={registerEdit} errors={editErrors} prefix="" isEdit />
+                    <RoleFields isAdministrator={isAdministrator} control={controlEdit} register={registerEdit} errors={editErrors} prefix="" isEdit />
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
                       <div>
                         <FieldLabel>Monatsbudget in € (optional)</FieldLabel>

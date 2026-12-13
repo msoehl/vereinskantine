@@ -7,7 +7,7 @@ from database import get_db
 from models import Dispute, Transaction, TransactionItem
 from api.core import log_activity
 from api.realtime import manager
-from api.sessions import _require_admin, _require_administrator
+from api.sessions import _require_admin
 from api.transactions import _cancel_transaction
 
 router = APIRouter()
@@ -47,7 +47,7 @@ def list_disputes(db: Session = Depends(get_db), _: str = Depends(_require_admin
 
 
 @router.post("/disputes/{dispute_id}/accept")
-def accept_dispute(dispute_id: int, db: Session = Depends(get_db), admin: str = Depends(_require_administrator)):
+def accept_dispute(dispute_id: int, db: Session = Depends(get_db), admin: str = Depends(_require_admin)):
     """Storniert die Buchung."""
     with vf_queue.locked():
         dispute = _open_dispute(dispute_id, db)
@@ -61,7 +61,7 @@ def accept_dispute(dispute_id: int, db: Session = Depends(get_db), admin: str = 
 
 
 @router.post("/disputes/{dispute_id}/reject")
-def reject_dispute(dispute_id: int, db: Session = Depends(get_db), admin: str = Depends(_require_administrator)):
+def reject_dispute(dispute_id: int, db: Session = Depends(get_db), admin: str = Depends(_require_admin)):
     dispute = _open_dispute(dispute_id, db)
     dispute.status, dispute.resolved_by = "rejected", admin
     log_activity(db, "edit", "dispute", dispute.id, str(dispute.transaction_id),

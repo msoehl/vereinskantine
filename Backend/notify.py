@@ -1,7 +1,8 @@
-"""E-Mails an Mitglieder: Warnung bei knappem Guthaben und monatlicher Kontoauszug.
+"""E-Mails an Mitglieder (Warnung bei knappem Guthaben, monatlicher Kontoauszug) und an den Verein
+(Beanstandung einer Buchung).
 
-Beides ist ab Werk aus. Der Verein schaltet es ein, je Mitglied lässt es sich abwählen.
-E-Mail-Adressen sehen nur angemeldete Administratoren, nie die Kasse."""
+Alles ist ab Werk aus. Der Verein schaltet es ein, je Mitglied lässt es sich abwählen.
+E-Mail-Adressen sehen nur Verwalter und Administratoren, nie die Kasse."""
 import logging
 import math
 import threading
@@ -19,7 +20,8 @@ from models import get_local_now
 logger = logging.getLogger(__name__)
 
 DEFAULT_SETTINGS = {"notify_lowbalance": False, "notify_lowbalance_threshold": 5.0,
-                    "notify_statement": False, "notify_statement_last": "", "notify_error": ""}
+                    "notify_statement": False, "notify_statement_last": "", "notify_error": "",
+                    "notify_dispute": False}
 SECRET_SETTINGS = tuple(DEFAULT_SETTINGS)
 
 _MONTH_NAMES = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
@@ -42,6 +44,16 @@ def _members(db):
             .filter(models.User.pos_enabled == True, models.User.email != None, models.User.email != "",
                     models.User.username != "Gästeverkauf")
             .order_by(models.User.id).all())
+
+
+def _deciders(db) -> list:
+    """Wer über Beanstandungen entscheidet: die Verwalter mit E-Mail, sonst die Administratoren."""
+    for role in ("Verwalter", "Administrator"):
+        users = db.query(models.User).filter(models.User.role == role, models.User.admin_enabled == True,
+                                             models.User.email != None, models.User.email != "").all()
+        if users:
+            return users
+    return []
 
 
 def _topups(db, user_id: int, month: str, pattern) -> list:
@@ -162,6 +174,32 @@ def register(app, ctx) -> None:
         finally:
             db.close()
 
+    def send_dispute(name: str, when: datetime, total: float, items: str, reason: str) -> None:
+        """Meldet eine neue Beanstandung. Ein Fehler beim Versand darf die Beanstandung nicht stören."""
+        settings = ctx.read_settings()
+        if ctx.demo_mode or not (settings.get("notify_dispute") and mailer.is_configured()):
+            return
+        db = SessionLocal()
+        try:
+            to = [u.email for u in _deciders(db)]
+        finally:
+            db.close()
+        if not to:
+            return
+        club = str(settings.get("club_name") or "")
+        subject, body = mailtemplates.render("dispute", {
+            "name": name, "datum": f"{when:%d.%m.%Y %H:%M}", "betrag": _euro(total),
+            "artikel": items, "grund": reason}, club)
+        try:
+            mailer.send_text(to, subject, body, club)
+            error = ""
+        except Exception as e:
+            error = f"Beanstandung: {e}"[:300]
+            logger.warning(f"E-Mail nicht verschickt: {error}")
+        remember(notify_error=error)
+
+    app.state.notify_dispute = send_dispute
+
     def run_due() -> None:
         with _lock:
             send_low_balance()
@@ -188,12 +226,14 @@ def register(app, ctx) -> None:
             total = db.query(models.User).filter(models.User.pos_enabled == True,
                                                  models.User.username.notin_(["Gästeverkauf", "admin"])).count()
             below = sum(1 for u in with_email if u.mail_lowbalance and float(u.balance or 0) < threshold)
+            deciders = [u.username for u in _deciders(db)]
         finally:
             db.close()
         return {"lowbalance": bool(s.get("notify_lowbalance")), "threshold": threshold,
                 "statement": bool(s.get("notify_statement")), "mail_ready": mailer.is_configured(),
                 "balance_enabled": bool(s.get("balance_enabled")), "with_email": len(with_email),
-                "members": total, "below": below, "error": s.get("notify_error") or ""}
+                "members": total, "below": below, "error": s.get("notify_error") or "",
+                "dispute": bool(s.get("notify_dispute")), "dispute_recipients": deciders}
 
     @app.get("/admin/notifications")
     def get_notifications(_: str = Depends(ctx.require_administrator)):
@@ -208,9 +248,11 @@ def register(app, ctx) -> None:
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="Bitte einen Betrag für die Warnung angeben")
         statement = body.get("statement") is True
+        dispute = body.get("dispute") is True
         values = {"notify_lowbalance": body.get("lowbalance") is True,
                   "notify_lowbalance_threshold": round(threshold, 2),
-                  "notify_statement": statement, "notify_error": ""}
+                  "notify_statement": statement, "notify_error": "",
+                  "notify_dispute": dispute}
         # Beim Einschalten nicht sofort den alten Monat schicken, sondern erst nach Ende des laufenden
         if statement and not ctx.read_settings().get("notify_statement"):
             values["notify_statement_last"] = _previous_month(get_local_now())
@@ -218,7 +260,7 @@ def register(app, ctx) -> None:
         return state()
 
     @app.get("/users/mail")
-    def get_user_mail(_: str = Depends(ctx.require_administrator)):
+    def get_user_mail(_: str = Depends(ctx.require_admin)):
         db = SessionLocal()
         try:
             return {str(u.id): {"email": u.email or "", "mail_lowbalance": bool(u.mail_lowbalance),

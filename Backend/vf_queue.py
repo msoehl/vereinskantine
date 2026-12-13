@@ -210,18 +210,18 @@ def register(app, ctx, refresh_stock) -> None:
              "memberid": r.memberid, "error": r.error} for r in rows]}
 
     @app.get("/vereinsflieger/queue")
-    def get_queue(_: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def get_queue(_: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         return state(db)
 
     @app.post("/vereinsflieger/queue/send")
-    def send_queue(_: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def send_queue(_: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         if ctx.demo_mode:
             raise HTTPException(status_code=400, detail="Im Demo-Modus gibt es keine Verbindung zu Vereinsflieger")
         result = run()
         return {**result, **state(db)}
 
     @app.delete("/vereinsflieger/queue/{entry_id}")
-    def discard(entry_id: int, user: str = Depends(ctx.require_administrator), db: Session = Depends(get_db)):
+    def discard(entry_id: int, user: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         with _lock:
             row = db.get(models.VfSale, entry_id) if 0 < entry_id < 2 ** 31 else None
             if not row or row.sent_at:

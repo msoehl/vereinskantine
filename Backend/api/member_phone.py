@@ -7,11 +7,11 @@ import models
 import secrets
 import threading
 import time
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 from typing import Optional
 from database import get_db
-from models import ActivityLog, Dispute, PendingTopup, Transaction, get_local_now
+from models import ActivityLog, Dispute, PendingTopup, Transaction, TransactionItem, get_local_now
 from datetime import timedelta
 from phonelink import qr_link
 from textutil import clean_text
@@ -179,7 +179,8 @@ def statement(month: Optional[str] = None, user: models.User = Depends(_member),
 
 
 @router.post("/konto-api/disputes")
-def dispute(body: dict, user: models.User = Depends(_member), db: Session = Depends(get_db)):
+def dispute(body: dict, request: Request, background: BackgroundTasks,
+            user: models.User = Depends(_member), db: Session = Depends(get_db)):
     try:
         txn_id = int(str(body.get("transaction_id")))
     except ValueError:
@@ -195,6 +196,9 @@ def dispute(body: dict, user: models.User = Depends(_member), db: Session = Depe
         raise HTTPException(status_code=400, detail="Bitte kurz beschreiben, was nicht stimmt")
     db.add(Dispute(transaction_id=txn.id, txn_time=when, user_id=user.id, reason=reason))
     db.commit()
+    items = db.query(TransactionItem).filter(TransactionItem.transaction_id == txn.id).all()
+    background.add_task(request.app.state.notify_dispute, user.username, txn.timestamp, txn.total,
+                        ", ".join(f"{i.product_name} x{i.amount}" for i in items), reason)
     return {"status": "ok"}
 
 

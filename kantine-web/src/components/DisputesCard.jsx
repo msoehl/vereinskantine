@@ -12,7 +12,6 @@ export default function DisputesCard() {
   const confirm = useConfirm();
   const [disputes, setDisputes] = useState([]);
   const [error, setError] = useState("");
-  const isAdministrator = sessionStorage.getItem("userRole") === "Administrator";
 
   const load = async () => {
     try {
@@ -54,14 +53,10 @@ export default function DisputesCard() {
               <div className="text-sm break-words">„{d.reason}“</div>
               <div className="text-xs text-slate-400">{new Date(d.timestamp).toLocaleString("de-DE")} · Transaktion #{d.transaction_id}</div>
             </div>
-            {isAdministrator ? (
-              <div className="flex gap-2">
+            <div className="flex gap-2">
                 <Button size="sm" onClick={() => decide(d, "accept")}>Stornieren</Button>
                 <Button size="sm" variant="secondary" onClick={() => decide(d, "reject")}>Ablehnen</Button>
               </div>
-            ) : (
-              <span className="text-xs text-slate-400">Entscheidet ein Administrator</span>
-            )}
           </li>
         ))}
       </ul>

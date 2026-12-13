@@ -47,7 +47,7 @@ export default function TankstelleView({ isAdministrator, vereinsflieger, showTo
       <PageHeader title="Tankstelle" description="Tankbelege werden am Terminal oder mit dem Handy erfasst."
         actions={<a href="/tank" target="_blank" rel="noreferrer" className="text-sm text-blue-600 dark:text-blue-400 underline">Tank-Terminal öffnen</a>} />
       <Tabs label="Bereiche der Tankstelle" tabs={tabs} value={tab} onChange={setTab} idPrefix="fuel" />
-      {tab === "receipts" && <Receipts config={config} isAdministrator={isAdministrator} vereinsflieger={vereinsflieger} showToast={showToast} />}
+      {tab === "receipts" && <Receipts config={config} vereinsflieger={vereinsflieger} showToast={showToast} />}
       {tab === "aircraft" && <Aircraft fuelTypes={config?.fuel_types || []} showToast={showToast} />}
       {tab === "phone" && <PhoneAccess showToast={showToast} />}
       {tab === "config" && config && <Config config={config} reload={loadConfig} vereinsflieger={vereinsflieger} showToast={showToast} />}
@@ -125,7 +125,7 @@ function printQr(image) {
 
 /* ── Tankbelege ─────────────────────────────────────────────────────── */
 
-function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
+function Receipts({ config, vereinsflieger, showToast }) {
   const authFetch = useAuth();
   const confirm = useConfirm();
   const [receipts, setReceipts] = useState(null);
@@ -237,7 +237,7 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
               <span className="text-sm font-medium min-w-32 text-center">{monthLabel(month)}</span>
               <IconButton icon={ChevronRight} label="Nächster Monat" onClick={() => shift(1)} />
             </div>
-            {isAdministrator && vereinsflieger && (
+            {vereinsflieger && (
               <Button variant="secondary" size="sm" disabled={busy} onClick={book}>Offene buchen</Button>
             )}
             <Button variant="secondary" size="sm" onClick={download}>Excel</Button>
@@ -279,8 +279,8 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
                   <td data-label="Pilot" className="text-sm">{r.pilot_name || "–"}</td>
                   {vereinsflieger && <td data-label="Vereinsflieger">{r.exported ? <Badge variant="success">gebucht</Badge> : <Badge>offen</Badge>}</td>}
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    {isAdministrator && vereinsflieger && !r.exported && <IconButton icon={Upload} label={`Beleg ${r.receipt_no || r.id} nach Vereinsflieger buchen`} disabled={busy} onClick={() => bookOne(r)} />}
-                    {isAdministrator && <IconButton icon={Trash2} label={`Beleg ${r.receipt_no || r.id} löschen`} danger onClick={() => remove(r)} />}
+                    {vereinsflieger && !r.exported && <IconButton icon={Upload} label={`Beleg ${r.receipt_no || r.id} nach Vereinsflieger buchen`} disabled={busy} onClick={() => bookOne(r)} />}
+                    <IconButton icon={Trash2} label={`Beleg ${r.receipt_no || r.id} löschen`} danger onClick={() => remove(r)} />
                   </td>
                 </tr>
               ))}
@@ -290,7 +290,7 @@ function Receipts({ config, isAdministrator, vereinsflieger, showToast }) {
         <Pager page={current} pages={pages} count={rows.length} onChange={setPage} />
       </SectionCard>
 
-      {isAdministrator && vereinsflieger && (
+      {vereinsflieger && (
         <SectionCard title="Aus Vereinsflieger importieren" description="Holt frühere Tank-Verkäufe als Belege. Vorhandene werden übersprungen.">
           <div className="flex items-end gap-3 flex-wrap">
             <div><FieldLabel>Von</FieldLabel><input type="date" aria-label="Import von" style={{ margin: 0 }} value={from} onChange={(e) => setFrom(e.target.value)} /></div>

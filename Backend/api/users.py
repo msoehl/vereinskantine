@@ -5,7 +5,7 @@ import re
 import schemas
 from database import get_db
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from models import ActivityLog, Transaction, TransactionItem, get_local_now
 from services import adjust_balance, import_users_from_vereinsflieger
@@ -13,9 +13,26 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from api.core import _DEMO_MODE, _read_settings, _xl_safe, log_activity, pwd_context
 from api.realtime import manager
-from api.sessions import _drop_sessions, _require_admin, _require_administrator, _require_kasse_or_admin
+from api.sessions import _drop_sessions, _get_session, _require_admin, _require_kasse_or_admin
 
 router = APIRouter()
+
+
+def _staff(authorization: Optional[str] = Header(default=None), _: str = Depends(_require_admin)) -> dict:
+    """Verwalter oder Administrator, mit Rolle: {"username", "role"}."""
+    return _get_session(authorization)
+
+
+def _members_only(actor: dict, target: Optional[models.User] = None, values: Optional[dict] = None) -> None:
+    """Verwalter pflegen nur Mitglieder. Wer Rollen, Passwörter oder höhere Konten ändern dürfte,
+    könnte sich selbst zum Administrator machen."""
+    if actor["role"] == "Administrator":
+        return
+    values = values or {}
+    if (target and (target.role != "Mitglied" or target.username == "Gästeverkauf")) \
+            or values.get("role", "Mitglied") != "Mitglied" or values.get("password") \
+            or (values.get("admin_enabled") and not (target and target.admin_enabled)):
+        raise HTTPException(status_code=403, detail="Verwalter dürfen nur Mitglieder anlegen und bearbeiten")
 
 
 @router.post("/import-users/csv")
@@ -27,7 +44,7 @@ async def import_users_from_csv(
     col_rfid: str = "",
     col_mitgliedsnr: str = "",
     db: Session = Depends(get_db),
-    admin_user: str = Depends(_require_administrator),
+    actor: dict = Depends(_staff),
 ):
     """CSV-Import für Mitglieder. Spaltenbezeichnungen per Query-Parameter konfigurierbar."""
     import csv
@@ -86,7 +103,7 @@ async def import_users_from_csv(
         created_users.append(username)
 
     db.commit()
-    log_activity(db, "import", "user", None, None, f'{len(created_users)} Benutzer per CSV importiert', user=admin_user)
+    log_activity(db, "import", "user", None, None, f'{len(created_users)} Benutzer per CSV importiert', user=actor["username"])
     manager.broadcast_sync("users_changed")
     return {"imported": created_users, "skipped": len(skipped)}
 
@@ -117,7 +134,8 @@ def _clean_email(value: Optional[str]) -> Optional[str]:
     return address
 
 @router.post("/users", response_model=schemas.UserOut)
-def create_user(user: schemas.UserCreate, request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
+def create_user(user: schemas.UserCreate, request: Request, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
+    _members_only(actor, values=user.dict())
     _check_user_unique(db, user.username, user.rfid)
     user.email = _clean_email(user.email)
     if user.password:
@@ -128,7 +146,7 @@ def create_user(user: schemas.UserCreate, request: Request, db: Session = Depend
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
-    log_activity(db, "add", "user", db_user.id, db_user.username, f'Benutzer "{db_user.username}" mit RFID "{db_user.rfid}" erstellt', user=admin_user)
+    log_activity(db, "add", "user", db_user.id, db_user.username, f'Benutzer "{db_user.username}" mit RFID "{db_user.rfid}" erstellt', user=actor["username"])
     manager.broadcast_sync("users_changed")
     return db_user
 
@@ -143,11 +161,12 @@ def _ensure_other_active_admin(db: Session, user_id: int) -> None:
         raise HTTPException(status_code=400, detail="Der letzte aktive Administrator kann nicht entfernt werden")
 
 @router.put("/users/{id}", response_model=schemas.UserOut)
-def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
+def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
     db_user = db.get(models.User, id)
     if not db_user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     update_data = user.dict(exclude_unset=True)
+    _members_only(actor, db_user, update_data)
     if "email" in update_data:
         update_data["email"] = _clean_email(update_data["email"])
         if update_data["email"] != db_user.email:
@@ -183,7 +202,7 @@ def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session
     db.refresh(db_user)
     if logout_needed:
         _drop_sessions(old_username)
-    log_activity(db, "edit", "user", db_user.id, db_user.username, f'Benutzer "{db_user.username}" (ID: {id}) aktualisiert', user=admin_user)
+    log_activity(db, "edit", "user", db_user.id, db_user.username, f'Benutzer "{db_user.username}" (ID: {id}) aktualisiert', user=actor["username"])
     manager.broadcast_sync("users_changed")
     return db_user
 
@@ -390,8 +409,10 @@ def update_balance(
     return {"balance": db_user.balance}
 
 @router.delete("/users/{user_id}")
-def delete_user(user_id: int, request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
+def delete_user(user_id: int, request: Request, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
     user = db.query(models.User).filter(models.User.id == user_id).first()
+    if user:
+        _members_only(actor, user)
     if user and db.query(Transaction).filter(Transaction.user_id == user_id).first():
         # Buchungen verweisen per Fremdschlüssel auf den Benutzer und sollen für die
         # Abrechnung erhalten bleiben
@@ -416,7 +437,7 @@ def delete_user(user_id: int, request: Request, db: Session = Depends(get_db), a
         db.delete(user)
         db.commit()
         _drop_sessions(username)
-        log_activity(db, "delete", "user", user_id, username, f'Benutzer "{username}" (ID: {user_id}) gelöscht', user=admin_user)
+        log_activity(db, "delete", "user", user_id, username, f'Benutzer "{username}" (ID: {user_id}) gelöscht', user=actor["username"])
         manager.broadcast_sync("users_changed")
         return {"message": "Benutzer gelöscht"}
     else:
@@ -431,7 +452,7 @@ _DEMO_VFL_USERS = [
 ]
 
 @router.post("/import-users/vereinsflieger")
-def import_users_from_vereinsflieger_endpoint(request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
+def import_users_from_vereinsflieger_endpoint(request: Request, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
     if _DEMO_MODE:
         imported = []
         for u in _DEMO_VFL_USERS:
@@ -444,7 +465,7 @@ def import_users_from_vereinsflieger_endpoint(request: Request, db: Session = De
         db.commit()
         if imported:
             manager.broadcast_sync("users_changed")
-        log_activity(db, "import", "user", None, None, f'{len(imported)} Demo-Benutzer importiert', user=admin_user)
+        log_activity(db, "import", "user", None, None, f'{len(imported)} Demo-Benutzer importiert', user=actor["username"])
         return {"imported": imported}
     try:
         result = import_users_from_vereinsflieger(db)
@@ -452,7 +473,7 @@ def import_users_from_vereinsflieger_endpoint(request: Request, db: Session = De
                    f'{len(result["deactivated"])} deaktiviert')
         if result["deactivated"]:
             summary += f' ({", ".join(result["deactivated"])})'
-        log_activity(db, "import", "user", None, None, summary[:500], user=admin_user)
+        log_activity(db, "import", "user", None, None, summary[:500], user=actor["username"])
         manager.broadcast_sync("users_changed")
         return {"imported": result["created"], "updated": result["updated"], "deactivated": result["deactivated"]}
     except Exception as e:

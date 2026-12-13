@@ -97,7 +97,7 @@ export function MemberMailSettings({ showToast, refresh }) {
   if (!data) return null;
 
   const save = async (change) => {
-    const body = { lowbalance: data.lowbalance, statement: data.statement, ...change, threshold: Number(String(threshold).replace(",", ".") || NaN) };
+    const body = { lowbalance: data.lowbalance, statement: data.statement, dispute: data.dispute, ...change, threshold: Number(String(threshold).replace(",", ".") || NaN) };
     const res = await authFetch("/admin/notifications", { method: "POST", body: JSON.stringify(body) });
     if (!res.ok) { showToast(await apiError(res, "Speichern fehlgeschlagen."), "error"); return; }
     const d = await res.json();
@@ -107,6 +107,7 @@ export function MemberMailSettings({ showToast, refresh }) {
   };
 
   return (
+    <>
     <SectionCard title="E-Mails an Mitglieder" description="Jede Benachrichtigung lässt sich einzeln einschalten. Je Mitglied abwählbar unter Benutzer.">
       <div className="flex flex-col gap-3 max-w-md">
         {!data.mail_ready && <p role="status" className="text-sm m-0" style={{ color: "var(--warn-text)" }}>Erst den E-Mail-Versand einrichten und speichern.</p>}
@@ -131,12 +132,23 @@ export function MemberMailSettings({ showToast, refresh }) {
         {data.error && <p role="alert" className="text-sm text-red-500 m-0">Letzter Versand fehlgeschlagen: {data.error}</p>}
       </div>
     </SectionCard>
+    <SectionCard title="Beanstandungen" description="E-Mail, sobald ein Mitglied unter „Mein Konto“ eine Buchung beanstandet.">
+      <div className="flex flex-col gap-3 max-w-md">
+        <ToggleSwitch checked={data.dispute} onChange={() => save({ dispute: !data.dispute })}>Bei Beanstandung benachrichtigen</ToggleSwitch>
+        <p className="text-xs text-slate-400 m-0 -mt-2">
+          {data.dispute_recipients.length
+            ? `Geht an ${data.dispute_recipients.join(", ")}.`
+            : "Noch kein Empfänger: Trage unter Benutzer bei einem Verwalter eine E-Mail-Adresse ein."}
+        </p>
+      </div>
+    </SectionCard>
+    </>
   );
 }
 
 /* ── Monatsbericht ──────────────────────────────────────────────────── */
 
-export function ReportSettings({ showToast, refresh }) {
+export function ReportSettings({ showToast, refresh, sendOnly = false }) {
   const authFetch = useAuth();
   const [report, setReport] = useState(null);
   const [email, setEmail] = useState("");
@@ -180,15 +192,16 @@ export function ReportSettings({ showToast, refresh }) {
     <SectionCard title="Monatsbericht" description="Umsatz, Tankbelege und Gutscheine des Vormonats, automatisch Anfang jedes Monats per E-Mail.">
       <div className="flex flex-col gap-3 max-w-md">
         {!report.mail_ready && <p role="status" className="text-sm m-0" style={{ color: "var(--warn-text)" }}>Erst den E-Mail-Versand einrichten und speichern.</p>}
-        <ToggleSwitch checked={report.enabled} onChange={() => save(!report.enabled)}>Monatlich automatisch senden</ToggleSwitch>
-        <div>
+        {sendOnly && <p className="text-sm m-0 text-slate-500 dark:text-slate-400">{report.email ? `Empfänger: ${report.email}` : "Ein Administrator muss erst die Empfänger eintragen."}</p>}
+        {!sendOnly && <ToggleSwitch checked={report.enabled} onChange={() => save(!report.enabled)}>Monatlich automatisch senden</ToggleSwitch>}
+        {!sendOnly && <div>
           <FieldLabel>Empfänger (mehrere mit Komma trennen)</FieldLabel>
           <div className="flex gap-2 items-center">
             <input aria-label="Empfänger des Monatsberichts" placeholder="vorstand@mein-verein.de" style={{ margin: 0, flex: 1, minWidth: 0 }}
               value={email} onChange={(e) => setEmail(e.target.value)} />
             <Button size="sm" className="shrink-0" onClick={() => save(report.enabled)}>Speichern</Button>
           </div>
-        </div>
+        </div>}
         <div>
           <FieldLabel>Bericht jetzt senden</FieldLabel>
           <div className="flex gap-2 items-center flex-wrap">

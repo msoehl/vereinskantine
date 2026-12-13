@@ -8,6 +8,8 @@ import { Download, ReceiptText, RefreshCw } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import TagesabschlussView from "./TagesabschlussView";
+import VereinsfliegerSync from "./VereinsfliegerSync";
+import { ReportSettings } from "./EmailSettings";
 import { useAuth } from "../AuthContext";
 
 const TX_TYPES = {
@@ -214,6 +216,9 @@ export default function TransactionsView({
   setSelectedMonth,
   getUsernameById,
   fetchTransactions,
+  useVereinsfl,
+  isDemo,
+  showToast,
 }) {
   const authFetch = useAuth();
   const [isLoading, setIsLoading]     = useState(false);
@@ -301,6 +306,13 @@ export default function TransactionsView({
         tabs={[["buchungen", "Buchungen"], ["statistik", "Statistik"], ["abschluss", "Tagesabschluss"]]} />
 
       {tab === "abschluss" && <TagesabschlussView />}
+      {/* Administratoren haben beides unter Einstellungen */}
+      {tab === "abschluss" && !isDemo && sessionStorage.getItem("userRole") !== "Administrator" && (
+        <>
+          <ReportSettings sendOnly showToast={showToast} />
+          {useVereinsfl && <VereinsfliegerSync />}
+        </>
+      )}
 
       {tab === "statistik" && (
         <Card className="mb-6">

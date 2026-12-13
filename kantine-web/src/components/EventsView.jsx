@@ -16,7 +16,7 @@ import { apiError } from "./ui/list-helpers";
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
 const State = ({ closed }) => <Badge variant={closed ? "default" : "success"}>{closed ? "Beendet" : "Läuft"}</Badge>;
 
-export default function EventsView({ isAdministrator, showToast }) {
+export default function EventsView({ showToast }) {
   const authFetch = useAuth();
   const [events, setEvents] = useState(null);
   const [openId, setOpenId] = useState(null);
@@ -45,22 +45,22 @@ export default function EventsView({ isAdministrator, showToast }) {
   };
 
   if (openId) {
-    return <EventDetail id={openId} isAdministrator={isAdministrator} showToast={showToast} onBack={() => { setOpenId(null); load(); }} />;
+    return <EventDetail id={openId} showToast={showToast} onBack={() => { setOpenId(null); load(); }} />;
   }
 
   return (
     <>
       <PageHeader title="Feste" description="Eigene Preisliste je Veranstaltung. Helfer kassieren mit ihrem Handy."
-        actions={isAdministrator && (
+        actions={
           <Button onClick={() => setCreate({ name: "", source: "products", trackStock: false, busy: false })}>
             <Plus size={16} aria-hidden="true" /> Neue Veranstaltung
           </Button>
-        )} />
+        } />
       {events && !events.length && (
         <div className="empty-state">
           <PartyPopper size={42} aria-hidden="true" className="empty-state-icon" />
           <div className="empty-state-title">Noch keine Veranstaltung</div>
-          {isAdministrator && <div className="empty-state-hint">Lege eine an, zum Beispiel „Sommerfest“.</div>}
+          <div className="empty-state-hint">Lege eine an, zum Beispiel „Sommerfest“.</div>
         </div>
       )}
       <div className="flex flex-col gap-2">
@@ -108,7 +108,7 @@ export default function EventsView({ isAdministrator, showToast }) {
   );
 }
 
-function EventDetail({ id, isAdministrator, showToast, onBack }) {
+function EventDetail({ id, showToast, onBack }) {
   const authFetch = useAuth();
   const confirm = useConfirm();
   const [event, setEvent] = useState(null);
@@ -120,7 +120,7 @@ function EventDetail({ id, isAdministrator, showToast, onBack }) {
     const data = await res.json();
     setEvent(data);
     // Ohne Preisliste geht nichts, danach interessiert der Zugang für die Handys
-    setTab((t) => t || (!isAdministrator || data.closed || data.count ? "stats" : data.items.length ? "phones" : "prices"));
+    setTab((t) => t || (data.closed || data.count ? "stats" : data.items.length ? "phones" : "prices"));
   };
   useEffect(() => { load(); }, [id]);
 
@@ -156,22 +156,22 @@ function EventDetail({ id, isAdministrator, showToast, onBack }) {
   if (!event) return back;
 
   const tabs = [["stats", "Abrechnung"]];
-  if (isAdministrator) tabs.push(["prices", "Preisliste"]);
-  if (isAdministrator && !event.closed) tabs.push(["phones", "Handys verbinden"]);
+  tabs.push(["prices", "Preisliste"]);
+  if (!event.closed) tabs.push(["phones", "Handys verbinden"]);
   const active = tabs.some(([t]) => t === tab) ? tab : "stats";
 
   return (
     <>
       <div className="mb-3">{back}</div>
       <PageHeader title={event.name} description={event.closed ? `Beendet am ${day(event.closed)}` : "Läuft – Handys können kassieren."}
-        actions={isAdministrator && (
+        actions={
           <>
             {!event.count && <Button variant="ghost" size="sm" onClick={remove}>Löschen</Button>}
             {event.closed
               ? <Button variant="secondary" size="sm" onClick={() => post("reopen", "Öffnen fehlgeschlagen.")}>Wieder öffnen</Button>
               : <Button variant="secondary" size="sm" onClick={close}>Veranstaltung beenden</Button>}
           </>
-        )} />
+        } />
       <Tabs label="Bereiche der Veranstaltung" tabs={tabs} value={active} onChange={(t) => { setTab(t); if (t === "stats") load(); }} idPrefix="event" />
       {active === "stats" && <Stats event={event} showToast={showToast} />}
       {active === "prices" && <PriceList event={event} showToast={showToast} onSaved={load} />}

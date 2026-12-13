@@ -9,8 +9,8 @@ VereinsKantine ist eine Kasse für Vereinsheime: Mitglieder melden sich am Touch
 | Wer | Darf | Zugang |
 | --- | --- | --- |
 | Mitglied | Einkaufen, eigenes Guthaben und Verlauf sehen | Kasse: RFID-Karte oder PIN |
-| Verwalter | Dashboard, Transaktionen, Produkte, Kategorien, Zusatzmodule | Verwaltung: Benutzername und Passwort |
-| Administrator | Alles, zusätzlich Benutzer, Status und Einstellungen | Verwaltung: Benutzername und Passwort |
+| Verwalter | Das Tagesgeschäft: Dashboard, Transaktionen mit Storno, Mitglieder, Produkte, Kategorien, Zusatzmodule | Verwaltung: Benutzername und Passwort |
+| Administrator | Alles, zusätzlich Verwalter- und Administrator-Konten, Status und Einstellungen | Verwaltung: Benutzername und Passwort |
 | Gast | Kaufen zum Gastpreis, bar oder mit Karte | Kasse, falls Gästeverkauf eingeschaltet ist |
 
 | Adresse | Wofür |
@@ -85,7 +85,7 @@ Nach 3 Minuten ohne Eingabe meldet die Kasse automatisch ab.
 | Freigetränke | Kauft jemand einen Kasten, füllt das den Pool. Solange er gefüllt ist, sind passende Getränke mit **FREI** markiert. |
 | Verlauf ansehen | **Verlauf** zeigt deine letzten Transaktionen. |
 | PIN ändern | Im Menü **PIN ändern**: alten PIN, dann zweimal den neuen. |
-| Guthaben aufladen | **+ Aufladen** (wenn Kartenzahlung eingerichtet ist), Betrag wählen und den QR-Code mit dem Handy bezahlen. Sonst bucht es ein Administrator. |
+| Guthaben aufladen | **+ Aufladen** (wenn Kartenzahlung eingerichtet ist), Betrag wählen und den QR-Code mit dem Handy bezahlen. Sonst bucht es ein Verwalter. |
 | Türschloss | Beim Anmelden öffnet es, beim Abmelden schließt es. Verwalter und Administratoren können es dauerhaft öffnen. |
 
 ### 3.4 Mein Konto auf dem Handy
@@ -101,7 +101,7 @@ Nach 5 Minuten ohne Eingabe wird abgemeldet. Wer den PIN noch nicht festgelegt h
 
 | Funktion | So geht's |
 | --- | --- |
-| Falsche Buchung melden | Beim Eintrag **Stimmt nicht?** antippen und kurz beschreiben. Die Meldung steht im Dashboard, ein Administrator storniert oder lehnt ab. |
+| Falsche Buchung melden | Beim Eintrag **Stimmt nicht?** antippen und kurz beschreiben. Die Meldung steht im Dashboard, ein Verwalter storniert oder lehnt ab. |
 | Guthaben aufladen | **Aufladen**, Betrag wählen und auf der Seite von SumUp bezahlen. Nur mit eingerichteter Kartenzahlung und Guthaben-System. Das Handy braucht dafür Internet. |
 | PIN ändern | **PIN ändern**: alten PIN, dann zweimal den neuen. |
 
@@ -162,7 +162,7 @@ Kauft nun jemand den Kasten, sind so viele Getränke für alle kostenlos. Den Po
 
 ## 5 Mitglieder und Zugänge
 
-Mitglieder verwaltet nur ein Administrator unter **Benutzer**.
+Mitglieder verwalten Verwalter und Administratoren unter **Benutzer**. Verwalter- und Administrator-Konten sowie Rollen ändert nur ein Administrator.
 
 ![Benutzerliste](screenshot-admin-benutzer.png)
 
@@ -235,7 +235,7 @@ Gutscheine (z. B. für Schnupperflüge) werden am eigenen Terminal verkauft, ged
 2. Code eintippen, scannen oder den QR-Code mit dem Handy fotografieren.
 3. Ein Mitglied bestätigt mit PIN oder Chip.
 
-In der Verwaltung siehst du alle verkauften Gutscheine als offen, eingelöst oder abgelaufen. Administratoren können ein versehentliches Einlösen zurücknehmen.
+In der Verwaltung siehst du alle verkauften Gutscheine als offen, eingelöst oder abgelaufen. Ein versehentliches Einlösen lässt sich dort zurücknehmen.
 
 ## 8 Tankstelle
 
@@ -362,9 +362,9 @@ Nur Administratoren sehen **Einstellungen**. Änderungen mit Speichern-Knopf gel
 
 ### 11.1 E-Mails
 
-Unter **Einstellungen → E-Mail** richtest du das E-Mail-Konto des Vereins ein und prüfst es mit **Testmail**. Danach lassen sich einzeln einschalten: Warnung bei knappem Guthaben, monatlicher Kontoauszug an Mitglieder und ein Monatsbericht an den Vorstand.
+Unter **Einstellungen → E-Mail** richtest du das E-Mail-Konto des Vereins ein und prüfst es mit **Testmail**. Danach lassen sich einzeln einschalten: Warnung bei knappem Guthaben, monatlicher Kontoauszug an Mitglieder, eine Nachricht bei beanstandeten Buchungen und ein Monatsbericht an den Vorstand. Die Nachricht zu Beanstandungen geht an alle Verwalter mit E-Mail-Adresse, sonst an die Administratoren. Verwalter senden den Monatsbericht unter **Transaktionen → Tagesabschluss**; die Empfänger legt ein Administrator fest.
 
-**E-Mail-Vorlagen:** Direkt darunter änderst du Betreff und Text der Guthabenwarnung, des Kontoauszugs und der Gutschein-Mail. Platzhalter wie `{name}` fügst du per Knopfdruck ein, die Vorschau zeigt Beispieldaten, und eine Testmail geht an eine Adresse deiner Wahl. Mit **Mails mit Kopfzeile, Farbe und Logo gestalten** bekommen alle automatischen Mails ein gemeinsames Aussehen als HTML. Ohne diese Option bleiben sie reiner Text. Das Logo sollte ein PNG oder JPG sein. Dazu stellst du Schrift, Schriftgröße, Eckenradius und die Farbe der Karte ein, in der eingerückte Zeilen wie der Gutschein-Code hervorgehoben werden. Wer mehr will, schaltet den **Experten-Modus** ein und bearbeitet das HTML selbst. Platzhalter wie `{inhalt}` (der Text der Mail, Pflicht), `{kopf}` und `{fuss}` fügst du per Knopfdruck ein. Skripte und Formulare sind nicht erlaubt, und nicht jedes Mailprogramm zeigt jedes HTML richtig an. Teste die Mail deshalb mit einer Testmail. **Standard-HTML einfügen** stellt den Ausgangszustand wieder her.
+**E-Mail-Vorlagen:** Direkt darunter änderst du Betreff und Text der Guthabenwarnung, des Kontoauszugs, der Beanstandung und der Gutschein-Mail. Platzhalter wie `{name}` fügst du per Knopfdruck ein, die Vorschau zeigt Beispieldaten, und eine Testmail geht an eine Adresse deiner Wahl. Mit **Mails mit Kopfzeile, Farbe und Logo gestalten** bekommen alle automatischen Mails ein gemeinsames Aussehen als HTML. Ohne diese Option bleiben sie reiner Text. Das Logo sollte ein PNG oder JPG sein. Dazu stellst du Schrift, Schriftgröße, Eckenradius und die Farbe der Karte ein, in der eingerückte Zeilen wie der Gutschein-Code hervorgehoben werden. Wer mehr will, schaltet den **Experten-Modus** ein und bearbeitet das HTML selbst. Platzhalter wie `{inhalt}` (der Text der Mail, Pflicht), `{kopf}` und `{fuss}` fügst du per Knopfdruck ein. Skripte und Formulare sind nicht erlaubt, und nicht jedes Mailprogramm zeigt jedes HTML richtig an. Teste die Mail deshalb mit einer Testmail. **Standard-HTML einfügen** stellt den Ausgangszustand wieder her.
 
 ### 11.2 Backup
 
@@ -386,7 +386,7 @@ Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klick
 | Kasse fragt nach einem Kassen-Token | Token unter **Einstellungen → Geräte** kopieren und an der Kasse eingeben. |
 | „Unbekannte RFID“ | Die Karte ist niemandem zugeordnet. Unter **Benutzer** beim Mitglied einlesen. |
 | „Kasse für diesen Benutzer deaktiviert“ | Beim Mitglied **Kasse aktiv** einschalten. |
-| PIN vergessen | Administrator setzt den PIN unter **Benutzer** zurück. |
+| PIN vergessen | Verwalter setzt den PIN unter **Benutzer** zurück. |
 | Gast kann ein Produkt nicht kaufen | Beim Produkt einen **Gastpreis** setzen. |
 | Gastverkauf lässt sich nicht abschließen | In den Einstellungen eine Zahlungsart einschalten. |
 | Handy erreicht die Kantine nicht (Fest, Tankstelle) | Handy ins Vereins-WLAN. Hat sich die IP des Pi geändert, neuen QR-Code erzeugen. |

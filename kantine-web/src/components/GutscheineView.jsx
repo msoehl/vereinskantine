@@ -36,7 +36,7 @@ export default function GutscheineView({ isAdministrator, vereinsflieger, showTo
       <PageHeader title="Gutscheine" description="Gutscheine werden am Terminal verkauft."
         actions={<a href="/gutschein" target="_blank" rel="noreferrer" className="text-sm text-blue-600 dark:text-blue-400 underline">Verkaufs-Terminal öffnen</a>} />
       {tabs.length > 1 && <Tabs label="Bereiche der Gutscheine" tabs={tabs} value={tab} onChange={setTab} idPrefix="voucher" />}
-      {tab === "list" && <VoucherList isAdministrator={isAdministrator} vereinsflieger={vereinsflieger} showToast={showToast} />}
+      {tab === "list" && <VoucherList vereinsflieger={vereinsflieger} showToast={showToast} />}
       {tab === "vf" && <VereinsfliegerSettings showToast={showToast} />}
       {tab === "types" && <VoucherTypes showToast={showToast} />}
     </>
@@ -45,7 +45,7 @@ export default function GutscheineView({ isAdministrator, vereinsflieger, showTo
 
 /* ── Verkaufte Gutscheine ───────────────────────────────────────────── */
 
-function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
+function VoucherList({ vereinsflieger, showToast }) {
   const authFetch = useAuth();
   const confirm = useConfirm();
   const [vouchers, setVouchers] = useState(null);
@@ -191,7 +191,7 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
       description={`${open.length} offen · ${euro(open.reduce((s, v) => s + v.value, 0))} noch einzulösen`}
       actions={
         <>
-          {isAdministrator && pending > 0 && <Button variant="secondary" size="sm" disabled={busy} onClick={transfer}>{busy ? "Übertrage…" : `Offene übertragen (${pending})`}</Button>}
+          {pending > 0 && <Button variant="secondary" size="sm" disabled={busy} onClick={transfer}>{busy ? "Übertrage…" : `Offene übertragen (${pending})`}</Button>}
           <Button variant="secondary" size="sm" disabled={scanning} onClick={() => camera.current.click()}>
             <ScanQrCode size={16} aria-hidden="true" /> {scanning ? "Lese…" : "QR scannen"}
           </Button>
@@ -248,12 +248,12 @@ function VoucherList({ isAdministrator, vereinsflieger, showToast }) {
                   </div>
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                  {isAdministrator && vereinsflieger && v.vf_pending && <IconButton icon={Upload} label={`${v.code} nach Vereinsflieger übertragen`} disabled={busy} onClick={() => transferOne(v)} />}
+                  {vereinsflieger && v.vf_pending && <IconButton icon={Upload} label={`${v.code} nach Vereinsflieger übertragen`} disabled={busy} onClick={() => transferOne(v)} />}
                   {!v.redeemed_at && <IconButton icon={Check} label={`${v.code} einlösen`} onClick={() => redeem(v)} />}
-                  {v.redeemed_at && isAdministrator && <IconButton icon={Undo2} label={`Einlösen von ${v.code} zurücknehmen`} onClick={() => unredeem(v)} />}
+                  {v.redeemed_at && <IconButton icon={Undo2} label={`Einlösen von ${v.code} zurücknehmen`} onClick={() => unredeem(v)} />}
                   <IconButton icon={FileDown} label={`PDF von ${v.code} herunterladen`} onClick={() => download(v)} />
                   {mailReady && <IconButton icon={Mail} label={`${v.code} per E-Mail senden`} onClick={() => setMail({ voucher: v, to: v.email || v.recipient_email, busy: false, error: "" })} />}
-                  {isAdministrator && <IconButton icon={Trash2} label={`${v.code} löschen`} danger onClick={() => remove(v)} />}
+                  <IconButton icon={Trash2} label={`${v.code} löschen`} danger onClick={() => remove(v)} />
                 </td>
               </tr>
             ))}

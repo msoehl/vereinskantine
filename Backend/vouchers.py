@@ -609,7 +609,7 @@ def register(app, ctx) -> None:
         return [_out(v) for v in db.query(models.Voucher).order_by(models.Voucher.id.desc()).limit(1000).all()]
 
     @app.post("/vouchers/export-vereinsflieger")
-    def export_to_vereinsflieger(_: str = Depends(ctx.require_administrator)):
+    def export_to_vereinsflieger(_: str = Depends(ctx.require_admin)):
         """Alle noch nicht übertragenen Gutscheine und Statusänderungen nachholen."""
         if not export_enabled(manual=True):
             raise HTTPException(status_code=400, detail="Vereinsflieger ist nicht aktiviert")
@@ -617,7 +617,7 @@ def register(app, ctx) -> None:
 
     @app.post("/vouchers/{voucher_id}/export-vereinsflieger")
     def export_voucher_to_vereinsflieger(voucher_id: int, db: Session = Depends(get_db),
-                                         _: str = Depends(ctx.require_administrator)):
+                                         _: str = Depends(ctx.require_admin)):
         """Einen einzelnen Gutschein von Hand übertragen, auch wenn die automatische Übertragung aus ist."""
         if not export_enabled(manual=True):
             raise HTTPException(status_code=400, detail="Vereinsflieger ist nicht aktiviert")
@@ -699,7 +699,7 @@ def register(app, ctx) -> None:
 
     @app.post("/vouchers/{voucher_id}/unredeem")
     def unredeem(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
-                 user: str = Depends(ctx.require_administrator)):
+                 user: str = Depends(ctx.require_admin)):
         """Versehentliches Einlösen zurücknehmen. Vereinsflieger bekommt wieder den Status „aktiv“."""
         v = get_voucher(db, voucher_id)
         before = v.redeemed_by
@@ -717,7 +717,7 @@ def register(app, ctx) -> None:
 
     @app.delete("/vouchers/{voucher_id}")
     def delete_voucher(voucher_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
-                       user: str = Depends(ctx.require_administrator)):
+                       user: str = Depends(ctx.require_admin)):
         v = get_voucher(db, voucher_id)
         code, value, transferred = v.code, v.value, v.vf_status is not None
         db.delete(v)

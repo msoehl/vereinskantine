@@ -146,3 +146,24 @@ def test_aufladen_nur_eigene_und_genau_einmal(client, member, settings, monkeypa
         assert client.get(f"/konto-api/topup/{checkout}", headers=headers).json()["status"] == "PAID"
     assert statement(client, session).json()["balance"] == 15.0
     assert client.get("/konto-api/topup/fremd", headers=headers).status_code == 404
+
+
+def test_beanstandung_schickt_mail(client, admin, member, main, db, settings, monkeypatch):
+    import mailer
+    sent = []
+    monkeypatch.setattr(mailer, "is_configured", lambda: True)
+    monkeypatch.setattr(mailer, "send_text", lambda to, subject, body, club="": sent.append((to, subject, body)))
+    settings(notify_dispute=True)
+    db.add(main.models.User(username=f"Kassenwart {next(_names)}", role="Verwalter", admin_enabled=True,
+                            email="kasse@example.org"))
+    db.commit()
+    buy(client, admin, main, db, member)
+    session = login(client, member).json()["session"]
+    entry = statement(client, session).json()["entries"][0]
+    res = client.post("/konto-api/disputes", headers={**QR, "X-Konto-Session": session},
+                      json={"transaction_id": entry["id"], "reason": "War ich nicht"})
+    assert res.status_code == 200
+    [(to, subject, body)] = sent
+    assert to == ["kasse@example.org"]
+    assert member.username in subject
+    assert "War ich nicht" in body and "Schorle" in body

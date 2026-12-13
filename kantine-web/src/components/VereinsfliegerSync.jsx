@@ -18,6 +18,7 @@ export default function VereinsfliegerSync() {
   const [settings, setSettings] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { ok, text }
+  const isAdministrator = sessionStorage.getItem("userRole") === "Administrator";
 
   const load = async () => {
     const [q, s] = await Promise.all([authFetch("/vereinsflieger/queue"), fetch("/settings")]);
@@ -84,14 +85,17 @@ export default function VereinsfliegerSync() {
         {message && <span role="status" className={`text-sm ${message.ok ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{message.text}</span>}
       </div>
 
-      <ToggleSwitch checked={!!settings.vereinsflieger_stock_enabled} onChange={toggleStock}>
-        Lagerbestand aus Vereinsflieger übernehmen
-      </ToggleSwitch>
-      <p className="text-xs text-slate-400 mt-2 mb-0 max-w-xl">
-        Stündlich wird der Bestand aller Bestandsartikel geholt und der Bestand in der Kantine überschrieben.
-        {!settings.stock_enabled && " Damit er angezeigt wird, schalte unter Funktionen den Lagerbestand ein."}
-        {" "}Gästeverkäufe zählen in Vereinsflieger nur, wenn das Gästekonto eine Mitgliedsnummer hat.
-      </p>
+      {/* Einstellen darf das nur ein Administrator */}
+      {isAdministrator && <>
+        <ToggleSwitch checked={!!settings.vereinsflieger_stock_enabled} onChange={toggleStock}>
+          Lagerbestand aus Vereinsflieger übernehmen
+        </ToggleSwitch>
+        <p className="text-xs text-slate-400 mt-2 mb-0 max-w-xl">
+          Stündlich wird der Bestand aller Bestandsartikel geholt und der Bestand in der Kantine überschrieben.
+          {!settings.stock_enabled && " Damit er angezeigt wird, schalte unter Funktionen den Lagerbestand ein."}
+          {" "}Gästeverkäufe zählen in Vereinsflieger nur, wenn das Gästekonto eine Mitgliedsnummer hat.
+        </p>
+      </>}
     </SectionCard>
   );
 }
