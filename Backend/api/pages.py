@@ -58,7 +58,7 @@ async def serve_logo():
 async def serve_manifest():
     return FileResponse(os.path.join(web_path, "manifest.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
 
-_PHONE_MANIFESTS = {"/tanken": "/manifest-tanken.webmanifest", "/fest": "/manifest-fest.webmanifest"}
+_PHONE_MANIFESTS = {"/tanken": "/manifest-tanken.webmanifest", "/fest": "/manifest-fest.webmanifest", "/konto": "/manifest-konto.webmanifest"}
 
 @router.get("/manifest-tanken.webmanifest")
 async def serve_manifest_tanken():
@@ -68,9 +68,13 @@ async def serve_manifest_tanken():
 async def serve_manifest_fest():
     return FileResponse(os.path.join(web_path, "manifest-fest.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
 
+@router.get("/manifest-konto.webmanifest")
+async def serve_manifest_konto():
+    return FileResponse(os.path.join(web_path, "manifest-konto.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
 @router.get("/icon-{page}-{size}.png")
 async def serve_phone_icon(page: str, size: int):
-    if page not in ("fest", "tanken") or size not in (180, 512):
+    if page not in ("fest", "tanken", "konto") or size not in (180, 512):
         raise HTTPException(status_code=404, detail="Not found")
     return FileResponse(os.path.join(web_path, f"icon-{page}-{size}.png"), media_type="image/png")
 

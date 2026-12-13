@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Fuel, QrCode } from "lucide-react";
 import { readMeter } from "../lib/meterOcr";
 import QrScan from "./QrScan";
-import { AircraftPicker, Flash, Message, PinDialog, S, T, btn, euro } from "./terminal/common";
+import { AircraftPicker, CARD, FIELD, Flash, LINE2, LOGO, Message, PhoneHeader, PinDialog, S, T, btn, euro } from "./terminal/common";
 
 const TOKEN_KEY = "tankToken";
 const PILOT_KEY = "tankPilot";
@@ -25,17 +25,11 @@ function stored(key) {
 }
 
 const EMPTY = { fuel: "", liters: "", counter: "", price: "" };
-/* Handy-Darstellung: größere Felder mit sichtbarem Rand, Karten mit feiner Linie, Auswahlknöpfe mit klarem Unterschied */
-const LINE2 = "#475569";
-const FIELD = { ...S.input, height: 56, borderRadius: 12, background: "#0b1220", border: `1px solid ${LINE2}`, fontSize: 18 };
 const BIG_INPUT = { ...FIELD, height: 68, fontSize: 30, fontWeight: 700, paddingRight: 44 };
-const CARD = { ...S.card, borderRadius: 16, padding: 18, marginBottom: 14, border: "1px solid #2b3a52" };
 const choice = (active, color = T.blue) => ({
   ...btn(active, color), minHeight: 54, borderRadius: 12, fontSize: 17,
   border: `2px solid ${active ? color : LINE2}`, background: active ? color : "#273449",
 });
-const LOGO = { width: 72, height: 72, borderRadius: 20, background: `linear-gradient(135deg, #3b82f6, #1e40af)`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" };
-
 function Unit({ children: unit, ...rest }) {
   return <span style={{ position: "absolute", right: 14, top: 0, bottom: 0, display: "flex", alignItems: "center", color: T.muted, fontSize: 18, pointerEvents: "none" }} {...rest}>{unit}</span>;
 }
@@ -253,13 +247,7 @@ export default function TankPhoneView() {
     <div style={S.page}>
       <div style={{ ...S.inner, maxWidth: 480 }}>
         <Flash flash={flash} onClose={() => setFlash(null)} />
-        <header style={{ position: "sticky", top: 0, zIndex: 10, display: "flex", alignItems: "center", gap: 12, margin: "0 -12px 14px", padding: "max(8px, env(safe-area-inset-top)) 16px 10px", background: T.bg, borderBottom: "1px solid #1e293b" }}>
-          <div style={{ ...LOGO, width: 46, height: 46, borderRadius: 14 }} aria-hidden="true"><Fuel size={26} /></div>
-          <div style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: 22, lineHeight: 1.1 }}>Tanken</h1>
-            {data.club && <div style={{ color: T.muted, fontSize: 14, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{data.club}</div>}
-          </div>
-        </header>
+        <PhoneHeader icon={<Fuel size={26} />} title="Tanken" club={data.club} />
 
         <section style={CARD}>
           <h2 style={S.h}>Flugzeug</h2>

@@ -5,6 +5,7 @@ import { MailSettings, MemberMailSettings, ReportSettings } from "./EmailSetting
 import MailTemplates from "./MailTemplates";
 import VereinsfliegerSync from "./VereinsfliegerSync";
 import BackupSettings from "./BackupSettings";
+import MemberPhoneAccess from "./MemberPhoneAccess";
 import { Button } from "./ui/button";
 import { Modal, ModalBody } from "./ui/modal";
 import { PageHeader } from "./ui/page-header";
@@ -569,6 +570,8 @@ export default function SettingsView({
           </ToggleSwitch>
         </div>
       </SectionCard>
+
+      <MemberPhoneAccess showToast={showToast} />
 
       {/* ── Gästeverkauf: Zahlungsarten ── */}
       {(useGuest || (voucherEnabled && sumupEnabled)) && (

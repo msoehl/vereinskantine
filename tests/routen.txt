@@ -6,6 +6,7 @@ DELETE /fuel-phone administrator
 DELETE /fuel-receipts/{receipt_id} administrator
 DELETE /mail-design/logo administrator
 DELETE /mail-templates/{key} administrator
+DELETE /member-phone administrator
 DELETE /products/{product_id} admin
 DELETE /products/{product_id}/image admin
 DELETE /transactions/{transaction_id} administrator
@@ -49,14 +50,18 @@ GET /icon-512.png offen
 GET /icon-{page}-{size}.png offen
 GET /kasse-token-local offen
 GET /kasse/reload-signal offen
+GET /konto-api/members offen
+GET /konto-api/statement offen
 GET /leaderboard offen
 GET /logo-icon.svg offen
 GET /logs admin
 GET /logs/backend administrator
 GET /mail-templates administrator
 GET /manifest-fest.webmanifest offen
+GET /manifest-konto.webmanifest offen
 GET /manifest-tanken.webmanifest offen
 GET /manifest.webmanifest offen
+GET /member-phone administrator
 GET /products offen
 GET /report administrator
 GET /rfid/capture-poll admin
@@ -135,6 +140,8 @@ POST /kasse/reload administrator
 POST /kasse/reset-pin admin
 POST /kasse/set-pin kasse_or_admin
 POST /kasse/verify-pin kasse_or_admin
+POST /konto-api/login offen
+POST /konto-api/logout offen
 POST /lock/close kasse_or_admin
 POST /lock/open kasse_or_admin
 POST /login offen
@@ -142,6 +149,7 @@ POST /logout offen
 POST /mail-design/logo administrator
 POST /mail-templates/{key}/preview administrator
 POST /mail-templates/{key}/test administrator
+POST /member-phone administrator
 POST /products admin
 POST /products/reorder admin
 POST /products/{product_id}/image admin

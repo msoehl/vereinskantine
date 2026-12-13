@@ -1,0 +1,13 @@
+{
+  "name": "Mein Konto",
+  "short_name": "Konto",
+  "start_url": "/konto",
+  "scope": "/konto",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icon-konto-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-konto-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

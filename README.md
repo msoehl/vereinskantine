@@ -22,6 +22,7 @@ Bedienung und Verwaltung beschreibt das [Handbuch](docs/HANDBUCH.md). In der Sof
 - Gastverkauf mit Barzahlung oder Kartenzahlung (SumUp)
 - Mehrere Terminals, synchronisiert per WebSocket
 - Dunkles und helles Design
+- Guthaben und Verlauf auf dem eigenen Handy (optional)
 
 **Verwaltung**
 

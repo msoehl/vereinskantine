@@ -147,7 +147,7 @@ def complete_setup(data: dict, db: Session = Depends(get_db)):
     return {"status": "ok", "local_ip": local_ip}
 
 # Geheimnisse aus settings.json, die GET /settings nie ausliefert
-_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", "fuel_phone_token", *report.SECRET_SETTINGS, *backup.SECRET_SETTINGS,
+_SECRET_SETTINGS_KEYS = ("kasse_tokens_extra", "fuel_phone_token", "member_phone_token", *report.SECRET_SETTINGS, *backup.SECRET_SETTINGS,
                          *notify.SECRET_SETTINGS, *mailtemplates.SECRET_SETTINGS)
 
 @router.get("/settings")

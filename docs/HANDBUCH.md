@@ -17,6 +17,7 @@ VereinsKantine ist eine Kasse für Vereinsheime: Mitglieder melden sich am Touch
 | --- | --- |
 | `http://<IP-des-Pi>:8000/` | Verwaltung |
 | `http://<IP-des-Pi>:8000/kasse` | Kasse |
+| `http://<IP-des-Pi>:8000/konto` | Guthaben und Verlauf auf dem eigenen Handy |
 | `http://<IP-des-Pi>:8000/tank` | Terminal an der Tankstelle (Zusatzmodul) |
 | `http://<IP-des-Pi>:8000/gutschein` | Gutschein-Terminal (Zusatzmodul) |
 
@@ -87,7 +88,18 @@ Nach 3 Minuten ohne Eingabe meldet die Kasse automatisch ab.
 | Guthaben aufladen | **+ Aufladen** (wenn Kartenzahlung eingerichtet ist), Betrag wählen und den QR-Code mit dem Handy bezahlen. Sonst bucht es ein Administrator. |
 | Türschloss | Beim Anmelden öffnet es, beim Abmelden schließt es. Verwalter und Administratoren können es dauerhaft öffnen. |
 
-### 3.4 Gastverkauf
+### 3.4 Mein Konto auf dem Handy
+
+Mitglieder sehen ihr Guthaben und ihre Buchungen je Monat auf dem eigenen Handy. Ändern können sie dort nichts.
+
+Einmalig: Unter **Einstellungen → Kasse → Handy-Ansicht für Mitglieder** den QR-Code erzeugen, **Aushang drucken** und im Vereinsheim aufhängen.
+
+1. Ins Vereins-WLAN einwählen und den QR-Code scannen.
+2. Den eigenen Namen suchen und den Kassen-PIN eingeben.
+
+Nach 5 Minuten ohne Eingabe wird abgemeldet. Wer den PIN noch nicht festgelegt hat, macht das zuerst an der Kasse.
+
+### 3.5 Gastverkauf
 
 1. Auf dem Startbildschirm **Gästeverkauf** antippen.
 2. Produkte wählen. Gäste sehen nur den Gastpreis.

@@ -35,6 +35,27 @@ export const btn = (active, color = T.blue) => ({
   background: active ? color : T.bg, color: T.text, fontSize: 16, fontWeight: 600, cursor: "pointer",
 });
 
+/* ── Handy-Seiten (/tanken, /konto) ─────────────────────────────────── */
+
+/* Größere Felder mit sichtbarem Rand, Karten mit feiner Linie */
+export const LINE2 = "#475569";
+export const FIELD = { ...S.input, height: 56, borderRadius: 12, background: "#0b1220", border: `1px solid ${LINE2}`, fontSize: 18 };
+export const CARD = { ...S.card, borderRadius: 16, padding: 18, marginBottom: 14, border: "1px solid #2b3a52" };
+export const LOGO = { width: 72, height: 72, borderRadius: 20, background: "linear-gradient(135deg, #3b82f6, #1e40af)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" };
+
+export function PhoneHeader({ icon, title, club, children }) {
+  return (
+    <header style={{ position: "sticky", top: 0, zIndex: 10, display: "flex", alignItems: "center", gap: 12, margin: "0 -12px 14px", padding: "max(8px, env(safe-area-inset-top)) 16px 10px", background: T.bg, borderBottom: "1px solid #1e293b" }}>
+      <div style={{ ...LOGO, width: 46, height: 46, borderRadius: 14, flexShrink: 0 }} aria-hidden="true">{icon}</div>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <h1 style={{ margin: 0, fontSize: 22, lineHeight: 1.1 }}>{title}</h1>
+        {club && <div style={{ color: T.muted, fontSize: 14, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{club}</div>}
+      </div>
+      {children}
+    </header>
+  );
+}
+
 /* ── Kassen-Token ───────────────────────────────────────────────────── */
 
 export function useKasseToken() {

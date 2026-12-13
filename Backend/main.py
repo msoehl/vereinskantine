@@ -53,7 +53,7 @@ from api.sessions import (
     _save_sessions,
 )
 from api.users import _BALANCE_LOG_RE, get_kontoauszug
-from api import auth, config, kasse, pages, payments, products, realtime, sessions, system, transactions, users
+from api import auth, config, kasse, member_phone, pages, payments, products, realtime, sessions, system, transactions, users
 
 
 @asynccontextmanager
@@ -262,7 +262,7 @@ os.makedirs(PRODUCT_IMAGES_DIR, exist_ok=True)
 app.mount("/product-images", StaticFiles(directory=PRODUCT_IMAGES_DIR), name="product-images")
 
 # Reihenfolge ist unkritisch, solange der SPA-Fallback ganz unten in dieser Datei bleibt
-for _module in (realtime, pages, system, kasse, products, users, auth, transactions, payments, config):
+for _module in (realtime, pages, system, kasse, products, users, auth, transactions, payments, config, member_phone):
     app.include_router(_module.router)
 
 _feature_context = SimpleNamespace(
@@ -322,7 +322,7 @@ async def serve_spa(full_path: str):
             with open(index_path, encoding="utf-8") as f:
                 html = f.read().replace('href="/manifest.webmanifest"', f'href="{manifest}"')
             html = html.replace('href="/apple-touch-icon.png"', f'href="/icon-{full_path.strip("/")}-180.png"')
-            html = html.replace('name="apple-mobile-web-app-title" content="Kantine"', f'name="apple-mobile-web-app-title" content="{"Fest" if manifest.endswith("fest.webmanifest") else "Tanken"}"')
+            html = html.replace('name="apple-mobile-web-app-title" content="Kantine"', f'name="apple-mobile-web-app-title" content="{full_path.strip("/").capitalize()}"')
             # "black" statt "black-translucent": Die Seite beginnt unter der Statusleiste und läuft nicht darunter
             html = html.replace('name="apple-mobile-web-app-status-bar-style" content="black-translucent"', 'name="apple-mobile-web-app-status-bar-style" content="black"')
             return HTMLResponse(html, headers=_INDEX_HEADERS)
