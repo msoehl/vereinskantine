@@ -1,0 +1,123 @@
+"""Ausgelieferte Seiten, Manifeste, Icons und Vereinslogo."""
+import os
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from typing import Optional
+from api.core import web_path
+from api.sessions import _require_administrator
+
+router = APIRouter()
+
+
+# index.html nie ungeprüft aus dem Browser-Cache nehmen – sonst lädt der Kiosk nach Updates das alte JS-Bundle
+# (die Assets selbst haben Content-Hashes und dürfen gecacht werden)
+_INDEX_HEADERS = {"Cache-Control": "no-cache"}
+
+# index.html für /
+@router.get("/")
+async def serve_index():
+    return FileResponse(os.path.join(web_path, "index.html"), headers=_INDEX_HEADERS)
+
+# Vereinslogo liegt außerhalb von frontend/ – das wird bei jedem Update/Build überschrieben
+BRANDING_DIR = "branding"
+
+_LOGO_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+
+# Ein SVG kann Skripte enthalten, die beim direkten Aufruf im Namen der Kantine liefen. Die Sandbox
+# verhindert das auch dann, wenn die Prüfung beim Hochladen etwas übersieht.
+_LOGO_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox",
+    "X-Content-Type-Options": "nosniff",
+}
+
+def _custom_logo_path() -> Optional[str]:
+    for ext in _LOGO_TYPES:
+        path = os.path.join(BRANDING_DIR, f"logo{ext}")
+        if os.path.exists(path):
+            return path
+    return None
+
+def _logo_response():
+    custom = _custom_logo_path()
+    if custom:
+        media_type = _LOGO_TYPES[os.path.splitext(custom)[1]]
+        # no-cache: ein neu hochgeladenes Logo soll ohne Browser-Cache-Leeren erscheinen
+        return FileResponse(custom, media_type=media_type, headers=_LOGO_HEADERS)
+    logo_path = os.path.join(web_path, "logo-icon.svg")
+    if os.path.exists(logo_path):
+        return FileResponse(logo_path, media_type="image/svg+xml")
+    return FileResponse(os.path.join(web_path, "assets", "logo-icon.svg"), media_type="image/svg+xml")
+
+@router.get("/logo-icon.svg")
+async def serve_logo():
+    return _logo_response()
+
+# PWA: "Zum Home-Bildschirm" startet die Kasse im Vollbild (z.B. iPad als Kiosk)
+@router.get("/manifest.webmanifest")
+async def serve_manifest():
+    return FileResponse(os.path.join(web_path, "manifest.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
+_PHONE_MANIFESTS = {"/tanken": "/manifest-tanken.webmanifest", "/fest": "/manifest-fest.webmanifest"}
+
+@router.get("/manifest-tanken.webmanifest")
+async def serve_manifest_tanken():
+    return FileResponse(os.path.join(web_path, "manifest-tanken.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
+@router.get("/manifest-fest.webmanifest")
+async def serve_manifest_fest():
+    return FileResponse(os.path.join(web_path, "manifest-fest.webmanifest"), media_type="application/manifest+json", headers=_INDEX_HEADERS)
+
+@router.get("/icon-{page}-{size}.png")
+async def serve_phone_icon(page: str, size: int):
+    if page not in ("fest", "tanken") or size not in (180, 512):
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(os.path.join(web_path, f"icon-{page}-{size}.png"), media_type="image/png")
+
+@router.get("/apple-touch-icon.png")
+async def serve_apple_touch_icon():
+    return FileResponse(os.path.join(web_path, "apple-touch-icon.png"), media_type="image/png")
+
+@router.get("/icon-512.png")
+async def serve_icon_512():
+    return FileResponse(os.path.join(web_path, "icon-512.png"), media_type="image/png")
+
+@router.get("/favicon.svg")
+async def serve_favicon():
+    return _logo_response()
+
+@router.get("/favicon.ico")
+async def serve_favicon_ico():
+    ico_path = os.path.join(web_path, "favicon.ico")
+    if os.path.exists(ico_path):
+        return FileResponse(ico_path, media_type="image/x-icon")
+    return _logo_response()
+
+@router.post("/admin/logo")
+async def upload_logo(file: UploadFile = File(...), _: str = Depends(_require_administrator)):
+    import re as _re
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in _LOGO_TYPES:
+        raise HTTPException(status_code=400, detail="Nur SVG, PNG und JPG erlaubt.")
+    contents = await file.read()
+    if len(contents) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Datei zu groß (max. 25 MB).")
+    if ext == ".svg":
+        svg_text = contents.decode("utf-8", errors="ignore").lower()
+        if _re.search(r"<([\w.-]+:)?(script|foreignobject)|javascript:|\son[a-z]+\s*=", svg_text):
+            raise HTTPException(status_code=400, detail="SVG enthält unzulässige Inhalte.")
+    else:
+        try:
+            from PIL import Image
+            import io as _io
+            Image.open(_io.BytesIO(contents)).verify()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Ungültige oder beschädigte Bilddatei.")
+    os.makedirs(BRANDING_DIR, exist_ok=True)
+    for old_ext in _LOGO_TYPES:  # Logo in anderem Format ersetzen
+        old_path = os.path.join(BRANDING_DIR, f"logo{old_ext}")
+        if old_ext != ext and os.path.exists(old_path):
+            os.remove(old_path)
+    with open(os.path.join(BRANDING_DIR, f"logo{ext}"), "wb") as f:
+        f.write(contents)
+    return {"status": "ok"}

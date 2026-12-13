@@ -17,6 +17,7 @@ def app_dir(tmp_path_factory):
     for f in [*BACKEND.glob("*.py"), *BACKEND.glob("*.json")]:
         if f.name != "settings.json":
             shutil.copy(f, target / f.name)
+    shutil.copytree(BACKEND / "api", target / "api", ignore=shutil.ignore_patterns("__pycache__"))
     (target / "frontend" / "assets").mkdir(parents=True)
     (target / "frontend" / "index.html").write_text("<html></html>", encoding="utf-8")
     old = os.getcwd()
@@ -41,13 +42,14 @@ def client(main):
 @pytest.fixture
 def settings(main):
     """Setzt Einstellungen für einen Test und stellt danach den alten Stand her."""
-    before = main._read_settings()
+    from api import core
+    before = core._read_settings()
 
     def apply(**values):
-        main._write_settings({**main._read_settings(), **values})
+        core._write_settings({**core._read_settings(), **values})
 
     yield apply
-    main._write_settings(before)
+    core._write_settings(before)
 
 
 @pytest.fixture
@@ -59,6 +61,7 @@ def db(main):
 
 @pytest.fixture
 def admin(main):
+    from api import sessions
     token = "test-admin-token"
-    main._active_sessions[main._session_key(token)] = {"username": "admin", "role": "Administrator", "last_seen": time.time()}
+    sessions._active_sessions[sessions._session_key(token)] = {"username": "admin", "role": "Administrator", "last_seen": time.time()}
     return {"Authorization": f"Bearer {token}"}

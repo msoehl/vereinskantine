@@ -4,6 +4,9 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from passlib.context import CryptContext
+
+pwd_context = CryptContext(schemes=["pbkdf2_sha256"])
 
 _names = itertools.count()
 
@@ -57,7 +60,7 @@ def test_storno_blaeht_den_bestand_nicht_auf(client, admin, db, member, product)
 
 
 def test_pin_sperre_gilt_fuer_jede_schreibweise_der_id(client, admin, main, member):
-    user = member(kassen_pin=main.pwd_context.hash("1234"))
+    user = member(kassen_pin=pwd_context.hash("1234"))
     spellings = [user.id, str(user.id), f"0{user.id}", f" {user.id}", f"00{user.id}"]
     for spelling in spellings:
         res = client.post("/kasse/verify-pin", headers=admin, json={"user_id": spelling, "pin": "0000"})
@@ -68,7 +71,7 @@ def test_pin_sperre_gilt_fuer_jede_schreibweise_der_id(client, admin, main, memb
 
 def test_handys_bekommen_verschiedene_belegnummern(client, main, settings, member):
     settings(fuel_enabled=True, fuel_phone_token="t", fuel_types=[{"name": "MoGas", "last_receipt_no": "100", "price_foreign": 2.0}])
-    user = member(kassen_pin=main.pwd_context.hash("1234"))
+    user = member(kassen_pin=pwd_context.hash("1234"))
     numbers = []
     for reg in ("D-AAAA", "D-BBBB"):
         res = client.post("/tank-api/receipts", headers={"X-Fuel-Token": "t"}, json={
@@ -80,7 +83,7 @@ def test_handys_bekommen_verschiedene_belegnummern(client, main, settings, membe
 
 def test_gleichzeitiges_tanken_vergibt_keine_nummer_doppelt(client, main, settings, member):
     settings(fuel_enabled=True, fuel_phone_token="t", fuel_types=[{"name": "Jet", "last_receipt_no": "200", "price_foreign": 2.0}])
-    users = [member(kassen_pin=main.pwd_context.hash("1234")) for _ in range(4)]
+    users = [member(kassen_pin=pwd_context.hash("1234")) for _ in range(4)]
     bodies = [{"registration": f"D-E{i}", "fuel_type": "Jet", "liters": 10, "pilot_user_id": u.id, "pilot_pin": "1234"}
               for i, u in enumerate(users)]
     with ThreadPoolExecutor(max_workers=4) as pool:

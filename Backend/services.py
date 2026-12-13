@@ -108,7 +108,8 @@ def _validate_transaction(trans: schemas.TransactionIn, db_user: Optional[User],
         use_guest_price = is_guest and product.guest_price is not None and (not member_price or guest_only)
         expected = product.guest_price if use_guest_price else product.price
         is_free = item.price == 0 and product.is_freedrink and not is_guest
-        if not is_free and abs(item.price - float(expected or 0)) > 0.005:
+        # Nur Rundungsrauschen zulassen: eine Toleranz je Stück summiert sich bei großen Mengen
+        if not is_free and (item.price < 0 or abs(item.price - float(expected or 0)) > 1e-6):
             raise ValueError(f"Preis für „{product.name}“ hat sich geändert – bitte Warenkorb neu zusammenstellen")
         computed += item.price * item.amount
     if abs(computed - trans.total) > 0.01:
