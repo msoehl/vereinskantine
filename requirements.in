@@ -1,0 +1,14 @@
+# Direkte Abhängigkeiten. requirements.txt mit festen Versionen entsteht daraus:
+#   uv pip compile --universal --python-version 3.11 requirements.in -o requirements.txt
+# Vorhandene Versionen bleiben dabei erhalten; zum Anheben --upgrade anhängen.
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic>=2.0
+python-dotenv
+requests
+passlib
+python-multipart
+qrcode[pil]
+Pillow
+openpyxl>=3.1

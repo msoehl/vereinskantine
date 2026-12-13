@@ -17,7 +17,10 @@ def _guard(route):
 
 def _routen(routes):
     for route in routes:
-        if hasattr(route, "dependant") and hasattr(route, "methods"):
+        # Neuere FastAPI-Versionen hängen eingebundene Router als eigenes Objekt ein
+        if hasattr(route, "original_router"):
+            yield from _routen(route.original_router.routes)
+        elif hasattr(route, "dependant") and hasattr(route, "methods"):
             yield from (f"{method} {route.path} {_guard(route)}" for method in route.methods)
 
 
