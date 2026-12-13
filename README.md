@@ -1,6 +1,6 @@
 # VereinsKantine
 
-Kassensystem für Vereinsheime und Kantinen, gebaut für den Raspberry Pi. Mitglieder melden sich per RFID-Karte, PIN oder QR-Code an und kaufen auf Guthaben. Verwaltet wird alles im Browser. Die Oberfläche ist deutsch.
+Kassensystem für Vereinsheime und Kantinen, gebaut für den Raspberry Pi. Mitglieder melden sich per RFID-Karte oder PIN an und kaufen auf Guthaben. Verwaltet wird alles im Browser. Die Oberfläche ist deutsch.
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg?style=flat-square)](LICENSE)
 
@@ -45,7 +45,7 @@ Bedienung und Verwaltung beschreibt das [Handbuch](docs/HANDBUCH.md). In der Sof
 <p align="center">
   <img src="docs/screenshot-kasse-login.png" alt="Kassen-Login" width="75%"/>
 </p>
-<p align="center"><em>Mitglieder melden sich per RFID-Karte, PIN oder QR-Code an – direkt am Touchscreen</em></p>
+<p align="center"><em>Mitglieder melden sich per RFID-Karte oder PIN an – direkt am Touchscreen</em></p>
 
 <p align="center">
   <img src="docs/screenshot-kasse-produkte.png" alt="Kassen-UI" width="90%"/>
