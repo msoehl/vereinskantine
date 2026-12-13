@@ -6,6 +6,7 @@ import { formatEuro } from "../lib/money";
 import { Button } from "./ui/button";
 import { useConfirm } from "./ui/confirm";
 import { SectionCard } from "./ui/section-card";
+import { useLive } from "../lib/live";
 
 export default function DisputesCard() {
   const authFetch = useAuth();
@@ -19,6 +20,7 @@ export default function DisputesCard() {
       if (res.ok) setDisputes(await res.json());
     } catch {}
   };
+  useLive(load);
   useEffect(() => {
     load();
     const timer = setInterval(load, 30_000);

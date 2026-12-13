@@ -12,6 +12,7 @@ import { FieldLabel } from "./ui/field";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { useConfirm } from "./ui/confirm";
 import { apiError } from "./ui/list-helpers";
+import { useLive } from "../lib/live";
 
 const day = (ts) => new Date(ts).toLocaleDateString("de-DE");
 const State = ({ closed }) => <Badge variant={closed ? "default" : "success"}>{closed ? "Beendet" : "Läuft"}</Badge>;
@@ -28,6 +29,7 @@ export default function EventsView({ showToast }) {
     else showToast(await apiError(res, "Veranstaltungen konnten nicht geladen werden."), "error");
   };
   useEffect(() => { load(); }, []);
+  useLive(load);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -123,6 +125,7 @@ function EventDetail({ id, showToast, onBack }) {
     setTab((t) => t || (data.closed || data.count ? "stats" : data.items.length ? "phones" : "prices"));
   };
   useEffect(() => { load(); }, [id]);
+  useLive(load);
 
   // Während das Fest läuft, die Zahlen aktuell halten
   useEffect(() => {

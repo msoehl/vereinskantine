@@ -14,6 +14,7 @@ import { PageHeader } from "./ui/page-header";
 import SalesOverview, { salesMonths } from "./SalesOverview";
 import DisputesCard from "./DisputesCard";
 import { cn } from "@/lib/utils";
+import { useLive } from "../lib/live";
 
 const ONLINE_THRESHOLD_MS = 90_000;
 const isOnline   = (t) => t && Date.now() - new Date(t).getTime() < ONLINE_THRESHOLD_MS;
@@ -123,6 +124,7 @@ export default function DashboardView() {
     } catch {}
   };
 
+  useLive(() => refresh());
   useEffect(() => {
     refresh();
     const dataInt  = setInterval(refresh, 30_000);

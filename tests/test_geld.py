@@ -227,3 +227,16 @@ def test_jugendschutz_sperrt_den_verkauf(client, admin, main, db):
             "items": [{"product_id": bier["id"], "product_name": "Bier-Test", "price": 2.0}]}
     res = client.post("/transaction", headers=admin, json=cart)
     assert res.status_code == 400 and "ab 16" in res.json()["detail"]
+
+
+def test_aenderungen_werden_gemeldet_lesen_nicht(client, admin, main, monkeypatch):
+    from api import realtime
+
+    sent = []
+    monkeypatch.setattr(realtime.manager, "broadcast_sync", sent.append)
+    client.post("/users", headers=admin, json={"username": "Live Test"})
+    assert "data_changed" in sent
+    sent.clear()
+    for path in ("/users", "/products", "/transactions", "/categories", "/disputes"):
+        assert client.get(path, headers=admin).status_code == 200
+    assert "data_changed" not in sent

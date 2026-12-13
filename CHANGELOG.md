@@ -6,6 +6,7 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ### Neu
 
+- Die Verwaltung aktualisiert sich von selbst, zum Beispiel wenn am Terminal ein Gutschein verkauft wird.
 - **Jugendschutz:** Produkte bekommen eine Altersgrenze (16 oder 18). Die Kasse prüft sie bei Mitgliedern mit Geburtsdatum, Gäste bestätigen ihr Alter selbst, bei Festen sehen Helfer einen Hinweis.
 
 ### Geändert

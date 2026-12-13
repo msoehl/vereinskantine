@@ -7,6 +7,7 @@ import { FieldLabel } from "./ui/field";
 import { useConfirm } from "./ui/confirm";
 import { IconButton } from "./ui/icon-button";
 import { GripVertical, Pencil, Tag, Trash2 } from "lucide-react";
+import { useLive } from "../lib/live";
 
 export default function CategoriesView() {
   const authFetch = useAuth();
@@ -28,6 +29,7 @@ export default function CategoriesView() {
   };
 
   useEffect(() => { fetchCategories(); }, []);
+  useLive(fetchCategories);
 
   const addCategory = async () => {
     setError("");

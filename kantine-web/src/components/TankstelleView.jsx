@@ -12,6 +12,7 @@ import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { useConfirm } from "./ui/confirm";
 import ToggleSwitch from "./ToggleSwitch";
 import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
+import { useLive } from "../lib/live";
 
 const CUSTOMER = { club: "Verein", private: "Privat", foreign: "Fremd" };
 const CUSTOMER_BADGE = { club: "blue", private: "warning", foreign: "default" };
@@ -142,6 +143,7 @@ function Receipts({ config, vereinsflieger, showToast }) {
     else showToast(await apiError(res, "Belege konnten nicht geladen werden."), "error");
   };
   useEffect(() => { setReceipts(null); setPage(1); load(); }, [month]);
+  useLive(load);
 
   const all = receipts || [];
   const fuelNames = [...new Set([...(config?.fuel_types || []).map((t) => t.name), ...all.map((r) => r.fuel_type)])].filter(Boolean);
@@ -316,6 +318,7 @@ function Aircraft({ fuelTypes, showToast }) {
     const res = await authFetch("/aircraft");
     if (res.ok) setList(await res.json());
   };
+  useLive(load);
   useEffect(() => { load(); }, []);
 
   const open = (a) => { setError(""); setEdit(a ? { ...a, tank_capacity: a.tank_capacity ?? "" } : { ...EMPTY_AIRCRAFT }); };

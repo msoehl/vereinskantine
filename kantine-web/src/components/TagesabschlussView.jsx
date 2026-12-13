@@ -4,6 +4,7 @@ import { Card } from "./ui/card";
 import { SectionHeader } from "./ui/section-card";
 import { Button } from "./ui/button";
 import { useAuth } from "../AuthContext";
+import { useLive } from "../lib/live";
 
 function todayStr() {
   const now = new Date();
@@ -35,6 +36,7 @@ export default function TagesabschlussView() {
   }, [authFetch]);
 
   useEffect(() => { fetchData(date); }, [date]);
+  useLive(() => fetchData(date));
 
   const handleExport = () => {
     const url = `/tagesabschluss/export?date=${date}`;

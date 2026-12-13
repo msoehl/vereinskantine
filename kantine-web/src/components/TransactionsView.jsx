@@ -243,7 +243,7 @@ export default function TransactionsView({
   };
 
   useEffect(() => { handleRefresh(); }, []);
-  useEffect(() => { setPage(1); }, [typeFilter, searchQuery, filteredTransactions]);
+  useEffect(() => { setPage(1); }, [typeFilter, searchQuery, selectedMonth]); // nicht bei jedem neuen Verkauf zurückspringen
 
   const shiftMonth = (delta) => {
     const [y, m] = selectedMonth.split("-").map(Number);

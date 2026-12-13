@@ -14,6 +14,7 @@ import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import VoucherTemplateEditor from "./VoucherTemplateEditor";
 import ToggleSwitch from "./ToggleSwitch";
 import { readQrCode } from "../lib/qr";
+import { useLive } from "../lib/live";
 
 const PAGE_SIZE = 15;
 const LAYOUT = { x: 50, y: 30, w: 45, qr_x: 0, qr_y: 0, qr_size: 0, table: true, texts: [], images: [], shapes: [], bg: "", table_bg: "#d9d9d9", table_color: "#0f172a" };
@@ -65,6 +66,7 @@ function VoucherList({ vereinsflieger, showToast }) {
     setVouchers(list);
     return list;
   };
+  useLive(load);
   useEffect(() => {
     load();
     authFetch("/vouchers/mail-status").then((r) => (r.ok ? r.json() : null)).then((d) => setMailReady(!!d?.configured)).catch(() => {});

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState, useCallback } from "react";
+import { connectLive, useLive } from "./lib/live";
 import { AuthContext } from "./AuthContext";
 import { ConfirmProvider } from "./components/ui/confirm";
 import {
@@ -880,6 +881,15 @@ const addProduct = async (payload) => {
     const tx = transactions.find(t => t.user_id === id && t.username);
     return tx ? tx.username : `#${id}`;
   };
+
+  // Änderungen von Kasse, Terminals und anderen Geräten ohne Neuladen der Seite zeigen
+  useEffect(() => (loggedIn ? connectLive() : undefined), [loggedIn]);
+  useLive(() => {
+    if (!loggedIn) return;
+    if (view === "products")      fetchProducts();
+    if (view === "transactions")  fetchTransactions(selectedMonth);
+    if (view === "users")         fetchUsers();
+  });
 
   // Refresh data whenever the user switches to a view
   useEffect(() => {
