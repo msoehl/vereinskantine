@@ -85,7 +85,7 @@ export default function VereinsfliegerSync() {
   if (!queue || !settings) return null;
   return (
     <SectionCard title="Abgleich mit Vereinsflieger"
-      description="Verkäufe werden sofort übertragen. Klappt das nicht, versucht die Kantine es alle zehn Minuten erneut.">
+      description="Verkäufe werden sofort übertragen. Klappt das nicht, versucht die Kantine es erneut, erst nach zehn Minuten, dann höchstens stündlich.">
       <p className="text-sm m-0 mb-2" data-testid="vf-queue">
         {queue.open
           ? <strong className="text-amber-600">{queue.open === 1 ? "1 Buchung wartet" : `${queue.open} Buchungen warten`} auf die Übertragung.</strong>

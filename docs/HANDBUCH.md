@@ -356,12 +356,13 @@ Meldet der Import „401 Unauthorized“, fehlt das Recht **Mitgliederdaten bear
 
 #### Danach gilt
 
-- Verkäufe werden sofort übertragen. Ohne Internet versucht die Kantine es alle 10 Minuten erneut. Wartende Buchungen stehen unter **Abgleich mit Vereinsflieger**.
+- Verkäufe werden sofort übertragen. Klappt das nicht, versucht die Kantine es erneut, erst nach 10 Minuten, dann in größeren Abständen bis höchstens eine Stunde. **Jetzt übertragen** versucht es sofort. Wartende Buchungen stehen unter **Abgleich mit Vereinsflieger**.
 - Ein Storno wird mit negativer Menge zurückgebucht.
 - Verkäufe an Mitglieder oder Gäste ohne Mitgliedsnummer werden nicht übertragen und auch nicht nachgeholt.
 - Der Mitglieder-Import legt neue Mitglieder an, übernimmt geänderte Chips und deaktiviert Ausgetretene (außer Administratoren).
 - Auf Wunsch holt die Kantine stündlich den Lagerbestand.
 - Gastverkäufe werden mit Preis 0 übertragen.
+- Vereinsflieger erlaubt 500 Anfragen je Tag und App-Key und untersagt die kommerzielle Nutzung der Schnittstelle. Jede verkaufte Position zählt als eine Anfrage.
 
 ### 10.2 Kartenzahlung mit SumUp
 

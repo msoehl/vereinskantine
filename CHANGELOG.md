@@ -13,6 +13,7 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 - Der Mitgliederabgleich liest den RFID-Chip aus dem Vereinsflieger-Eintrag „RFID-Transponder“ statt aus „Schlüssel 2“. Bereits übernommene Chips bleiben erhalten.
 - Der Mitgliederabgleich erkennt jede Vereinsflieger-Rolle, die mit „Vereinskantine“ beginnt, unabhängig von Groß- und Kleinschreibung.
+- Die Übertragung nach Vereinsflieger braucht deutlich weniger Anfragen, damit das Tageslimit von 500 nicht erreicht wird. Fehlgeschlagene Buchungen werden in größeren Abständen erneut versucht.
 - Die Mitgliedsnummer für Gastverkäufe lässt sich direkt beim Abgleich mit Vereinsflieger eintragen. Fehlt sie, erscheint dort eine Warnung.
 - Gutscheine und Einrichtung verwenden neutrale Begriffe (zum Beispiel „Gast“ statt „Fluggast“), passend für alle Vereine.
 - **Gutscheinpreise frei berechnen:** Bezeichnung, Einheit, Grundmenge und Zuschlag legst du je Gutscheinart selbst fest, statt nur Flugminuten oder Ausklinkhöhe. Bestehende Gutscheinarten bleiben erhalten.

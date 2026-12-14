@@ -7,7 +7,10 @@ negativer Menge.
 
 Doppelte Buchungen: Bricht die Verbindung nach dem Senden ab, weiß die Kantine nicht, ob der
 Verkauf angekommen ist. Jeder Eintrag trägt deshalb eine Kennung im Kommentar; vor einem
-zweiten Versuch wird in Vereinsflieger danach gesucht."""
+zweiten Versuch wird in Vereinsflieger danach gesucht.
+
+Vereinsflieger erlaubt 500 Anfragen je Tag und App-Key. Deshalb wird die Anmeldung eine Stunde
+lang wiederverwendet, und Fehlgeschlagenes wird in wachsenden Abständen erneut versucht."""
 import logging
 import os
 import re
@@ -32,6 +35,31 @@ EDITABLE_SETTINGS = ("vereinsflieger_stock_enabled",)
 _lock = threading.RLock()
 _run_lock = threading.Lock()
 _MAX_FAILURES = 3  # danach ist vermutlich Vereinsflieger oder das Netz weg
+_SESSION_SECONDS = 3600
+_RETRY_FIRST, _RETRY_MAX = 600, 3600
+
+_session = {"token": None, "until": 0.0, "login": None}
+_retry: dict = {}  # Schlüssel -> (frühestens wieder, letzter Abstand); nach einem Neustart leer
+
+
+def _due(key) -> bool:
+    return time.monotonic() >= _retry.get(key, (0, 0))[0]
+
+
+def _postpone(key) -> None:
+    delay = min(_retry.get(key, (0, _RETRY_FIRST / 2))[1] * 2, _RETRY_MAX)
+    _retry[key] = (time.monotonic() + delay - 5, delay)  # 5 s Luft für den 10-Minuten-Takt
+
+
+def _token(fresh: bool = False):
+    """(Token, wiederverwendet?). Neue Zugangsdaten gelten sofort."""
+    login = tuple(os.getenv(prefix + name) for prefix in ("VEREINSFLIEGER_", "VFL_")
+                  for name in ("USERNAME", "PASSWORD", "APPKEY", "CID"))
+    if not fresh and _session["login"] == login and time.monotonic() < _session["until"]:
+        return _session["token"], True
+    token = vereinsflieger.get_vereinsflieger_token()
+    _session.update(token=token, until=time.monotonic() + _SESSION_SECONDS, login=login)
+    return token, False
 
 
 def _spid() -> int:
@@ -110,27 +138,34 @@ def _mark_failed(db: Session, row: models.VfSale, error: str) -> None:
     row.error = error[:300]
 
 
-def send_open(settings: dict, demo: bool = False) -> dict:
-    """Sendet alle offenen Einträge. Rückgabe: {sent, failed}."""
+def send_open(settings: dict, demo: bool = False, force: bool = False) -> dict:
+    """Sendet alle fälligen Einträge, mit `force` (Knopf „Jetzt übertragen“) alle offenen.
+    Rückgabe: {sent, failed}."""
     result = {"sent": 0, "failed": 0}
     if demo or not settings.get("vereinsflieger_enabled"):
         return result
     with _run_lock:
         db = SessionLocal()
         try:
-            ids = [i for (i,) in db.query(models.VfSale.id).filter(models.VfSale.sent_at.is_(None))
-                   .order_by(models.VfSale.id).all()]
-            if not ids:
+            if force:
+                _retry.clear()
+            # SQLite vergibt Nummern gelöschter Einträge neu – deshalb zählt auch die Uhrzeit
+            keys = {i: (i, created) for i, created in db.query(models.VfSale.id, models.VfSale.created_at)
+                    .filter(models.VfSale.sent_at.is_(None)).order_by(models.VfSale.id).all()}
+            ids = [i for i, key in keys.items() if _due(key)]
+            if not ids or not _due("login"):
                 return result
             try:
-                token = vereinsflieger.get_vereinsflieger_token()
+                token, reused = _token()
             except Exception as e:
+                _postpone("login")
                 logger.error(f"Vereinsflieger-Login fehlgeschlagen, {len(ids)} Verkäufe warten: {e}")
                 for row in db.query(models.VfSale).filter(models.VfSale.id.in_(ids)).all():
                     _mark_failed(db, row, f"Anmeldung bei Vereinsflieger nicht möglich: {e}")
                 db.commit()
                 result["failed"] = len(ids)
                 return result
+            _retry.pop("login", None)
             failures = 0
             for row_id in ids:
                 with _lock:
@@ -141,12 +176,24 @@ def send_open(settings: dict, demo: bool = False) -> dict:
                     original = db.get(models.VfSale, row.reverses) if row.reverses else None
                     if original and not original.sent_at:
                         continue  # die Gegenbuchung erst nach dem Verkauf
+                    attempts = row.attempts
                     error = _send(db, token, row)
+                    if error and reused and ("HTTP 401" in error or "401 Client Error" in error):
+                        # Sitzung abgelaufen: einmal neu anmelden. Abgelehnt heißt nicht angekommen.
+                        try:
+                            token, reused = _token(fresh=True)
+                        except Exception as e:
+                            error = f"Anmeldung bei Vereinsflieger nicht möglich: {e}"
+                        else:
+                            row.attempts = attempts
+                            error = _send(db, token, row)
                     if error is None:
+                        _retry.pop(keys[row_id], None)
                         row.sent_at, row.error = get_local_now(), None
                         result["sent"] += 1
                         failures = 0
                     else:
+                        _postpone(keys[row_id])
                         _mark_failed(db, row, error)
                         result["failed"] += 1
                         failures += 1
@@ -181,8 +228,8 @@ def _send(db: Session, token: str, row: models.VfSale) -> Optional[str]:
 
 
 def register(app, ctx, refresh_stock) -> None:
-    def run() -> dict:
-        return send_open(ctx.read_settings(), ctx.demo_mode)
+    def run(force: bool = False) -> dict:
+        return send_open(ctx.read_settings(), ctx.demo_mode, force)
 
     def loop():
         time.sleep(60)
@@ -217,7 +264,7 @@ def register(app, ctx, refresh_stock) -> None:
     def send_queue(_: str = Depends(ctx.require_admin), db: Session = Depends(get_db)):
         if ctx.demo_mode:
             raise HTTPException(status_code=400, detail="Im Demo-Modus gibt es keine Verbindung zu Vereinsflieger")
-        result = run()
+        result = run(force=True)
         return {**result, **state(db)}
 
     @app.delete("/vereinsflieger/queue/{entry_id}")

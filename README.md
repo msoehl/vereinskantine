@@ -195,7 +195,7 @@ Nach der Einrichtung erscheint beim Gastverkauf die Zahlungsauswahl: **Kartenzah
 
 Für Vereine, die Vereinsflieger als Vereinsverwaltung nutzen: Mitglieder und Artikel lassen sich per API synchronisieren, Transaktionen werden automatisch exportiert.
 
-- **Verkäufe** werden sofort übertragen. Ist Vereinsflieger oder das Internet nicht erreichbar, versucht die Kantine es alle zehn Minuten erneut. Wartende Buchungen siehst du unter **Einstellungen → Integrationen → Abgleich mit Vereinsflieger**.
+- **Verkäufe** werden sofort übertragen. Ist Vereinsflieger oder das Internet nicht erreichbar, versucht die Kantine es erneut, erst nach zehn Minuten, dann in größeren Abständen bis höchstens eine Stunde. Wartende Buchungen siehst du unter **Einstellungen → Integrationen → Abgleich mit Vereinsflieger**.
 - **Stornos:** Wurde der Verkauf schon übertragen, bucht die Kantine ihn mit negativer Menge zurück.
 - **Mitglieder-Import** legt neue an, übernimmt geänderte Chips und deaktiviert Mitglieder, deren Austrittsdatum vorbei ist (Administratoren ausgenommen).
 - **Artikel-Import** nimmt den heute gültigen Preis.
