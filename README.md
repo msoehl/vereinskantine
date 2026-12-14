@@ -203,16 +203,16 @@ Für Vereine, die Vereinsflieger als Vereinsverwaltung nutzen: Mitglieder und Ar
 
 **Voraussetzungen**
 
-- Vereinsflieger-Account mit Administrator-Rechten
+- Eigener Vereinsflieger-Benutzer für die Kantine (Rechte siehe [Handbuch, Abschnitt 10.1](docs/HANDBUCH.md))
 - Ein VFL-„App-Key" (einmalig im VFL-Portal erstellen)
 
 **Zugangsdaten**
 
 | Feld | Beschreibung | Fundort |
 |---|---|---|
-| **Benutzername** | VFL-Login-E-Mail | Eigener Account |
-| **Passwort** | VFL-Login-Passwort | Eigener Account |
-| **App-Key** | 32-stelliger API-Schlüssel | VFL → Verwaltung → API-Zugangsdaten |
+| **Benutzername** | VFL-Login-E-Mail | Benutzer für die Kantine |
+| **Passwort** | VFL-Login-Passwort | Benutzer für die Kantine |
+| **App-Key** | 32-stelliger API-Schlüssel | VFL → Administration → Verein → Einstellungen → REST Interface |
 | **Vereins-ID** | Numerische Vereins-ID | VFL → Verwaltung → Vereinsdaten |
 | **Sachkonto** | Sachkonto für Kantinenverkäufe | VFL → Administration → Finanzen → Sachkonten |
 | **Geschäftsbereich** | Geschäftsbereich-ID | VFL → Administration → Finanzen → Geschäftsbereiche |

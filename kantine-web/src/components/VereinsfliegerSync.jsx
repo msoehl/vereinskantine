@@ -19,13 +19,37 @@ export default function VereinsfliegerSync() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { ok, text }
   const isAdministrator = sessionStorage.getItem("userRole") === "Administrator";
+  const [guest, setGuest] = useState(null); // Benutzer "Gästeverkauf"
+  const [guestNumber, setGuestNumber] = useState("");
+  const [guestMessage, setGuestMessage] = useState(null); // { ok, text }
 
   const load = async () => {
     const [q, s] = await Promise.all([authFetch("/vereinsflieger/queue"), fetch("/settings")]);
     if (q.ok) setQueue(await q.json());
     if (s.ok) setSettings(await s.json());
   };
-  useEffect(() => { load().catch(() => {}); }, []);
+  const loadGuest = async () => {
+    const res = await authFetch("/users");
+    if (!res.ok) return;
+    const user = (await res.json()).find((u) => u.username === "Gästeverkauf");
+    setGuest(user || null);
+    setGuestNumber(user?.ext_memberid ? String(user.ext_memberid) : "");
+  };
+  useEffect(() => {
+    load().catch(() => {});
+    if (isAdministrator) loadGuest().catch(() => {});
+  }, []);
+
+  const saveGuestNumber = async (event) => {
+    event.preventDefault();
+    const res = await authFetch(`/users/${guest.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ username: guest.username, ext_memberid: Number(guestNumber) || null }),
+    });
+    if (!res.ok) return setGuestMessage({ ok: false, text: await apiError(res, "Speichern fehlgeschlagen.") });
+    setGuest(await res.json());
+    setGuestMessage({ ok: true, text: "Gespeichert." });
+  };
 
   const send = async () => {
     setBusy(true);
@@ -87,13 +111,31 @@ export default function VereinsfliegerSync() {
 
       {/* Einstellen darf das nur ein Administrator */}
       {isAdministrator && <>
+        {settings.guest_enabled && guest && (
+          <form onSubmit={saveGuestNumber} className="mb-4 max-w-xl">
+            <label htmlFor="vf-guest-number" className="block text-sm font-medium mb-1">Mitgliedsnummer für Gastverkäufe</label>
+            <div className="flex items-center gap-2 flex-wrap">
+              <input id="vf-guest-number" inputMode="numeric" maxLength={9} value={guestNumber} style={{ width: 130, margin: 0 }}
+                onChange={(e) => { setGuestNumber(e.target.value.replace(/\D/g, "")); setGuestMessage(null); }} />
+              <Button type="submit" size="sm">Speichern</Button>
+              {guestMessage && <span role="status" className={`text-sm ${guestMessage.ok ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>{guestMessage.text}</span>}
+            </div>
+            {!guest.ext_memberid && (
+              <p role="alert" className="text-sm text-amber-600 mt-2 mb-0">
+                Ohne Nummer werden Gastverkäufe nicht nach Vereinsflieger übertragen und später auch nicht nachgeholt.
+              </p>
+            )}
+            <p className="text-xs text-slate-400 mt-2 mb-0">
+              Die Nummer des Kontakts in Vereinsflieger, auf den Gastverkäufe gebucht werden. Nimm eine, die kein Mitglied hat.
+            </p>
+          </form>
+        )}
         <ToggleSwitch checked={!!settings.vereinsflieger_stock_enabled} onChange={toggleStock}>
           Lagerbestand aus Vereinsflieger übernehmen
         </ToggleSwitch>
         <p className="text-xs text-slate-400 mt-2 mb-0 max-w-xl">
           Stündlich wird der Bestand aller Bestandsartikel geholt und der Bestand in der Kantine überschrieben.
           {!settings.stock_enabled && " Damit er angezeigt wird, schalte unter Funktionen den Lagerbestand ein."}
-          {" "}Gästeverkäufe zählen in Vereinsflieger nur, wenn das Gästekonto eine Mitgliedsnummer hat.
         </p>
       </>}
     </SectionCard>

@@ -239,7 +239,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
 
 def _rfid_of(member: dict) -> Optional[str]:
     for key in member.get("keymanagement", []) or []:
-        if isinstance(key, dict) and key.get("title") == "Schlüssel 2":
+        if isinstance(key, dict) and key.get("title") == "RFID-Transponder":
             return str(key.get("keyname") or "").strip() or None
     return None
 
@@ -254,7 +254,8 @@ def _has_left(member: dict) -> bool:
 def import_users_from_vereinsflieger(db: Session) -> dict:
     """Gleicht die Mitglieder mit Vereinsflieger ab.
 
-    Neu angelegt werden Mitglieder mit der Rolle "VereinsKantine". Bei vorhandenen werden ein
+    Neu angelegt werden Mitglieder mit einer Rolle, die mit "Vereinskantine" beginnt (Groß- und
+    Kleinschreibung egal). Bei vorhandenen werden ein
     geänderter Chip übernommen und fehlende Angaben ergänzt. Wer ausgetreten ist (Austrittsdatum
     in der Vergangenheit), wird deaktiviert – außer Administratoren.
     Rückgabe: {"created": [Namen], "updated": [Namen], "deactivated": [Namen]}.
@@ -293,7 +294,7 @@ def import_users_from_vereinsflieger(db: Session) -> dict:
             continue
 
         roles = m.get("roles", [])
-        if not isinstance(roles, list) or "VereinsKantine" not in roles:
+        if not isinstance(roles, list) or not any(str(r).lower().startswith("vereinskantine") for r in roles):
             continue
         if not firstname or not lastname or not m.get("uid"):
             continue

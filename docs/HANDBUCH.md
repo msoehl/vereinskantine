@@ -2,7 +2,7 @@
 
 ## 1 Überblick
 
-VereinsKantine ist eine Kasse für Vereinsheime: Mitglieder melden sich am Touchscreen an und kaufen auf Guthaben, verwaltet wird alles im Browser. Sie läuft auf einem Raspberry Pi im Netz des Vereins.
+VereinsKantine ist eine Kasse für Vereinsheime: Mitglieder melden sich am Touchscreen an und kaufen auf Guthaben. Verwaltet wird alles im Browser. Sie läuft auf einem Raspberry Pi im Netz des Vereins.
 
 > **Vor dem Einsatz klären:** Eine technische Sicherheitseinrichtung (TSE) nach KassenSichV ist nicht eingebaut. Fragt Steuerberatung oder Finanzamt, ob ihr eine TSE oder eine Belegausgabe braucht, auch bei reinem Guthabenbetrieb. Es gibt keinen Support und keine Gewährleistung.
 
@@ -23,7 +23,7 @@ VereinsKantine ist eine Kasse für Vereinsheime: Mitglieder melden sich am Touch
 
 ## 2 Installation und Ersteinrichtung
 
-Die Installation ist ein Script, das den Pi als Kasse einrichtet.
+Ein Skript installiert alles und richtet den Pi als Kasse ein.
 
 ### 2.1 Voraussetzungen
 
@@ -38,12 +38,12 @@ Die Installation ist ein Script, das den Pi als Kasse einrichtet.
 curl -fsSL https://raw.githubusercontent.com/msoehl/vereinskantine/main/raspi/bootstrap.sh | bash
 ```
 
-Das Script lädt das neueste Release nach `~/vereinskantine` und richtet den Backend-Dienst und den automatischen Start der Kasse im Vollbild ein, dazu eine Regel, die dem Benutzer nur den Neustart der Dienste erlaubt. Am Ende **startet der Pi neu**. Mit `bash -s -- --no-reboot` entfällt der Neustart. Drehung und Touch-Zuordnung des Displays stellst du vorher in Pi OS unter **Einstellungen → Bildschirmkonfiguration** ein.
+Das Skript lädt das neueste Release nach `~/vereinskantine` und richtet den Backend-Dienst und den automatischen Start der Kasse im Vollbild ein, dazu eine Regel, die dem Benutzer nur den Neustart der Dienste erlaubt. Am Ende **startet der Pi neu**. Mit `bash -s -- --no-reboot` entfällt der Neustart. Drehung und Touch-Zuordnung des Displays stellst du vorher in Pi OS unter **Einstellungen → Bildschirmkonfiguration** ein.
 
 ### 2.3 Erstmals einrichten
 
 1. Öffne `http://<IP-des-Pi>:8000/` an einem Gerät im selben Netz.
-2. Der Einrichtungsassistent fragt nach Vereinsname und Admin-Passwort. Mach das sofort, bis dahin gilt das Standardpasswort `admin`.
+2. Der Einrichtungsassistent fragt nach Vereinsname und Admin-Passwort. Mach das sofort, denn bis dahin gilt das Standardpasswort `admin`.
 3. Melde dich als `admin` mit deinem neuen Passwort an.
 4. Lege Kategorien und Produkte an, dann die Mitglieder (Kapitel 4 und 5).
 5. Gib dem Pi im Router eine feste IP-Adresse. Sonst werden ausgedruckte QR-Codes ungültig.
@@ -118,7 +118,7 @@ Mit **Mitgliederpreis freigeben** kann ein Mitglied dem Gast die günstigeren Pr
 
 ## 4 Verwaltung, Produkte und Preise
 
-Die Verwaltung öffnest du im Browser und meldest dich mit Benutzername und Passwort an. Nach 10 Minuten ohne Eingabe wirst du abgemeldet.
+Öffne die Verwaltung im Browser und melde dich mit Benutzername und Passwort an. Nach 10 Minuten ohne Eingabe wirst du abgemeldet.
 
 Das **Dashboard** zeigt Umsatz von heute, Warnungen (negatives Guthaben, niedriger Bestand, Kasse offline), den Freigetränke-Pool und die verbundenen Kassen.
 
@@ -151,7 +151,7 @@ Unter **Produkte** legst du ein neues Produkt an. Name, Preis und Kategorie sind
 
 *Abb. 4: Produktliste, nach Kategorien geordnet*
 
-Ein Mitgliederpreis von 0 € mit gesetztem Gastpreis macht ein Produkt, das nur Gäste kaufen.
+Ein Produkt mit einem Mitgliederpreis von 0 € und einem Gastpreis können nur Gäste kaufen.
 
 ### 4.3 Jugendschutz
 
@@ -171,7 +171,7 @@ Kauft nun jemand den Kasten, sind so viele Getränke für alle kostenlos. Den Po
 
 ## 5 Mitglieder und Zugänge
 
-Mitglieder verwalten Verwalter und Administratoren unter **Benutzer**. Verwalter- und Administrator-Konten sowie Rollen ändert nur ein Administrator.
+Verwalter und Administratoren verwalten die Mitglieder unter **Benutzer**. Verwalter- und Administrator-Konten sowie Rollen ändert nur ein Administrator.
 
 ![Benutzerliste](screenshot-admin-benutzer.png)
 
@@ -284,7 +284,7 @@ Für Sommerfest und Co. bekommt jede Veranstaltung eine eigene Preisliste, und H
 
 1. Modul unter **Einstellungen** einschalten.
 2. **Feste → Neue Veranstaltung**, Name eingeben.
-3. Preisliste aus den Kantinen-Artikeln (mit Gastpreisen) oder von einem früheren Fest übernehmen, oder leer anfangen.
+3. Preisliste aus den Kantinen-Artikeln (mit Gastpreisen) oder von einem früheren Fest übernehmen oder leer anfangen.
 4. Preise anpassen und **Preisliste speichern**.
 
 ### 9.2 Während des Fests
@@ -298,17 +298,17 @@ Für Sommerfest und Co. bekommt jede Veranstaltung eine eigene Preisliste, und H
 ### 9.3 Nach dem Fest
 
 1. **Abrechnung** öffnen. Sie zeigt je Helfer, wie viel Bargeld abzugeben ist (ohne Wechselgeld vom Anfang), und die verkauften Artikel.
-2. Mit **Excel** herunterladen.
+2. Die Abrechnung mit **Excel** herunterladen.
 3. **Veranstaltung beenden**. Der QR-Code wird ungültig, die Abrechnung bleibt.
 
-Fest-Verkäufe ändern weder Guthaben noch den Lagerbestand der Kantine.
+Fest-Verkäufe ändern weder das Guthaben noch den Lagerbestand der Kantine.
 
 ### 9.4 Lagerbestand beim Fest
 
 Wenn du wissen willst, wie viel noch da ist, setzt du beim Anlegen den Haken **Lagerbestand führen**. Nachträglich lässt er sich nicht setzen.
 
 1. In der **Preisliste** je Artikel die mitgebrachte Menge unter **Bestand** eintragen. Leere Felder werden nicht gezählt.
-2. Die Handys zeigen je Artikel „noch 12“ oder „ausverkauft“. Verkaufen kannst du trotzdem weiter.
+2. Die Handys zeigen je Artikel „noch 12“ oder „ausverkauft“. Du kannst trotzdem weiterverkaufen.
 3. Kommt Nachschub, erhöhst du die Menge.
 4. Unter **Abrechnung** und im Excel-Export steht je Artikel, wie viel mitgebracht, verkauft und übrig ist. Stornos zählen nicht als verkauft.
 
@@ -318,25 +318,48 @@ Vereinsflieger und SumUp sind optional und werden unter **Einstellungen → Inte
 
 ### 10.1 Vereinsflieger
 
-Du brauchst einen Vereinsflieger-Account mit Administrator-Rechten.
+#### In Vereinsflieger vorbereiten
+
+**Eigener Benutzer für die Kantine.** Lege einen Benutzer nur für die Kantine an, mit Status aktiv oder passiv, und gib ihm eine eigene Rolle, zum Beispiel **API Vereinskantine**. Der Rollenname darf nicht mit „Vereinskantine“ beginnen, sonst wird der Benutzer selbst als Mitglied importiert.
+
+Diese Rechte braucht die Rolle. Rechte mit `*` wirken in Vereinsflieger nur bei Status aktiv oder passiv.
+
+| Bereich | Rechte |
+| --- | --- |
+| Mitgliederverwaltung | Daten anzeigen, Mitgliederdaten bearbeiten |
+| Allg. Verkauf | Daten anzeigen, Verkauf - Neue Daten erfassen, Artikel - Daten anzeigen |
+| Gutscheinverwaltung (nur mit Gutscheinen) | Daten anzeigen, Neue Gutscheine erfassen, Gutscheine aktivieren, Gutscheine bearbeiten |
+
+**Mitglieder.** Jedes Mitglied, das die Kantine nutzen soll, braucht eine Rolle, die mit **Vereinskantine** beginnt, und eine Mitgliedsnummer. Den RFID-Chip übernimmt die Kantine aus dem Eintrag **RFID-Transponder**.
+
+**Artikel.** Importiert werden nur Artikel mit genau dem Sachkonto, das du in der Kantine einträgst. Hat ein Artikel zwei gleichzeitig gültige Preise, ist der höhere der Gastpreis.
+
+**Gäste (nur mit Gastverkauf).** Lege einen eigenen Benutzer für Gäste an und gib ihm eine freie Mitgliedsnummer, die kein Mitglied hat (zum Beispiel 99999). Seine Rolle darf nicht mit „Vereinskantine“ beginnen, sonst wird er als Mitglied importiert.
+
+#### In der Kantine einrichten
 
 | Feld | Fundort in Vereinsflieger |
 | --- | --- |
-| Benutzername, Passwort | Dein Vereinsflieger-Zugang |
-| App-Key (32 Zeichen) | Mein Profil → API-Zugang |
+| Benutzername, Passwort | Zugang des eigenen Benutzers für die Kantine |
+| App-Key (32 Zeichen) | Administration → Verein → Einstellungen → REST Interface |
 | Vereins-ID | Administration → Vereinsdaten |
 | Sachkonto | Administration → Finanzen → Sachkonten |
 | Geschäftsbereich (meist 1) | Administration → Finanzen → Geschäftsbereiche |
 
-1. Schalter **Vereinsflieger** einschalten, Daten eintragen, **Speichern**, **Verbindung testen**.
+1. Unter **Einstellungen → Integrationen** den Schalter **Vereinsflieger** einschalten, Daten eintragen, **Speichern**, **Verbindung testen**.
 2. Unter **Benutzer** auf **Vereinsflieger importieren** klicken.
 3. Unter **Produkte** auf **Artikel aus Vereinsflieger laden** klicken.
+4. Nur mit Gastverkauf: Die Nummer des Gast-Benutzers in der Karte **Abgleich mit Vereinsflieger** unter **Mitgliedsnummer für Gastverkäufe** eintragen und **Speichern**.
+5. Eine Testbuchung machen und in Vereinsflieger prüfen, ob sie angekommen ist.
 
-Danach gilt:
+Meldet der Import „401 Unauthorized“, fehlt das Recht **Mitgliederdaten bearbeiten** oder der Benutzer ist nicht aktiv oder passiv.
+
+#### Danach gilt
 
 - Verkäufe werden sofort übertragen. Ohne Internet versucht die Kantine es alle 10 Minuten erneut. Wartende Buchungen stehen unter **Abgleich mit Vereinsflieger**.
 - Ein Storno wird mit negativer Menge zurückgebucht.
-- Der Mitglieder-Import legt Neue an, übernimmt geänderte Chips und deaktiviert Ausgetretene (außer Administratoren).
+- Verkäufe an Mitglieder oder Gäste ohne Mitgliedsnummer werden nicht übertragen und auch nicht nachgeholt.
+- Der Mitglieder-Import legt neue Mitglieder an, übernimmt geänderte Chips und deaktiviert Ausgetretene (außer Administratoren).
 - Auf Wunsch holt die Kantine stündlich den Lagerbestand.
 - Gastverkäufe werden mit Preis 0 übertragen.
 
@@ -360,7 +383,7 @@ Nur Administratoren sehen **Einstellungen**. Änderungen mit Speichern-Knopf gel
 | Einstellung | Wirkung |
 | --- | --- |
 | Vereinsname, Logo, Bildschirmschoner-Symbol | Aussehen von Kasse und Verwaltung |
-| Anmeldung per RFID-Karte | Ausgeschaltet geht die Anmeldung nur mit PIN |
+| Anmeldung per RFID-Karte | Ist sie ausgeschaltet, geht die Anmeldung nur mit PIN |
 | Guthaben-System, Mindestguthaben | Prepaid-Guthaben der Mitglieder |
 | Gästeverkauf und Zahlungsarten | Bar, SumUp-Terminal, QR-Code. Mindestens eine muss aktiv sein. |
 | Lagerbestand verfolgen | Bestand zählt mit und warnt, wenn er niedrig ist |
@@ -381,7 +404,7 @@ Die Kantine sichert täglich Datenbank, Einstellungen und Bilder und behält die
 
 > **Wiederherstellen ersetzt alle Daten**: Mitglieder, Guthaben, Buchungen und Einstellungen. Alles nach dem Backup geht verloren. Der jetzige Stand wird vorher gesichert.
 
-Zugangsdaten für E-Mail und Schnittstellen sind nicht im Backup. Es enthält Mitgliederdaten, bewahre es entsprechend auf.
+Zugangsdaten für E-Mail und Schnittstellen sind nicht im Backup. Es enthält Mitgliederdaten. Bewahre es entsprechend auf.
 
 ### 11.3 Updates
 
@@ -398,7 +421,7 @@ Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klick
 | PIN vergessen | Verwalter setzt den PIN unter **Benutzer** zurück. Bei Verwalter- und Administrator-Konten macht das ein Administrator. |
 | Gast kann ein Produkt nicht kaufen | Beim Produkt einen **Gastpreis** setzen. |
 | Gastverkauf lässt sich nicht abschließen | In den Einstellungen eine Zahlungsart einschalten. |
-| Handy erreicht die Kantine nicht (Fest, Tankstelle) | Handy ins Vereins-WLAN. Hat sich die IP des Pi geändert, neuen QR-Code erzeugen. |
+| Handy erreicht die Kantine nicht (Fest, Tankstelle) | Das Handy ins Vereins-WLAN einbuchen. Hat sich die IP des Pi geändert, neuen QR-Code erzeugen. |
 | Buchungen fehlen in Vereinsflieger | Unter **Einstellungen → Integrationen → Abgleich mit Vereinsflieger** die Fehlermeldung lesen. |
 
 ### 12.1 Befehle auf dem Pi
