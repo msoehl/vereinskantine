@@ -6,6 +6,7 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ### Geändert
 
+- Der Mitgliederabgleich liest den RFID-Chip aus dem Vereinsflieger-Eintrag „RFID-Transponder“ statt aus „Schlüssel 2“. Bereits übernommene Chips bleiben erhalten.
 - Nur noch 64-Bit-Raspberry-Pi-OS. Bestehende 32-Bit-Installationen bleiben beim alten Stand.
 - Pakete werden bei der Installation per Prüfsumme geprüft.
 - Die Seiten der Terminals und die Verwaltung laden erst bei Bedarf.

@@ -234,7 +234,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
 
 def _rfid_of(member: dict) -> Optional[str]:
     for key in member.get("keymanagement", []) or []:
-        if isinstance(key, dict) and key.get("title") == "Schlüssel 2":
+        if isinstance(key, dict) and key.get("title") == "RFID-Transponder":
             return str(key.get("keyname") or "").strip() or None
     return None
 
