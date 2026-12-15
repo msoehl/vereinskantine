@@ -2,6 +2,20 @@
 
 Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite [soehlsoftware.de/vereinskantine/changelog](https://soehlsoftware.de/vereinskantine/changelog/). Sie zeigt nur Abschnitte mit Versionsnummer.
 
+## Unveröffentlicht
+
+### Neu
+
+- **Produkt kopieren:** Neben jedem Produkt gibt es einen Kopieren-Knopf. Er füllt das Formular für ein neues Produkt mit den Werten des Originals, etwa für Varianten wie 0,33 l und 0,5 l. Strichcode, Bestand und Vereinsflieger-Artikel bleiben leer.
+
+### Geändert
+
+- **Was fehlt noch?** auf dem Dashboard ist standardmäßig eingeklappt und lässt sich per Klick auf die Überschrift aufklappen.
+
+### Behoben
+
+- **Inventur:** Scans vom Scanner an der Kasse kommen jetzt im Inventur-Fenster an, so wie beim Eintragen eines Strichcodes am Produkt. Im Eingabefeld zählt ein Scan auch ohne Enter, und Codes mit führender Null (UPC-A und EAN-13) gelten als derselbe Artikel.
+
 ## 0.3.1 - 2026-12-15
 
 ### Neu

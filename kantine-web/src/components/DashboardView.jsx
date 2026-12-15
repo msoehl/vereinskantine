@@ -3,7 +3,7 @@ import { formatEuro } from "../lib/money";
 import {
   ShoppingCart, Users, TrendingUp, Package,
   Wifi, WifiOff, AlertTriangle, CheckCircle,
-  RotateCcw, Monitor, Zap, ListChecks,
+  RotateCcw, Monitor, Zap, ListChecks, ChevronDown,
 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -78,6 +78,7 @@ const CHECK_PREVIEW = 6;
 
 function ChecklistCard({ products, guestEnabled, onOpenProduct }) {
   const [open, setOpen] = useState({});
+  const [expanded, setExpanded] = useState(false);   // standardmäßig eingeklappt
   if (!products) return null;
   const sections = [
     { key: "image", title: "Ohne Bild", hint: "An der Kasse erscheint nur der Name.", list: products.filter(p => !p.image_url) },
@@ -93,12 +94,20 @@ function ChecklistCard({ products, guestEnabled, onOpenProduct }) {
 
   return (
     <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-slate-700 dark:text-slate-300 text-sm font-semibold">
-          <ListChecks className="h-4 w-4" /> Was fehlt noch?
+      <CardHeader className={expanded ? "pb-3" : "py-3"}>
+        <CardTitle className="text-sm font-semibold">
+          <button
+            type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded}
+            className="flex items-center gap-2 text-left text-slate-700 dark:text-slate-300"
+            style={{ background: "transparent", border: "none", boxShadow: "none", transform: "none", minHeight: 0, padding: "6px 10px", margin: "-6px -10px", width: "calc(100% + 20px)", borderRadius: 8, font: "inherit" }}
+          >
+            <ListChecks className="h-4 w-4" /> Was fehlt noch?
+            <Badge variant="default">{sections.length}</Badge>
+            <ChevronDown className="h-4 w-4 ml-auto transition-transform" style={{ transform: expanded ? "rotate(180deg)" : "none" }} />
+          </button>
         </CardTitle>
       </CardHeader>
-      <CardContent className="pt-0 space-y-3">
+      {expanded && <CardContent className="pt-0 space-y-3">
         {sections.map(sec => {
           const shown = open[sec.key] ? sec.list : sec.list.slice(0, CHECK_PREVIEW);
           return (
@@ -134,7 +143,7 @@ function ChecklistCard({ products, guestEnabled, onOpenProduct }) {
             </div>
           );
         })}
-      </CardContent>
+      </CardContent>}
     </Card>
   );
 }

@@ -27,27 +27,75 @@ export default function InventurDialog({ products, categories = [], onClose, onS
   }, []);
 
   const byId = useMemo(() => Object.fromEntries(products.map(p => [p.id, p])), [products]);
-  const byEan = useMemo(() => Object.fromEntries(products.filter(p => p.ean).map(p => [String(p.ean), p])), [products]);
+  // Leerzeichen und führende Nullen ignorieren: UPC-A (12) und EAN-13 mit 0 davor sind derselbe Artikel
+  const norm = (code) => String(code).replace(/\s+/g, "").replace(/^0+(?=\d)/, "");
+  const byEan = useMemo(() => Object.fromEntries(products.filter(p => p.ean).map(p => [norm(p.ean), p])), [products]);
 
   const matches = useMemo(() => {
     const q = text.trim().toLowerCase();
-    if (q.length < 2 || byEan[text.trim()]) return [];
+    if (q.length < 2 || byEan[norm(text)]) return [];
     return products.filter(p => !order.includes(p.id) && p.name.toLowerCase().includes(q)).slice(0, 6);
   }, [text, products, order, byEan]);
 
   const touch = (id) => setOrder(o => [id, ...o.filter(x => x !== id)]);
 
+  // Der Scanner hängt meist an der Kasse: der Server sammelt die Scans, der Dialog holt sie ab.
+  const handlerRef = useRef(null);
+  const fetchRef = useRef(authFetch);   // authFetch ändert sich bei jedem Render, die Erfassung darf deshalb nicht neu starten
+  fetchRef.current = authFetch;
+  useEffect(() => {
+    const authFetch = (...args) => fetchRef.current(...args);
+    let stopped = false;
+    authFetch("/ean/start-capture", { method: "POST", body: JSON.stringify({ multi: true }) }).catch(() => {});
+    const timer = setInterval(async () => {
+      const res = await authFetch("/ean/capture-poll").catch(() => null);
+      if (stopped || !res || !res.ok) return;
+      const data = await res.json();
+      (data.codes || []).forEach(code => handlerRef.current?.(code));
+      if (!data.active) authFetch("/ean/start-capture", { method: "POST", body: JSON.stringify({ multi: true }) }).catch(() => {});
+    }, 1000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      authFetch("/ean/cancel-capture", { method: "POST" }).catch(() => {});
+    };
+  }, []);
+
+  const countProduct = (product) => {
+    const next = (parseInt(counts[product.id], 10) || 0) + 1;
+    setCounts(c => ({ ...c, [product.id]: String(next) }));
+    setMessage({ ok: true, text: `${product.name}: ${next}` });
+    touch(product.id);
+    setText("");
+  };
+
+  // Scanner ohne Enter am Ende (oder mit Tab): ein vollständiger, bekannter Code zählt sofort
+  const onType = (value) => {
+    const code = value.trim();
+    if (/^\d{8,14}$/.test(code) && byEan[norm(code)]) countProduct(byEan[norm(code)]);
+    else setText(value);
+  };
+
+  // Zähler und Meldung für Scans, die nicht aus dem Eingabefeld kommen
+  const countRef = useRef({});
+  countRef.current = counts;
+  handlerRef.current = (code) => {
+    const product = byEan[norm(code)];
+    if (!product) { setMessage({ ok: false, text: `Kein Produkt mit dem Code „${code}“.` }); return; }
+    const next = (parseInt(countRef.current[product.id], 10) || 0) + 1;
+    countRef.current = { ...countRef.current, [product.id]: String(next) };
+    setCounts(countRef.current);
+    setMessage({ ok: true, text: `${product.name}: ${next}` });
+    touch(product.id);
+  };
+
   const scan = (e) => {
     e.preventDefault();
     const code = text.trim();
     if (!code) return;
-    const product = byEan[code];
+    const product = byEan[norm(code)];
     if (product) {
-      const next = (parseInt(counts[product.id], 10) || 0) + 1;
-      setCounts(c => ({ ...c, [product.id]: String(next) }));
-      touch(product.id);
-      setMessage({ ok: true, text: `${product.name}: ${next}` });
-      setText("");
+      countProduct(product);
     } else if (matches.length === 1) {
       addByName(matches[0]);
     } else {
@@ -114,7 +162,7 @@ export default function InventurDialog({ products, categories = [], onClose, onS
         </p>
         <form onSubmit={scan} style={{ marginBottom: 10 }}>
           <input
-            ref={scanRef} name="scan" value={text} onChange={e => setText(e.target.value)} autoComplete="off"
+            ref={scanRef} name="scan" value={text} onChange={e => onType(e.target.value)} autoComplete="off"
             placeholder="Artikel scannen oder Name eintippen, dann Enter"
             style={{ width: "100%", margin: 0, fontSize: 16 }} aria-label="Barcode oder Produktname"
           />

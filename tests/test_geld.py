@@ -335,3 +335,19 @@ def test_sammelbearbeitung_und_inventur(client, admin, db, main, product):
     db.refresh(a), db.refresh(b)
     assert (a.stock, b.stock) == (7, 0)
     db.delete(cat), db.commit()
+
+
+def test_ean_dauererfassung_sammelt_alle_scans(client, admin):
+    assert client.post("/ean/start-capture", headers=admin, json={"multi": True}).status_code == 200
+    for code in ("4260107220015", "4260107220114"):
+        assert client.post("/ean/submit", headers=admin, json={"code": code}).json() == {"captured": True}
+    poll = client.get("/ean/capture-poll", headers=admin).json()
+    assert poll["active"] is True and poll["codes"] == ["4260107220015", "4260107220114"]
+    assert client.get("/ean/capture-poll", headers=admin).json()["codes"] == []
+    client.post("/ean/cancel-capture", headers=admin)
+    assert client.post("/ean/submit", headers=admin, json={"code": "4260107220015"}).json() == {"captured": False}
+    # Einzelerfassung bleibt wie bisher: ein Code, dann beendet
+    client.post("/ean/start-capture", headers=admin)
+    assert client.post("/ean/submit", headers=admin, json={"code": "1234567890128"}).json() == {"captured": True}
+    assert client.get("/ean/capture-poll", headers=admin).json()["result"] == "1234567890128"
+    client.post("/ean/cancel-capture", headers=admin)

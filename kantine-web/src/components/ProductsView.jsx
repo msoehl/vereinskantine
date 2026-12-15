@@ -6,7 +6,7 @@ import { useAuth } from "../AuthContext";
 import { FieldLabel } from "./ui/field";
 import { useConfirm } from "./ui/confirm";
 import { IconButton } from "./ui/icon-button";
-import { ArrowDown, ArrowUp, CircleCheck, GripVertical, Image, Package, Pencil, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleCheck, Copy, GripVertical, Image, Package, Pencil, Search, Trash2 } from "lucide-react";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import ToggleSwitch from "./ToggleSwitch";
@@ -433,6 +433,27 @@ export default function ProductsView({
   };
   const visibleIds = arrange(localProducts).map(p => p.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selected.has(id));
+  // Kopie: das Formular für neue Produkte mit den Werten füllen. EAN, Bestand und Vereinsflieger-ID bleiben leer, die gehören dem Original.
+  const duplicateProduct = (prod) => {
+    reset({
+      name: `${prod.name} (Kopie)`,
+      price: prod.price,
+      guest_price: prod.guest_price ?? undefined,
+      category: prod.category,
+      salestax: prod.salestax ?? 7,
+      is_kast: prod.is_kast || false,
+      kast_drinks: prod.kast_drinks || 24,
+      is_freedrink: prod.is_freedrink || false,
+      min_age: prod.min_age || 0,
+      min_stock: prod.min_stock ?? undefined,
+      vereinsflieger_articleid: "",
+      ean: "",
+    });
+    setShowAddForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast?.(`„${prod.name}“ kopiert: Namen anpassen und speichern`);
+  };
+
   const toggleOne = (id) => setSelected(prev => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next; });
   const toggleAllVisible = () => setSelected(prev => {
     const next = new Set(prev);
@@ -705,6 +726,7 @@ export default function ProductsView({
                                   <IconButton icon={ArrowDown} label={`${prod.name} nach unten`} disabled={i === prods.length - 1} onClick={() => moveWithinCategory(catName, i, i + 1)} />
                                 </>
                               )}
+                              <IconButton icon={Copy} label={`${prod.name} kopieren`} onClick={() => duplicateProduct(prod)} />
                               <IconButton icon={Pencil} label={`${prod.name} bearbeiten`} onClick={() => startEditProduct(prod)} />
                               <IconButton icon={Trash2} danger label={`${prod.name} löschen`} onClick={() => askDelete(prod)} />
                             </div>

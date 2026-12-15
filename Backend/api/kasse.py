@@ -4,6 +4,7 @@ import json
 import models
 import threading
 import time
+from typing import Optional
 from database import get_db
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -24,7 +25,7 @@ _kasse_reload_ts: float = 0.0           # Timestamp des letzten Reload-Signals
 _rfid_capture: dict = {"active": False, "result": None, "expires": 0.0}
 
 # EAN-Capture: Admin aktiviert Modus, Kasse liefert gescannten Barcode
-_ean_capture: dict = {"active": False, "result": None, "expires": 0.0}
+_ean_capture: dict = {"active": False, "result": None, "expires": 0.0, "multi": False, "codes": []}
 
 _rfid_lock      = threading.Lock()   # schützt _rfid_capture
 
@@ -235,10 +236,16 @@ def rfid_submit(body: dict, _: None = Depends(_require_kasse_or_admin)):
 # ── EAN-Capture (Admin liest Barcode von der Kasse ein) ───────────────────────
 
 @router.post("/ean/start-capture")
-def ean_start_capture(_: str = Depends(_require_admin)):
+def ean_start_capture(body: Optional[dict] = None, _: str = Depends(_require_admin)):
+    """multi=true (Inventur): bleibt aktiv und sammelt jeden Scan, bis der Admin abbricht."""
     with _ean_lock:
+        multi = bool(body and body.get("multi") is True)
+        keep = multi and _ean_capture["active"] and _ean_capture["multi"] and time.time() <= _ean_capture["expires"]
         _ean_capture["active"] = True
         _ean_capture["result"] = None
+        _ean_capture["multi"] = multi
+        if not keep:   # läuft die Dauererfassung schon, gehen schon gesammelte Scans nicht verloren
+            _ean_capture["codes"] = []
         _ean_capture["expires"] = time.time() + 90
     return {"ok": True}
 
@@ -247,6 +254,8 @@ def ean_cancel_capture(_: str = Depends(_require_admin)):
     with _ean_lock:
         _ean_capture["active"] = False
         _ean_capture["result"] = None
+        _ean_capture["multi"] = False
+        _ean_capture["codes"] = []
     return {"ok": True}
 
 @router.get("/ean/capture-poll")
@@ -255,7 +264,11 @@ def ean_capture_poll(_: str = Depends(_require_admin)):
         if time.time() > _ean_capture["expires"]:
             _ean_capture["active"] = False
             _ean_capture["result"] = None
-        return {"active": _ean_capture["active"], "result": _ean_capture["result"]}
+            _ean_capture["multi"] = False
+        codes, _ean_capture["codes"] = _ean_capture["codes"], []
+        if _ean_capture["active"] and _ean_capture["multi"]:
+            _ean_capture["expires"] = time.time() + 90   # solange der Dialog offen ist und fragt
+        return {"active": _ean_capture["active"], "result": _ean_capture["result"], "codes": codes}
 
 @router.post("/ean/submit")
 def ean_submit(body: dict, _: None = Depends(_require_kasse_or_admin)):
@@ -265,6 +278,9 @@ def ean_submit(body: dict, _: None = Depends(_require_kasse_or_admin)):
         raise HTTPException(status_code=400, detail="No code")
     with _ean_lock:
         if _ean_capture["active"] and time.time() <= _ean_capture["expires"]:
+            if _ean_capture["multi"]:
+                _ean_capture["codes"].append(code)
+                return {"captured": True}
             _ean_capture["result"] = code
             _ean_capture["active"] = False
             return {"captured": True}
