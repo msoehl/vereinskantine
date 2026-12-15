@@ -137,14 +137,14 @@ function KastMultiSelect({ kastProducts, value, onChange, label }) {
   );
 }
 
-// React 19 reicht ref als gewöhnliche Eigenschaft durch, register() passt damit direkt
-const AgeSelect = (props) => (
-  <select aria-label="Jugendschutz" style={{ width: "100%", margin: 0 }} {...props}>
+// React 18 reicht ref nur über forwardRef durch; ohne bekommt register() das Feld nie zu sehen
+const AgeSelect = React.forwardRef((props, ref) => (
+  <select ref={ref} aria-label="Jugendschutz" style={{ width: "100%", margin: 0 }} {...props}>
     <option value={0}>Ohne Altersgrenze</option>
     <option value={16}>Ab 16 Jahren</option>
     <option value={18}>Ab 18 Jahren</option>
   </select>
-);
+));
 
 const addSchema = yup.object({
   name: yup.string().required("Name ist erforderlich"),

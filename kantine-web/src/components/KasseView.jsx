@@ -251,6 +251,9 @@ export default function KasseView() {
   const topupPollRef                              = useRef(null);
   const [cart, setCart]                 = useState({});
   const cartItemsCount = Object.keys(cart).length;
+  /* Jugendschutz: muss vor dem Barcode-Effekt stehen, der guestAge als Abhängigkeit liest */
+  const [guestAge, setGuestAge] = useState(0);      // bestätigtes Alter des Gastes
+  const [ageAsk, setAgeAsk] = useState(null);       // Produkt, für das die Bestätigung aussteht
   const [showForOther, setShowForOther] = useState(false);
 
   /* history */
@@ -1003,8 +1006,6 @@ export default function KasseView() {
   };
 
   // Jugendschutz: Mitglieder mit Geburtsdatum werden geprüft, Gäste bestätigen ihr Alter selbst
-  const [guestAge, setGuestAge] = useState(0);      // bestätigtes Alter des Gastes
-  const [ageAsk, setAgeAsk] = useState(null);       // Produkt, für das die Bestätigung aussteht
   useEffect(() => { setGuestAge(0); setAgeAsk(null); }, [currentUser?.id, cartItemsCount === 0]);
 
   const addToCart = (product, delta = 1, confirmedAge = guestAge) => {
