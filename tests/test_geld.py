@@ -289,3 +289,49 @@ def test_fehlende_ean_werden_erzeugt(client, admin, db, product):
     assert code[12] == str((10 - digits % 10) % 10)
     assert client.post("/products/generate-eans", headers=admin).json() == {"created": 0}
     assert client.post("/products/generate-eans").status_code in (401, 403)
+
+
+def test_rueckgaengig_nimmt_frische_buchung_zurueck(client, admin, db, member, product):
+    user, item = member(balance=10.0), product(stock=5)
+    txn = buy(client, admin, user, item, 2)
+    assert client.post(f"/transaction/{txn}/undo", headers=admin).status_code == 200
+    db.expire_all()
+    db.refresh(user), db.refresh(item)
+    assert item.stock == 5
+    assert client.post(f"/transaction/{txn}/undo", headers=admin).status_code == 404
+
+
+def test_rueckgaengig_nur_kurz_und_nicht_bei_karte(client, admin, db, main, member, product):
+    from datetime import timedelta
+    user, item = member(balance=10.0), product()
+    old = buy(client, admin, user, item, 1)
+    row = db.get(main.models.Transaction, old)
+    row.timestamp = row.timestamp - timedelta(minutes=2)
+    db.commit()
+    assert client.post(f"/transaction/{old}/undo", headers=admin).status_code == 400
+    card = buy(client, admin, user, item, 2)  # andere Menge, sonst greift der Schutz vor Doppelkäufen
+    row = db.get(main.models.Transaction, card)
+    row.payment = "karte"
+    db.commit()
+    assert client.post(f"/transaction/{card}/undo", headers=admin).status_code == 400
+
+
+def test_sammelbearbeitung_und_inventur(client, admin, db, main, product):
+    a, b = product(guest_price=3.0), product()
+    b.price = 1.0
+    db.commit()
+    cat = main.models.Category(name="Sammel-Test")
+    db.add(cat), db.commit()
+    res = client.post("/products/bulk", headers=admin, json={"ids": [a.id, b.id], "price_percent": 10, "category": "Sammel-Test"})
+    assert res.json() == {"changed": 2}
+    db.expire_all()
+    db.refresh(a), db.refresh(b)
+    assert (a.price, a.guest_price, b.price, a.category) == (2.2, 3.3, 1.1, "Sammel-Test")
+    assert client.post("/products/bulk", headers=admin, json={"ids": [a.id], "category": "gibt-es-nicht"}).status_code == 400
+    assert client.post("/products/bulk", headers=admin, json={"ids": [a.id], "price_percent": 900}).status_code == 422
+    res = client.post("/products/stock-count", headers=admin, json={"items": [{"id": a.id, "stock": 7}, {"id": b.id, "stock": 0}]})
+    assert res.json() == {"counted": 2, "changed": 2}
+    db.expire_all()
+    db.refresh(a), db.refresh(b)
+    assert (a.stock, b.stock) == (7, 0)
+    db.delete(cat), db.commit()

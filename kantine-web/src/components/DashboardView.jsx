@@ -3,7 +3,7 @@ import { formatEuro } from "../lib/money";
 import {
   ShoppingCart, Users, TrendingUp, Package,
   Wifi, WifiOff, AlertTriangle, CheckCircle,
-  RotateCcw, Monitor, Zap,
+  RotateCcw, Monitor, Zap, ListChecks,
 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -73,7 +73,73 @@ function AlertCard({ alert }) {
   );
 }
 
-export default function DashboardView() {
+/* "Was fehlt noch?": Produkte, bei denen etwas für den Alltag fehlt, mit Sprung zum Produkt */
+const CHECK_PREVIEW = 6;
+
+function ChecklistCard({ products, guestEnabled, onOpenProduct }) {
+  const [open, setOpen] = useState({});
+  if (!products) return null;
+  const sections = [
+    { key: "image", title: "Ohne Bild", hint: "An der Kasse erscheint nur der Name.", list: products.filter(p => !p.image_url) },
+    { key: "ean", title: "Ohne Strichcode (EAN)", hint: "Ohne Code lässt sich das Produkt nicht scannen.", list: products.filter(p => !p.ean) },
+    ...(guestEnabled
+      ? [{ key: "guest", title: "Ohne Gastpreis", hint: "Gäste können das Produkt nicht kaufen.", list: products.filter(p => p.guest_price == null) }]
+      : []),
+  ].filter(sec => sec.list.length > 0);
+  if (products.length === 0) {
+    sections.unshift({ key: "none", title: "Noch keine Produkte angelegt", hint: "Lege unter Produkte das erste Produkt an.", list: [] });
+  }
+  if (sections.length === 0) return null;
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-slate-700 dark:text-slate-300 text-sm font-semibold">
+          <ListChecks className="h-4 w-4" /> Was fehlt noch?
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="pt-0 space-y-3">
+        {sections.map(sec => {
+          const shown = open[sec.key] ? sec.list : sec.list.slice(0, CHECK_PREVIEW);
+          return (
+            <div key={sec.key}>
+              <div className="flex items-baseline gap-2">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{sec.title}</span>
+                {sec.list.length > 0 && <Badge variant="default">{sec.list.length}</Badge>}
+              </div>
+              <div className="text-xs text-slate-400 mb-1.5">{sec.hint}</div>
+              {sec.list.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {shown.map(p => (
+                    <button
+                      key={p.id} type="button" onClick={() => onOpenProduct(p)}
+                      className="rounded-full border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      style={{ background: "transparent", boxShadow: "none", transform: "none", minHeight: 0 }}
+                      title="Produkt öffnen"
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                  {sec.list.length > CHECK_PREVIEW && (
+                    <button
+                      type="button" onClick={() => setOpen(o => ({ ...o, [sec.key]: !o[sec.key] }))}
+                      className="text-xs text-blue-600 dark:text-blue-400 px-2"
+                      style={{ background: "transparent", border: "none", boxShadow: "none", transform: "none", minHeight: 0 }}
+                    >
+                      {open[sec.key] ? "weniger" : `+${sec.list.length - CHECK_PREVIEW} weitere`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function DashboardView({ onOpenProduct = () => {} }) {
   const authFetch = useAuth();
   const [info, setInfo]               = useState(null);
   const [settings, setSettings]       = useState({});
@@ -83,6 +149,7 @@ export default function DashboardView() {
   const [freedrinkPool, setFreedrinkPool] = useState([]); // [{key, name, count}]
   const [alerts, setAlerts]           = useState([]);
   const [sales, setSales]             = useState(null); // Buchungen für Diagramm und Rangliste
+  const [products, setProducts]       = useState(null);
 
   const confirm = useConfirm();
 
@@ -102,13 +169,15 @@ export default function DashboardView() {
 
   const refresh = async () => {
     try {
-      const [infoRes, settingsRes, hbRes, poolRes, alertsRes] = await Promise.all([
+      const [infoRes, settingsRes, hbRes, poolRes, alertsRes, productsRes] = await Promise.all([
         authFetch("/status/info"),
         fetch("/settings"),
         authFetch("/heartbeat"),
         fetch("/freigetraenke"),
         authFetch("/status/alerts"),
+        fetch("/products"),
       ]);
+      if (productsRes.ok) setProducts(await productsRes.json());
       if (infoRes.ok)     { setInfo(await infoRes.json()); setBackendOnline(true); }
       else                { setBackendOnline(false); }
       if (settingsRes.ok) setSettings(await settingsRes.json());
@@ -194,6 +263,8 @@ export default function DashboardView() {
       )}
 
       <DisputesCard />
+
+      <ChecklistCard products={products} guestEnabled={!!settings.guest_enabled} onOpenProduct={onOpenProduct} />
 
       {/* ── Stat Cards ── */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

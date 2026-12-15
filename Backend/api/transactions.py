@@ -194,6 +194,32 @@ def delete_transaction(
     manager.broadcast_sync("users_changed")
     return result
 
+UNDO_SECONDS = 30  # so lange darf die Kasse eine eben gebuchte Buchung selbst zurücknehmen
+
+
+@router.post("/transaction/{transaction_id}/undo")
+def undo_transaction(
+    transaction_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(_require_kasse_or_admin),
+):
+    """Rückgängig direkt nach dem Buchen an der Kasse, ohne Verwalter. Nur für frische Buchungen,
+    Kartenzahlungen nicht: dort muss das Geld in SumUp selbst zurückgebucht werden."""
+    txn = db.get(Transaction, transaction_id)
+    if not txn:
+        raise HTTPException(status_code=404, detail="Buchung nicht gefunden")
+    if txn.payment == "karte":
+        raise HTTPException(status_code=400, detail="Kartenzahlungen lassen sich hier nicht zurücknehmen")
+    now = get_local_now()
+    if txn.timestamp is not None and txn.timestamp.tzinfo is None:
+        now = now.replace(tzinfo=None)  # SQLite speichert die Zeit ohne Zeitzone
+    if txn.timestamp is None or (now - txn.timestamp).total_seconds() > UNDO_SECONDS:
+        raise HTTPException(status_code=400, detail="Zu spät: Die Buchung kann nur der Verwalter stornieren")
+    with vf_queue.locked():
+        result = _cancel_transaction(transaction_id, db, "Kasse (Rückgängig)")
+    manager.broadcast_sync("users_changed")
+    return result
+
 def _cancel_transaction(transaction_id: int, db: Session, admin_user: str) -> dict:
     txn = db.get(Transaction, transaction_id)
     if not txn:

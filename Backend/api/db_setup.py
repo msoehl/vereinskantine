@@ -38,6 +38,7 @@ def _migrate_db(db: Session):
         "ALTER TABLE products ADD COLUMN image_url TEXT",
         "ALTER TABLE products ADD COLUMN ean TEXT",
         "ALTER TABLE products ADD COLUMN stock INTEGER",
+        "ALTER TABLE products ADD COLUMN min_stock INTEGER",
         "ALTER TABLE products ADD COLUMN guest_only BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN balance REAL NOT NULL DEFAULT 0.0",
         "ALTER TABLE users ADD COLUMN monthly_budget_limit REAL",

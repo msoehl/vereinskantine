@@ -6,10 +6,16 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ### Neu
 
+- **Was fehlt noch?** Das Dashboard zeigt Produkte ohne Bild, ohne EAN und ohne Gastpreis. Ein Klick öffnet das Produkt.
+- **Inventur per Scanner:** Artikel scannen zählt hoch, die Menge lässt sich auch eintippen. Das Ergebnis ist ein druckbarer Bericht mit den Abweichungen zum Bestand. Vereinsflieger wird dabei nicht verändert.
+- **Mindestbestand und Einkaufsliste:** Je Produkt lässt sich ein Mindestbestand festlegen (ohne Angabe gilt 5). **Einkaufsliste** druckt alle Produkte darunter, nach Kategorien geordnet. Die Warnung im Dashboard nutzt denselben Wert.
+- **Rückgängig an der Kasse:** Nach einer Buchung erscheint 5 Sekunden lang **Rückgängig**. Der Warenkorb bleibt zum Korrigieren. Kartenzahlungen sind ausgenommen.
+- **Produkte gemeinsam ändern:** Mehrere Produkte markieren und Kategorie, Mehrwertsteuer, Gastpreis, Mindestbestand oder alle Preise um einen Prozentsatz ändern. Dazu Suche und Sortierung nach Name, Preis und Bestand.
 - **Strichcodes drucken:** In der Produktliste druckt **Strichcodes drucken** ein Blatt mit allen Produkten, nach Kategorien geordnet. Produkte ohne EAN bekommen dabei automatisch einen eigenen Code, der mit `200` beginnt und nie mit einem Markenartikel verwechselt wird. Vorhandene Codes bleiben unverändert.
 
 ### Geändert
 
+- Die Reihenfolge der Produkte lässt sich auch mit Pfeilen **nach oben** und **nach unten** ändern, nicht nur durch Ziehen. Das Ziehen funktioniert jetzt auch in Firefox.
 - **Produktbild:** Nach dem Auswählen eines Bildes öffnet sich ein Fenster, in dem du den Ausschnitt festlegst. Der Vorschlag ist automatisch erkannt (ohne leeren Rand oder Hintergrund), der Rahmen lässt sich verschieben und ziehen. Das Bild wird zugeschnitten hochgeladen.
 
 ### Behoben

@@ -6,7 +6,7 @@ import { useAuth } from "../AuthContext";
 import { FieldLabel } from "./ui/field";
 import { useConfirm } from "./ui/confirm";
 import { IconButton } from "./ui/icon-button";
-import { CircleCheck, GripVertical, Image, Package, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleCheck, GripVertical, Image, Package, Pencil, Search, Trash2 } from "lucide-react";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import ToggleSwitch from "./ToggleSwitch";
@@ -17,6 +17,9 @@ import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { printEanSheet } from "../lib/ean";
 import ImageCropDialog from "./ImageCropDialog";
+import BulkEditDialog from "./BulkEditDialog";
+import InventurDialog from "./InventurDialog";
+import { isLow, printShoppingList } from "../lib/printLists";
 
 function BarcodeIcon({ size = 20, color = "currentColor" }) {
   return (
@@ -159,6 +162,8 @@ const AgeSelect = React.forwardRef((props, ref) => (
   </select>
 ));
 
+const sortBtn = { background: "none", border: "none", padding: 0, margin: 0, font: "inherit", color: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, boxShadow: "none", transform: "none", minHeight: 0 };
+
 const addSchema = yup.object({
   name: yup.string().required("Name ist erforderlich"),
   price: yup.number().typeError("Preis muss eine Zahl sein").min(0, "Preis darf nicht negativ sein").required(),
@@ -218,6 +223,11 @@ export default function ProductsView({
     })) deleteProduct(prod.id);
   };
   const [localProducts, setLocalProducts] = useState(products);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState({ key: null, dir: 1 }); // key: name | price | stock
+  const [selected, setSelected] = useState(() => new Set());
+  const [showBulk, setShowBulk] = useState(false);
+  const [showInventur, setShowInventur] = useState(false);
   const kastProducts = products.filter(p => p.is_kast);
   const [editImageUrl, setEditImageUrl] = useState(null);
   const dragIdx = useRef(null);
@@ -256,25 +266,40 @@ export default function ProductsView({
 
   useEffect(() => { setLocalProducts(products); }, [products]);
 
-  const handleDragStart = (catName, i) => { dragIdx.current = { catName, i }; };
+  const reorderable = !query.trim() && !sort.key;   // mit Suche oder Sortierung wäre die Reihenfolge nicht die gespeicherte
+  const handleDragStart = (e, catName, i) => {
+    dragIdx.current = { catName, i };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(i)); // Firefox startet das Ziehen sonst nicht
+  };
   const handleDragOver  = (e, catName, i) => { e.preventDefault(); setDragOver({ catName, i }); };
   const handleDragEnd   = () => { dragIdx.current = null; setDragOver(null); };
-  const handleDrop      = async (dropCat, dropIdx) => {
-    const from = dragIdx.current;
-    dragIdx.current = null;
-    setDragOver(null);
-    if (!from || from.catName !== dropCat || from.i === dropIdx) return;
-    const catProds = localProducts.filter(p => p.category === dropCat);
-    const [moved] = catProds.splice(from.i, 1);
-    catProds.splice(dropIdx, 0, moved);
+  /* Verschiebt ein Produkt innerhalb seiner Kategorie und speichert die Reihenfolge */
+  const moveWithinCategory = async (cat, fromIdx, toIdx) => {
+    if (fromIdx === toIdx) return;
+    const catProds = localProducts.filter(p => p.category === cat);
+    if (toIdx < 0 || toIdx >= catProds.length) return;
+    const [moved] = catProds.splice(fromIdx, 1);
+    catProds.splice(toIdx, 0, moved);
     // rebuild full list: replace this category's products in-place, preserve others
     let catIdx = 0;
-    const reordered = localProducts.map(p => p.category === dropCat ? catProds[catIdx++] : p);
+    const reordered = localProducts.map(p => p.category === cat ? catProds[catIdx++] : p);
     setLocalProducts(reordered);
-    await authFetch("/products/reorder", {
+    const res = await authFetch("/products/reorder", {
       method: "POST",
       body: JSON.stringify(reordered.map(p => p.id)),
     });
+    if (!res.ok) {
+      setLocalProducts(localProducts);
+      showToast("Die Reihenfolge konnte nicht gespeichert werden.", "error");
+    }
+  };
+  const handleDrop = async (dropCat, dropIdx) => {
+    const from = dragIdx.current;
+    dragIdx.current = null;
+    setDragOver(null);
+    if (!from || from.catName !== dropCat) return;
+    await moveWithinCategory(dropCat, from.i, dropIdx);
   };
 
   useEffect(() => {
@@ -319,6 +344,7 @@ export default function ProductsView({
       is_freedrink: data.is_freedrink || false,
       ean: data.ean || null,
       stock: data.stock != null && data.stock !== "" ? parseInt(data.stock, 10) : null,
+      min_stock: data.min_stock != null && data.min_stock !== "" ? parseInt(data.min_stock, 10) : null,
       freedrink_kast_ids: data.freedrink_kast_ids || null,
       min_age: Number(data.min_age) || 0,
     });
@@ -338,6 +364,7 @@ export default function ProductsView({
       is_freedrink: data.is_freedrink || false,
       ean: data.ean || null,
       stock: data.stock != null && data.stock !== "" ? parseInt(data.stock, 10) : null,
+      min_stock: data.min_stock != null && data.min_stock !== "" ? parseInt(data.min_stock, 10) : null,
       freedrink_kast_ids: data.freedrink_kast_ids || null,
       min_age: Number(data.min_age) || 0,
     });
@@ -357,6 +384,7 @@ export default function ProductsView({
       setValue("ean", editingProduct.ean || "");
       setValue("min_age", editingProduct.min_age || 0);
       setValue("stock", editingProduct.stock ?? "");
+      setValue("min_stock", editingProduct.min_stock ?? "");
       setValue("freedrink_kast_ids", editingProduct.freedrink_kast_ids || "");
       setEditImageUrl(editingProduct.image_url || null);
     }
@@ -365,7 +393,7 @@ export default function ProductsView({
   const stockColor = (prod) => {
     if (prod.stock == null) return undefined;
     if (prod.stock === 0) return "#ef4444";
-    if (prod.stock <= 3)  return "#f59e0b";
+    if (isLow(prod))      return "#f59e0b";
     return "#64748b";
   };
 
@@ -383,6 +411,36 @@ export default function ProductsView({
     }
   };
 
+  const printList = () => {
+    const result = printShoppingList(categories, localProducts);
+    if (result === "empty") showToast("Kein Produkt liegt unter dem Mindestbestand.");
+    else if (result === "blocked") showToast("Das Druckfenster wurde blockiert. Bitte Pop-ups für diese Seite erlauben.", "error");
+  };
+
+  const toggleSort = (key) => setSort(prev => (prev.key !== key ? { key, dir: 1 } : prev.dir === 1 ? { key, dir: -1 } : { key: null, dir: 1 }));
+  const sortMark = (key) => (sort.key === key ? (sort.dir === 1 ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />) : null);
+  const ariaSort = (key) => (sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none");
+
+  const needle = query.trim().toLowerCase();
+  const matchesQuery = (p) => !needle || [p.name, p.category, p.ean, p.vereinsflieger_articleid]
+    .some(v => v && String(v).toLowerCase().includes(needle));
+  const sortValue = { name: p => p.name.toLowerCase(), price: p => p.price, stock: p => (p.stock == null ? -1 : p.stock) };
+  const arrange = (list) => {
+    const found = list.filter(matchesQuery);
+    if (!sort.key) return found;
+    const get = sortValue[sort.key];
+    return [...found].sort((a, b) => (get(a) < get(b) ? -1 : get(a) > get(b) ? 1 : 0) * sort.dir);
+  };
+  const visibleIds = arrange(localProducts).map(p => p.id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selected.has(id));
+  const toggleOne = (id) => setSelected(prev => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next; });
+  const toggleAllVisible = () => setSelected(prev => {
+    const next = new Set(prev);
+    allVisibleSelected ? visibleIds.forEach(id => next.delete(id)) : visibleIds.forEach(id => next.add(id));
+    return next;
+  });
+  const selectedProducts = localProducts.filter(p => selected.has(p.id));
+
   return (
     <>
       {/* ── Add-Form ── */}
@@ -398,6 +456,8 @@ export default function ProductsView({
               <Button variant="secondary" size="sm" onClick={syncProducts}>Artikel aus Vereinsflieger laden</Button>
             )}
             <Button variant="secondary" size="sm" onClick={printCodes}>Strichcodes drucken</Button>
+            {stockEnabled && <Button variant="secondary" size="sm" onClick={() => setShowInventur(true)}>Inventur</Button>}
+            {stockEnabled && <Button variant="secondary" size="sm" onClick={printList}>Einkaufsliste</Button>}
           </>} />
 
       <Card className="mb-6 overflow-hidden">
@@ -499,12 +559,43 @@ export default function ProductsView({
                   <input type="number" min="0" {...registerAdd("stock")} style={{ width: "100%", margin: 0 }} placeholder="optional" />
                 </div>
               )}
+              {stockEnabled && (
+                <div>
+                  <FieldLabel>Mindestbestand (optional)</FieldLabel>
+                  <input type="number" min="0" {...registerAdd("min_stock")} style={{ width: "100%", margin: 0 }} placeholder="Standard: 5" />
+                </div>
+              )}
               <div className="sm:col-span-2 lg:col-span-3 pt-2">
                 <Button type="submit">Produkt hinzufügen</Button>
               </div>
             </form>
           </div>
         </div>
+
+        {/* ── Suche und Sammelbearbeitung ── */}
+        {localProducts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 p-3 sm:px-4 border-b border-slate-200 dark:border-slate-800">
+            <div style={{ position: "relative", flex: "1 1 220px", maxWidth: 360 }}>
+              <Search size={15} aria-hidden="true" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#94a3b8", pointerEvents: "none" }} />
+              <input
+                type="search" value={query} onChange={e => setQuery(e.target.value)}
+                placeholder="Suchen nach Name, Kategorie oder EAN"
+                aria-label="Produkte suchen" style={{ width: "100%", margin: 0, paddingLeft: 32 }}
+              />
+            </div>
+            {selected.size > 0 ? (
+              <>
+                <span className="text-sm font-medium">{selected.size} ausgewählt</span>
+                <Button size="sm" onClick={() => setShowBulk(true)}>Gemeinsam ändern</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Auswahl aufheben</Button>
+              </>
+            ) : (
+              <span className="text-xs text-slate-400">
+                {reorderable ? "Zeilen ziehen ändert die Reihenfolge an der Kasse." : "Bei Suche oder Sortierung ist das Ziehen ausgeschaltet."}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* ── Tabelle ── */}
         <div className="overflow-x-auto">
@@ -518,19 +609,31 @@ export default function ProductsView({
             const catOrder = categories.map(c => c.name);
             const catMeta  = Object.fromEntries(categories.map(c => [c.name, c]));
             const grouped  = catOrder
-              .map(catName => ({ catName, prods: localProducts.filter(p => p.category === catName) }))
+              .map(catName => ({ catName, prods: arrange(localProducts.filter(p => p.category === catName)) }))
               .filter(g => g.prods.length > 0);
-            const uncategorized = localProducts.filter(p => !catOrder.includes(p.category));
+            const uncategorized = arrange(localProducts.filter(p => !catOrder.includes(p.category)));
             if (uncategorized.length > 0) grouped.push({ catName: null, prods: uncategorized });
+            if (grouped.length === 0) {
+              return (
+                <div className="empty-state">
+                  <Search size={36} aria-hidden="true" className="empty-state-icon" />
+                  <div className="empty-state-title">Nichts gefunden</div>
+                  <div className="empty-state-hint">Zu „{query}“ passt kein Produkt.</div>
+                </div>
+              );
+            }
             return (
               <table className="table-cards cards-compact w-full" style={{ minWidth: 400, margin: 0 }}>
                 <thead>
                   <tr>
+                    <th className="th-modern" style={{ width: 34 }}>
+                      <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} aria-label="Alle angezeigten Produkte auswählen" style={{ width: 16, height: 16, margin: 0 }} />
+                    </th>
                     <th className="th-modern" style={{ width: 28 }}></th>
                     <th className="th-modern" style={{ width: 48 }}>Bild</th>
-                    <th className="th-modern">Name</th>
-                    <th className="th-modern">Preis</th>
-                    {stockEnabled && <th className="th-modern">Bestand</th>}
+                    <th className="th-modern" aria-sort={ariaSort("name")}><button type="button" className="sort-head" onClick={() => toggleSort("name")} style={sortBtn}>Name {sortMark("name")}</button></th>
+                    <th className="th-modern" aria-sort={ariaSort("price")}><button type="button" className="sort-head" onClick={() => toggleSort("price")} style={sortBtn}>Preis {sortMark("price")}</button></th>
+                    {stockEnabled && <th className="th-modern" aria-sort={ariaSort("stock")}><button type="button" className="sort-head" onClick={() => toggleSort("stock")} style={sortBtn}>Bestand {sortMark("stock")}</button></th>}
                     <th className="th-modern" style={{ textAlign: "right" }}>Aktionen</th>
                   </tr>
                 </thead>
@@ -538,7 +641,7 @@ export default function ProductsView({
                   {grouped.map(({ catName, prods }) => (
                     <React.Fragment key={catName ?? "__none__"}>
                       <tr className="c-group">
-                        <td colSpan={stockEnabled ? 6 : 5} style={{
+                        <td colSpan={stockEnabled ? 7 : 6} style={{
                           background: catMeta[catName]?.color ?? "#64748b",
                           color: "#fff",
                           fontSize: 13,
@@ -552,20 +655,23 @@ export default function ProductsView({
                       {prods.map((prod, i) => (
                         <tr
                           key={prod.id}
-                          draggable
-                          onDragStart={() => handleDragStart(catName, i)}
+                          draggable={reorderable}
+                          onDragStart={e => handleDragStart(e, catName, i)}
                           onDragOver={e => handleDragOver(e, catName, i)}
                           onDrop={() => handleDrop(catName, i)}
                           onDragEnd={handleDragEnd}
                           style={{
-                            cursor: "grab",
+                            cursor: reorderable ? "grab" : "default",
                             opacity: dragIdx.current?.catName === catName && dragIdx.current?.i === i ? 0.4 : 1,
                             background: dragOver?.catName === catName && dragOver?.i === i ? "rgba(59,130,246,0.08)" : undefined,
                             borderTop: dragOver?.catName === catName && dragOver?.i === i ? "2px solid #3b82f6" : undefined,
                             transition: "background 0.1s",
                           }}
                         >
-                          <td data-label="" className="c-drag" style={{ textAlign: "center", color: "#94a3b8", fontSize: 16, userSelect: "none", padding: "8px 4px" }}><GripVertical size={16} aria-hidden="true" /></td>
+                          <td data-label="" className="c-check" style={{ textAlign: "center", padding: "8px 4px" }}>
+                            <input type="checkbox" checked={selected.has(prod.id)} onChange={() => toggleOne(prod.id)} aria-label={`${prod.name} auswählen`} style={{ width: 16, height: 16, margin: 0 }} />
+                          </td>
+                          <td data-label="" className="c-drag" style={{ textAlign: "center", color: "#94a3b8", fontSize: 16, userSelect: "none", padding: "8px 4px" }}><GripVertical size={16} aria-hidden="true" style={{ opacity: reorderable ? 1 : 0.25 }} /></td>
                           <td data-label="" className={prod.image_url ? "c-img" : "c-empty"} style={{ textAlign: "center", padding: 6 }}>
                             {prod.image_url
                               ? <img src={prod.image_url} alt="" style={{ width: 36, height: 36, objectFit: "cover", borderRadius: 6 }} />
@@ -593,6 +699,12 @@ export default function ProductsView({
                           )}
                           <td className="c-end">
                             <div className="flex items-center justify-end gap-1">
+                              {reorderable && catName != null && (
+                                <>
+                                  <IconButton icon={ArrowUp} label={`${prod.name} nach oben`} disabled={i === 0} onClick={() => moveWithinCategory(catName, i, i - 1)} />
+                                  <IconButton icon={ArrowDown} label={`${prod.name} nach unten`} disabled={i === prods.length - 1} onClick={() => moveWithinCategory(catName, i, i + 1)} />
+                                </>
+                              )}
                               <IconButton icon={Pencil} label={`${prod.name} bearbeiten`} onClick={() => startEditProduct(prod)} />
                               <IconButton icon={Trash2} danger label={`${prod.name} löschen`} onClick={() => askDelete(prod)} />
                             </div>
@@ -607,6 +719,25 @@ export default function ProductsView({
           })()}
         </div>
       </Card>
+
+      {showBulk && (
+        <BulkEditDialog
+          products={selectedProducts}
+          categories={categories}
+          useGuest={useGuest}
+          stockEnabled={stockEnabled}
+          onClose={() => setShowBulk(false)}
+          onDone={(changed) => { setShowBulk(false); setSelected(new Set()); showToast(`${changed} Produkt${changed === 1 ? "" : "e"} geändert.`); }}
+        />
+      )}
+      {showInventur && (
+        <InventurDialog
+          products={localProducts}
+          categories={categories}
+          onClose={() => setShowInventur(false)}
+          onSaved={(r) => { setShowInventur(false); showToast(`Inventur gespeichert: ${r.counted} Produkte gezählt, ${r.changed} mit neuem Bestand.`); }}
+        />
+      )}
 
       {/* ── Bearbeiten-Modal ── */}
       {editingProduct && (
@@ -705,6 +836,12 @@ export default function ProductsView({
                   <div>
                     <FieldLabel>Lagerbestand (optional)</FieldLabel>
                     <input {...registerEdit("stock")} type="number" min="0" placeholder="optional" style={{ width: "100%", margin: 0 }} />
+                  </div>
+                )}
+                {stockEnabled && (
+                  <div>
+                    <FieldLabel>Mindestbestand (optional)</FieldLabel>
+                    <input {...registerEdit("min_stock")} type="number" min="0" placeholder="Standard: 5" style={{ width: "100%", margin: 0 }} />
                   </div>
                 )}
                 <div>

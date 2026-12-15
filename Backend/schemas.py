@@ -31,6 +31,7 @@ class ProductOut(BaseModel):
     image_url: Optional[str] = None
     ean: Optional[str] = None
     stock: Optional[int] = None
+    min_stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
     min_age: int = 0
 
@@ -48,6 +49,7 @@ class ProductCreate(InputModel):
     guest_price: Optional[float] = None
     ean: Optional[str] = None
     stock: Optional[int] = None
+    min_stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
     min_age: int = 0
 
@@ -80,6 +82,7 @@ class ProductUpdate(InputModel):
     guest_price: Optional[float] = None
     ean: Optional[str] = None
     stock: Optional[int] = None
+    min_stock: Optional[int] = None
     freedrink_kast_ids: Optional[str] = None  # JSON-Liste, z.B. "[3,7]"
     min_age: int = 0
 
@@ -254,3 +257,72 @@ class ActivityLogOut(BaseModel):
 
 class KasseTokenCreate(BaseModel):
     name: str
+
+
+class BulkProductEdit(InputModel):
+    """Sammelbearbeitung: nur gesetzte Felder werden geändert."""
+    ids: List[int]
+    category: Optional[str] = None
+    salestax: Optional[float] = None
+    guest_price: Optional[float] = None
+    clear_guest_price: bool = False
+    min_stock: Optional[int] = None
+    price_percent: Optional[float] = None  # gilt für Preis und Gastpreis
+
+    @field_validator("ids")
+    @classmethod
+    def ids_ok(cls, v):
+        if not v or len(v) > 1000:
+            raise ValueError("Bitte mindestens ein Produkt wählen")
+        return v
+
+    @field_validator("salestax")
+    @classmethod
+    def tax_ok(cls, v):
+        if v is not None and not 0 <= v <= 100:
+            raise ValueError("Mehrwertsteuer muss zwischen 0 und 100 liegen")
+        return v
+
+    @field_validator("guest_price")
+    @classmethod
+    def guest_ok(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("Gastpreis darf nicht negativ sein")
+        return v
+
+    @field_validator("min_stock")
+    @classmethod
+    def min_ok(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("Mindestbestand darf nicht negativ sein")
+        return v
+
+    @field_validator("price_percent")
+    @classmethod
+    def percent_ok(cls, v):
+        if v is not None and not -90 <= v <= 500:
+            raise ValueError("Der Prozentsatz muss zwischen -90 und 500 liegen")
+        return v
+
+
+class StockCountItem(InputModel):
+    id: int
+    stock: int
+
+    @field_validator("stock")
+    @classmethod
+    def stock_ok(cls, v):
+        if v < 0 or v > 1_000_000:
+            raise ValueError("Bestand muss zwischen 0 und 1000000 liegen")
+        return v
+
+
+class StockCount(InputModel):
+    items: List[StockCountItem]
+
+    @field_validator("items")
+    @classmethod
+    def items_ok(cls, v):
+        if not v or len(v) > 2000:
+            raise ValueError("Keine Zählung übergeben")
+        return v

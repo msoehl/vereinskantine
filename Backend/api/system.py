@@ -99,7 +99,7 @@ def get_alerts(db: Session = Depends(get_db), _: str = Depends(_require_admin)):
     if settings.get("stock_enabled"):
         low_products = db.query(models.Product).filter(
             models.Product.stock != None,
-            models.Product.stock <= LOW_STOCK_THRESHOLD,
+            models.Product.stock <= func.coalesce(models.Product.min_stock, LOW_STOCK_THRESHOLD),
             models.Product.deleted_at == None,
         ).order_by(models.Product.stock).all()
         if low_products:

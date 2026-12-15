@@ -225,6 +225,52 @@ def generate_missing_eans(db: Session = Depends(get_db), admin_user: str = Depen
     return {"created": created}
 
 
+@router.post("/products/bulk")
+def bulk_edit_products(body: schemas.BulkProductEdit, db: Session = Depends(get_db), admin_user: str = Depends(_require_admin)):
+    """Ändert Kategorie, Mehrwertsteuer, Gastpreis, Mindestbestand oder alle Preise um einen Prozentsatz."""
+    if body.category is not None and not db.get(models.Category, body.category):
+        raise HTTPException(status_code=400, detail="Kategorie nicht gefunden")
+    products = db.query(models.Product).filter(models.Product.id.in_(body.ids), models.Product.deleted_at.is_(None)).all()
+    if not products:
+        raise HTTPException(status_code=404, detail="Keine Produkte gefunden")
+    factor = 1 + body.price_percent / 100 if body.price_percent is not None else None
+    for prod in products:
+        if body.category is not None:
+            prod.category = body.category
+        if body.salestax is not None:
+            prod.salestax = body.salestax
+        if body.min_stock is not None:
+            prod.min_stock = body.min_stock
+        if body.clear_guest_price:
+            prod.guest_price = None
+        elif body.guest_price is not None:
+            prod.guest_price = body.guest_price
+        if factor is not None:
+            prod.price = round(prod.price * factor, 2)
+            if prod.guest_price is not None and not body.clear_guest_price and body.guest_price is None:
+                prod.guest_price = round(prod.guest_price * factor, 2)
+    db.commit()
+    log_activity(db, "edit", "product", None, None, f"{len(products)} Produkte gemeinsam geändert", user=admin_user)
+    manager.broadcast_sync("products_changed")
+    return {"changed": len(products)}
+
+
+@router.post("/products/stock-count")
+def save_stock_count(body: schemas.StockCount, db: Session = Depends(get_db), admin_user: str = Depends(_require_admin)):
+    """Übernimmt gezählte Bestände (Inventur). Gezählt ist gezählt: der alte Bestand wird überschrieben."""
+    counts = {item.id: item.stock for item in body.items}
+    products = db.query(models.Product).filter(models.Product.id.in_(list(counts)), models.Product.deleted_at.is_(None)).all()
+    changed = 0
+    for prod in products:
+        if prod.stock != counts[prod.id]:
+            changed += 1
+        prod.stock = counts[prod.id]
+    db.commit()
+    log_activity(db, "edit", "product", None, None, f"Inventur: {len(products)} Bestände gezählt, {changed} geändert", user=admin_user)
+    manager.broadcast_sync("products_changed")
+    return {"counted": len(products), "changed": changed}
+
+
 def _claim_product_name_and_ean(db: Session, name: str, ean: Optional[str], exclude_id: Optional[int] = None) -> None:
     """name und ean sind in der DB eindeutig. Gelöschte Produkte geben beides frei (Buchungen
     speichern den Produktnamen selbst); bei aktiven Produkten → 400 statt IntegrityError."""

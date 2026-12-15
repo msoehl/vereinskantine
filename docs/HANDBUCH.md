@@ -70,6 +70,7 @@ Einkaufen geht in drei Schritten: anmelden, Produkte antippen, buchen. Das Geld 
 1. Oben eine Kategorie wählen und Produkte antippen. Mit Barcode-Scanner reicht es, den Artikel zu scannen.
 2. Rechts im Warenkorb Menge und Summe prüfen.
 3. Bezahlen antippen und auf „Buchung erfolgreich!“ warten.
+4. Vertippt? Auf der Bestätigung steht 5 Sekunden lang **Rückgängig**. Ein Tipp nimmt die Buchung zurück, der Warenkorb bleibt zum Korrigieren. Bei Kartenzahlungen gibt es das nicht, dort muss das Geld in SumUp zurückgebucht werden.
 
 ![Kasse mit Produkten und Warenkorb](screenshot-kasse-produkte.png)
 
@@ -120,7 +121,7 @@ Mit **Mitgliederpreis freigeben** kann ein Mitglied dem Gast die günstigeren Pr
 
 Öffne die Verwaltung im Browser und melde dich mit Benutzername und Passwort an. Nach 10 Minuten ohne Eingabe wirst du abgemeldet.
 
-Das **Dashboard** zeigt Umsatz von heute, Warnungen (negatives Guthaben, niedriger Bestand, Kasse offline), den Freigetränke-Pool und die verbundenen Kassen.
+Das **Dashboard** zeigt Umsatz von heute, Warnungen (negatives Guthaben, niedriger Bestand, Kasse offline), den Freigetränke-Pool und die verbundenen Kassen. Die Karte **Was fehlt noch?** listet Produkte ohne Bild, ohne EAN und (bei Gastverkauf) ohne Gastpreis. Ein Klick auf den Namen öffnet das Produkt.
 
 ![Dashboard der Verwaltung](screenshot-admin-dashboard.png)
 
@@ -152,6 +153,10 @@ Unter **Produkte** legst du ein neues Produkt an. Name, Preis und Kategorie sind
 *Abb. 4: Produktliste, nach Kategorien geordnet*
 
 Ein Produkt mit einem Mitgliederpreis von 0 € und einem Gastpreis können nur Gäste kaufen.
+
+**Suchen, sortieren, gemeinsam ändern:** Das Suchfeld über der Liste findet nach Name, Kategorie und EAN. Ein Klick auf **Name**, **Preis** oder **Bestand** sortiert die Liste. Mit den Haken markierst du mehrere Produkte und änderst über **Gemeinsam ändern** Kategorie, Mehrwertsteuer, Gastpreis, Mindestbestand oder alle Preise um einen Prozentsatz. Nur angekreuzte Zeilen werden geändert. Die Reihenfolge an der Kasse änderst du mit den Pfeilen **nach oben** und **nach unten** oder durch Ziehen. Bei Suche und Sortierung ist das ausgeschaltet.
+
+**Inventur und Einkaufsliste** (bei eingeschaltetem Lagerbestand): **Inventur** öffnet ein Fenster, in dem du Artikel mit dem Barcode-Scanner einliest. Jeder Scan zählt einen dazu, die Menge lässt sich auch eintippen. **Bericht drucken** erstellt eine Liste mit den Abweichungen zum Bestand (Soll, gezählt, Differenz). Vereinsflieger bekommt dabei nichts, Abweichungen trägst du dort selbst nach. Nur wenn **Lagerbestand aus Vereinsflieger übernehmen** aus ist, kannst du die Zählung zusätzlich mit **Als Bestand übernehmen** in die Kantine übernehmen. Beim Produkt legst du den **Mindestbestand** fest (ohne Angabe gilt 5). **Einkaufsliste** druckt alle Produkte darunter, nach Kategorien geordnet.
 
 ### 4.3 Jugendschutz
 
@@ -215,7 +220,7 @@ Alle Verkäufe stehen unter **Transaktionen**, nach Monaten geordnet.
 *Abb. 6: Buchungen eines Monats*
 
 - **Suchen:** nach Benutzer oder Produkt, filterbar nach Art der Buchung (Mitgliedskauf, Gastverkauf, für ein anderes Mitglied).
-- **Stornieren:** Buchung öffnen, **Transaktion stornieren** und bestätigen. Das lässt sich nicht rückgängig machen.
+- **Stornieren:** Buchung öffnen, **Transaktion stornieren** und bestätigen. Das lässt sich nicht rückgängig machen. Eine Buchung, die eben erst an der Kasse entstand, nimmt die Kasse selbst mit **Rückgängig** zurück.
 - **Monatsabrechnung:** Monat wählen, **Monat als Excel**. Die Datei enthält alle Buchungen, verkaufte Mengen je Produkt, Umsätze je Mitglied, Gastverkäufe und eine Zusammenfassung.
 - **Tagesabschluss:** zeigt für einen Tag Gesamtumsatz, Barzahlungen, Guthabenzahlungen, Freigetränke, Mehrwertsteuer und Umsatz je Produkt und Kategorie. Auch als Excel exportierbar.
 

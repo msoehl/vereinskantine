@@ -1086,7 +1086,7 @@ const addProduct = async (payload) => {
       {/* Content */}
       <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
 
-      {view === "dashboard" && <DashboardView />}
+      {view === "dashboard" && <DashboardView onOpenProduct={(product) => { setView("products"); setEditingProduct(product); }} />}
 
       {view === "settings" && (
         <SettingsView

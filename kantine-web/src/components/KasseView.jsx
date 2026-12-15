@@ -1119,6 +1119,7 @@ export default function KasseView() {
     const capturedTotal = total;
     const capturedUserName = recipient?.username || "";
     const capturedItems = [...cartItems];
+    let transactionId = null;
 
     setTxStatus("loading");
     setTxMessage("");
@@ -1150,6 +1151,7 @@ export default function KasseView() {
         if (loginState === LS.GUEST_RFID || loginState === LS.GUEST_PIN) setLoginState(LS.DONE);
         return;
       }
+      transactionId = (await res.json().catch(() => ({}))).transaction_id ?? null;
     } catch {
       setTxMessage("Netzwerkfehler – Buchung nicht gespeichert.");
       setTxStatus("error");
@@ -1157,8 +1159,27 @@ export default function KasseView() {
       return;
     }
     await loadFreigetraenke();
-    setTxData({ total: capturedTotal, userName: capturedUserName, items: capturedItems });
+    // Kartenzahlungen lassen sich nur in SumUp zurückbuchen, dort gibt es kein Rückgängig
+    setTxData({ total: capturedTotal, userName: capturedUserName, items: capturedItems, id: meta.payment === "karte" ? null : transactionId });
     setTxStatus("success");
+  };
+
+  /* Nimmt die eben gebuchte Buchung zurück; der Warenkorb bleibt, damit man sich korrigieren kann */
+  const undoTransaction = async () => {
+    const id = txData?.id;
+    if (!id) return "Nichts zum Zurücknehmen.";
+    try {
+      const res = await fetch(`/transaction/${id}/undo`, { method: "POST", headers: kasseHeaders() });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return err.detail || "Rückgängig hat nicht geklappt.";
+      }
+    } catch {
+      return "Keine Verbindung – Rückgängig hat nicht geklappt.";
+    }
+    await loadFreigetraenke();
+    setTxStatus(null); setTxData(null); setTxMessage("");
+    return null;
   };
 
   const finishForOther = (recipient) => {
@@ -2048,6 +2069,7 @@ export default function KasseView() {
           total={txData?.total}
           userName={txData?.userName}
           items={txData?.items}
+          onUndo={txData?.id ? undoTransaction : null}
           onRetry={() => setTxStatus(null)}
           onDismiss={doLogout}
         />
@@ -2144,14 +2166,24 @@ function Screensaver({ onWake, icon = "🍺" }) {
 /* ═══════════════════════════════════════════════════════════════════════
    TRANSACTION FEEDBACK OVERLAY
 ═══════════════════════════════════════════════════════════════════════ */
-const TX_DISMISS_MS = 4000;
+const TX_DISMISS_MS = 5000;
 
-function TxFeedbackOverlay({ status, message, total, userName, items, onRetry, onDismiss }) {
+function TxFeedbackOverlay({ status, message, total, userName, items, onUndo, onRetry, onDismiss }) {
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState("");
+
   useEffect(() => {
-    if (status !== "success") return;
+    if (status !== "success" || undoing) return;
     const t = setTimeout(onDismiss, TX_DISMISS_MS);
     return () => clearTimeout(t);
-  }, [status, onDismiss]);
+  }, [status, onDismiss, undoing]);
+
+  const undo = async () => {
+    setUndoing(true);
+    setUndoError("");
+    const problem = await onUndo();
+    if (problem) { setUndoing(false); setUndoError(problem); }
+  };
 
   const overlayBg =
     status === "success" ? "rgba(0,18,6,0.96)" :
@@ -2258,6 +2290,22 @@ function TxFeedbackOverlay({ status, message, total, userName, items, onRetry, o
                 animation: `tx-progress-drain ${TX_DISMISS_MS}ms linear forwards`,
               }} />
             </div>
+
+            {onUndo && (
+              <button
+                type="button"
+                onClick={undo}
+                disabled={undoing}
+                style={{
+                  marginTop: 22, minHeight: 56, padding: "0 28px", borderRadius: 12,
+                  background: "transparent", border: "1.5px solid rgba(148,163,184,0.5)", color: "#e2e8f0",
+                  fontSize: 17, fontWeight: 600, cursor: undoing ? "wait" : "pointer",
+                }}
+              >
+                {undoing ? "Wird zurückgenommen…" : "Rückgängig"}
+              </button>
+            )}
+            {undoError && <p role="alert" style={{ color: "#fca5a5", fontSize: 14, margin: "10px 0 0" }}>{undoError}</p>}
           </>
         )}
 

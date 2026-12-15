@@ -158,8 +158,10 @@ POST /mail-templates/{key}/preview administrator
 POST /mail-templates/{key}/test administrator
 POST /member-phone administrator
 POST /products admin
+POST /products/bulk admin
 POST /products/generate-eans admin
 POST /products/reorder admin
+POST /products/stock-count admin
 POST /products/{product_id}/image admin
 POST /report administrator
 POST /report/send admin
@@ -175,6 +177,7 @@ POST /sumup/topup/create kasse_or_admin
 POST /sync/articles/vereinsflieger administrator
 POST /tank-api/receipts offen
 POST /transaction kasse_or_admin
+POST /transaction/{transaction_id}/undo kasse_or_admin
 POST /users admin
 POST /users/{user_id}/balance admin
 POST /vereinsflieger/queue/send admin

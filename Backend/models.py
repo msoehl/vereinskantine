@@ -30,6 +30,7 @@ class Product(Base):
     image_url = Column(String, nullable=True)
     ean = Column(String, nullable=True, unique=True)
     stock = Column(Integer, nullable=True)  # None = Lagerbestand nicht verfolgt
+    min_stock = Column(Integer, nullable=True)  # darunter erscheint das Produkt in Warnung und Einkaufsliste, leer = Standardwert
     freedrink_kast_ids = Column(String, nullable=True)   # JSON-Liste von Kasten-Produkt-IDs, z.B. "[3,7]"
     deleted_at = Column(DateTime, nullable=True)
     min_age = Column(Integer, default=0)                # Jugendschutz: 0 = frei, sonst 16 oder 18
