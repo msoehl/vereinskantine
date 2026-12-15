@@ -76,7 +76,8 @@
   }
 
   select {
-    height: 44px;
+    /* gleiche Höhe wie input: Zeilenhöhe + 2 × 10px Padding + 2 × 1px Rahmen */
+    height: calc(1.4em + 22px);
   }
 
   input:focus,
