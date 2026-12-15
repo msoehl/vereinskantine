@@ -48,6 +48,8 @@ class Transaction(Base):
     timestamp = Column(DateTime, default=lambda: get_local_now())
     comment = Column(String, nullable=True)
     balance_charged = Column(Boolean, nullable=True)  # wurde Guthaben abgebucht? leer = Buchung von früher
+    payment = Column(String, nullable=True)           # bar | karte | guthaben, leer = unbekannt (Buchung von früher)
+    kind = Column(String, nullable=True)              # normal | gast | fuer_andere, leer = Buchung von früher
     items = relationship("TransactionItem", back_populates="transaction")
 
 class TransactionItem(Base):
@@ -79,7 +81,7 @@ class User(Base):
     email = Column(String, nullable=True)
     birthdate = Column(String, nullable=True)           # JJJJ-MM-TT, für den Jugendschutz
     mail_lowbalance = Column(Boolean, default=True)      # Warnung bei knappem Guthaben erwünscht
-    mail_statement = Column(Boolean, default=True)       # monatlicher Kontoauszug erwünscht
+    mail_statement = Column(Boolean, default=False)      # monatlicher Kontoauszug erwünscht
     lowbalance_warned = Column(Boolean, default=False)   # schon gewarnt, bis wieder genug drauf ist
     statement_month = Column(String, nullable=True)      # zuletzt verschickter Kontoauszug (JJJJ-MM)
 

@@ -11,6 +11,7 @@ import TagesabschlussView from "./TagesabschlussView";
 import VereinsfliegerSync from "./VereinsfliegerSync";
 import { ReportSettings } from "./EmailSettings";
 import { useAuth } from "../AuthContext";
+import { isCardPayment } from "../lib/payment";
 
 const TX_TYPES = {
   normal:      { label: "Mitgliedskauf",            color: "#3b82f6", bg: "rgba(59,130,246,0.12)" },
@@ -18,9 +19,13 @@ const TX_TYPES = {
   fuer_andere: { label: "Für ein anderes Mitglied",  color: "#a78bfa", bg: "rgba(167,139,250,0.12)" },
 };
 
+// Buchungen von früher haben noch kein Feld "kind": dort entscheidet der Kommentartext
 function getTxType(t) {
+  if (t.kind === "gast") return "gastverkauf";
+  if (t.kind === "fuer_andere") return "fuer_andere";
+  if (t.kind === "normal") return "normal";
   if (!t.comment) return "normal";
-  if (t.comment.startsWith("Kantinenkauf: Gastverkauf autorisiert durch")) return "gastverkauf";
+  if (t.comment.startsWith("Kantinenkauf: Gastverkauf")) return "gastverkauf";
   if (t.comment.startsWith("Kantinenkauf: Gekauft von")) return "fuer_andere";
   return "normal";
 }
@@ -100,6 +105,11 @@ function DetailModal({ tx, getUsernameById, formatTimestamp, onClose, onStorno }
               <span style={{ fontSize: 13, color: "#dc2626", fontWeight: 500 }}>
                 Wirklich stornieren? Das lässt sich nicht rückgängig machen.
               </span>
+              {isCardPayment(tx) && (
+                <span style={{ flexBasis: "100%", fontSize: 12, color: "var(--text-muted, #64748b)" }}>
+                  Mit Karte bezahlt: Das Geld wird nicht automatisch erstattet. Bitte in SumUp selbst zurückbuchen.
+                </span>
+              )}
               <Button variant="danger" size="sm" onClick={handleStorno} disabled={stornoLoading}>
                 {stornoLoading ? "…" : "Ja, stornieren"}
               </Button>

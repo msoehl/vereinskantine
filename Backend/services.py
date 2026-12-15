@@ -156,6 +156,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
         db_trans = Transaction(
             user_id=trans.user_id, username=db_user.username, total=trans.total, timestamp=get_local_now(),
             comment=trans.comment or None, balance_charged=False,
+            payment=trans.payment, kind="gast" if is_guest else (trans.kind or "normal"),
         )
         db.add(db_trans)
         db.flush()  # assigns ID without committing; keeps operation atomic
@@ -173,6 +174,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
                 current = float(db.get(User, trans.user_id).balance or 0.0)
                 raise ValueError(f"Nicht genug Guthaben. Aktuell: {current:.2f} €, Limit: {floor:.2f} €")
             db_trans.balance_charged = True
+            db_trans.payment = "guthaben"
 
         # 2) group items by (product_id, price)
         vf_lines = []

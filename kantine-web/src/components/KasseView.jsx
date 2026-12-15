@@ -781,7 +781,7 @@ export default function KasseView() {
     } else if (loginState === LS.GUEST_RFID) {
       setHandler((code) => {
         loginByCode(code,
-          (user) => completeTransaction(`Kantinenkauf: Gastverkauf – Barzahlung (autorisiert durch ${user.username}) ${nowTime()}`),
+          (user) => completeTransaction(`Kantinenkauf: Gastverkauf – Barzahlung (autorisiert durch ${user.username}) ${nowTime()}`, null, { payment: "bar" }),
           (msg) => {
             setGuestMsg(`${msg} – bitte erneut scannen`);
             setTimeout(() => setGuestMsg("Mitglied bitte RFID scannen"), 2500);
@@ -831,7 +831,7 @@ export default function KasseView() {
     setSumupCheckoutId(null);
     setLoginState(LS.DONE);
     const paymentLabel = type === "terminal" ? "SumUp Terminal" : "SumUp QR-Code";
-    completeTransaction(`Kantinenkauf: Gastverkauf – Kartenzahlung (${paymentLabel})${sponsorNote()} ${nowTime()}`);
+    completeTransaction(`Kantinenkauf: Gastverkauf – Kartenzahlung (${paymentLabel})${sponsorNote()} ${nowTime()}`, null, { payment: "karte" });
   };
 
   const deactivateQr = async (id) => {
@@ -1084,7 +1084,7 @@ export default function KasseView() {
 
   // Freigebendes Mitglied bestätigt zugleich die Barzahlung – kein zweiter Scan
   const completeSponsoredCash = () =>
-    completeTransaction(`Kantinenkauf: Gastverkauf – Barzahlung zum Mitgliederpreis (freigegeben und autorisiert durch ${guestSponsor.username}) ${nowTime()}`);
+    completeTransaction(`Kantinenkauf: Gastverkauf – Barzahlung zum Mitgliederpreis (freigegeben und autorisiert durch ${guestSponsor.username}) ${nowTime()}`, null, { payment: "bar" });
 
   const startSumupPayment = async (type) => {
     setSumupError("");
@@ -1113,7 +1113,8 @@ export default function KasseView() {
 
   const nowTime = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-  const completeTransaction = async (comment = "", targetUser = null) => {
+  // meta: { payment: "bar" | "karte", kind: "fuer_andere" } – wird an der Buchung gespeichert
+  const completeTransaction = async (comment = "", targetUser = null, meta = {}) => {
     const recipient = targetUser || currentUser;
     const capturedTotal = total;
     const capturedUserName = recipient?.username || "";
@@ -1136,6 +1137,8 @@ export default function KasseView() {
             return result;
           }),
           comment,
+          payment: meta.payment ?? null,
+          kind: meta.kind ?? null,
           member_price_by: recipient.username === "Gästeverkauf" && guestSponsor ? guestSponsor.id : null,
         }),
       });
@@ -1160,7 +1163,7 @@ export default function KasseView() {
 
   const finishForOther = (recipient) => {
     setShowForOther(false);
-    completeTransaction(`Kantinenkauf: Gekauft von ${currentUser.username} ${nowTime()}`, recipient);
+    completeTransaction(`Kantinenkauf: Gekauft von ${currentUser.username} ${nowTime()}`, recipient, { kind: "fuer_andere" });
   };
 
   /* ── History ──────────────────────────────────────────────────────── */
@@ -1924,7 +1927,7 @@ export default function KasseView() {
           kasseToken={kasseTokenRef.current}
           onSuccess={() => {
             loadUsers();
-            completeTransaction(`Kantinenkauf: Gastverkauf – Barzahlung (autorisiert durch ${guestAuthUser.username}) ${nowTime()}`);
+            completeTransaction(`Kantinenkauf: Gastverkauf – Barzahlung (autorisiert durch ${guestAuthUser.username}) ${nowTime()}`, null, { payment: "bar" });
             setGuestAuthUser(null);
           }}
           onBack={() => { setGuestAuthUser(null); setLoginState(LS.GUEST_MANUAL); }}

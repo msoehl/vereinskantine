@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, model_validator, field_validator
-from typing import List, Any
+from typing import List, Any, Literal
 from datetime import date, datetime
 from textutil import age_on, parse_birthdate
 from typing import Optional
@@ -113,6 +113,9 @@ class TransactionIn(InputModel):
     comment: Optional[str] = ""
     # Gästeverkauf zu Mitgliederpreisen: ID des Mitglieds, das den Rabatt freigegeben hat
     member_price_by: Optional[int] = None
+    # Wie bezahlt wurde und um welche Art Kauf es geht; ohne Angabe bleibt es leer bzw. wird vom Server abgeleitet
+    payment: Optional[Literal["bar", "karte"]] = None
+    kind: Optional[Literal["normal", "fuer_andere"]] = None
     
 class TransactionFull(BaseModel):
     id: int
@@ -139,7 +142,7 @@ class UserCreate(InputModel):
     max_overdraft: Optional[float] = None
     email: Optional[str] = None
     mail_lowbalance: bool = True
-    mail_statement: bool = True
+    mail_statement: bool = False
     birthdate: Optional[str] = None
 
     _check_birthdate = field_validator("birthdate")(parse_birthdate)

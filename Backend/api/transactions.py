@@ -108,6 +108,8 @@ def get_transactions(
             "total": t.total,
             "timestamp": t.timestamp,
             "comment": t.comment or "",
+            "payment": t.payment,
+            "kind": t.kind,
             "items": [
                 {
                     "product_id": item.product_id,

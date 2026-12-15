@@ -240,3 +240,37 @@ def test_aenderungen_werden_gemeldet_lesen_nicht(client, admin, main, monkeypatc
     for path in ("/users", "/products", "/transactions", "/categories", "/disputes"):
         assert client.get(path, headers=admin).status_code == 200
     assert "data_changed" not in sent
+
+
+def _post_buy(client, admin, user, item, **extra):
+    res = client.post("/transaction", headers=admin, json={
+        "user_id": user.id, "total": item.price,
+        "items": [{"product_id": item.id, "product_name": item.name, "price": item.price, "amount": 1}], **extra})
+    assert res.status_code == 200, res.text
+    return res.json()["transaction_id"]
+
+
+def _stored(client, admin, txn_id):
+    return next(t for t in client.get("/transactions", headers=admin).json() if t["id"] == txn_id)
+
+
+def test_buchung_speichert_zahlart_und_art(client, admin, settings, db, member, product):
+    item = product()
+    settings(balance_enabled=True)
+    gast = member()
+    gast.username = "Gästeverkauf"
+    db.commit()
+    karte = _stored(client, admin, _post_buy(client, admin, gast, item, payment="karte"))
+    assert (karte["kind"], karte["payment"]) == ("gast", "karte")
+    mitglied = _stored(client, admin, _post_buy(client, admin, member(balance=10.0), item))
+    assert (mitglied["kind"], mitglied["payment"]) == ("normal", "guthaben")
+    fuer_andere = _stored(client, admin, _post_buy(client, admin, member(balance=10.0), item, kind="fuer_andere"))
+    assert fuer_andere["kind"] == "fuer_andere"
+
+
+def test_buchung_lehnt_unbekannte_zahlart_ab(client, admin, member, product):
+    item = product()
+    res = client.post("/transaction", headers=admin, json={
+        "user_id": member().id, "total": item.price, "payment": "bitcoin",
+        "items": [{"product_id": item.id, "product_name": item.name, "price": item.price, "amount": 1}]})
+    assert res.status_code == 422

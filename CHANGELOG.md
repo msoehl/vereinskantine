@@ -19,10 +19,13 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 - Nur noch 64-Bit-Raspberry-Pi-OS. Bestehende 32-Bit-Installationen bleiben beim alten Stand.
 - Pakete werden bei der Installation per Prüfsumme geprüft.
 - Die Seiten der Terminals und die Verwaltung laden erst bei Bedarf.
+- Beim Stornieren einer Kartenzahlung steht jetzt der Hinweis, dass das Geld in SumUp selbst zurückgebucht werden muss.
+- Neue Mitglieder bekommen den monatlichen Kontoauszug nur, wenn er für sie eingeschaltet wird. Bestehende Mitglieder behalten ihre Einstellung.
 
 ### Behoben
 
 - Auswahlfelder (Dropdowns) waren etwas höher als die Eingabefelder daneben.
+- Die Transaktionsliste zeigte Gastverkäufe als „Mitgliedskauf“.
 
 ## 0.2.1 - 2026-12-14
 

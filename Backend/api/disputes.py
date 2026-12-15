@@ -39,6 +39,7 @@ def list_disputes(db: Session = Depends(get_db), _: str = Depends(_require_admin
         items = db.query(TransactionItem).filter(TransactionItem.transaction_id == txn.id).all()
         result.append({
             "id": dispute.id, "transaction_id": txn.id, "timestamp": dispute.txn_time, "total": txn.total,
+            "payment": txn.payment, "comment": txn.comment or "",
             "username": user.username if user else "Gelöschtes Mitglied", "reason": dispute.reason,
             "items": ", ".join(f"{i.product_name} x{i.amount}" for i in items),
         })

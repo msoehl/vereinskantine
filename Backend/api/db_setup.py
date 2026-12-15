@@ -61,6 +61,8 @@ def _migrate_db(db: Session):
         "ALTER TABLE events ADD COLUMN track_stock BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE events ADD COLUMN code TEXT",
         "ALTER TABLE transactions ADD COLUMN balance_charged BOOLEAN",
+        "ALTER TABLE transactions ADD COLUMN payment TEXT",
+        "ALTER TABLE transactions ADD COLUMN kind TEXT",
         "ALTER TABLE transaction_items ADD COLUMN stock_deducted INTEGER",
         "ALTER TABLE event_items ADD COLUMN stock INTEGER",
         "ALTER TABLE event_sale_lines ADD COLUMN item_id INTEGER",

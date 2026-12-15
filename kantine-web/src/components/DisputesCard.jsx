@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { MessageSquareWarning } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { formatEuro } from "../lib/money";
+import { isCardPayment } from "../lib/payment";
 import { Button } from "./ui/button";
 import { useConfirm } from "./ui/confirm";
 import { SectionCard } from "./ui/section-card";
@@ -30,7 +31,7 @@ export default function DisputesCard() {
   const decide = async (d, action) => {
     if (action === "accept" && !(await confirm({
       title: "Buchung stornieren?",
-      message: `${d.username}: ${d.items} (${formatEuro(d.total)}). Das lässt sich nicht rückgängig machen.`,
+      message: `${d.username}: ${d.items} (${formatEuro(d.total)}). Das lässt sich nicht rückgängig machen.${isCardPayment(d) ? " Mit Karte bezahlt: Das Geld wird nicht automatisch erstattet, bitte in SumUp selbst zurückbuchen." : ""}`,
       confirmLabel: "Stornieren",
       danger: true,
     }))) return;
