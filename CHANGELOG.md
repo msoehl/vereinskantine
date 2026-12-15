@@ -11,7 +11,6 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ### Geändert
 
-- Der Mitgliederabgleich liest den RFID-Chip aus dem Vereinsflieger-Eintrag „RFID-Transponder“ statt aus „Schlüssel 2“. Bereits übernommene Chips bleiben erhalten.
 - Der Mitgliederabgleich erkennt jede Vereinsflieger-Rolle, die mit „Vereinskantine“ beginnt, unabhängig von Groß- und Kleinschreibung.
 - Die Übertragung nach Vereinsflieger braucht deutlich weniger Anfragen, damit das Tageslimit von 500 nicht erreicht wird. Fehlgeschlagene Buchungen werden in größeren Abständen erneut versucht.
 - Die Mitgliedsnummer für Gastverkäufe lässt sich direkt beim Abgleich mit Vereinsflieger eintragen. Fehlt sie, erscheint dort eine Warnung.
@@ -20,6 +19,12 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 - Nur noch 64-Bit-Raspberry-Pi-OS. Bestehende 32-Bit-Installationen bleiben beim alten Stand.
 - Pakete werden bei der Installation per Prüfsumme geprüft.
 - Die Seiten der Terminals und die Verwaltung laden erst bei Bedarf.
+
+## 0.2.1 - 2026-12-14
+
+### Geändert
+
+- Der Mitgliederabgleich liest den RFID-Chip aus dem Vereinsflieger-Eintrag „RFID-Transponder“ statt aus „Schlüssel 2“. Bereits übernommene Chips bleiben erhalten.
 
 ## 0.2.0 - 2026-12-13
 
