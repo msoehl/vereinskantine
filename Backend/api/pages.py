@@ -49,6 +49,25 @@ def _logo_response():
         return FileResponse(logo_path, media_type="image/svg+xml")
     return FileResponse(os.path.join(web_path, "assets", "logo-icon.svg"), media_type="image/svg+xml")
 
+def _raster_logo_response(size: int, fallback: str, media_type: str):
+    """Eigenes PNG/JPG-Logo als quadratisches Symbol (Tab, Home-Bildschirm); SVG kann dafür nicht verwendet werden."""
+    custom = _custom_logo_path()
+    if custom and not custom.endswith(".svg"):
+        try:
+            import io
+            from fastapi.responses import Response
+            from PIL import Image
+            img = Image.open(custom).convert("RGBA")
+            img.thumbnail((size, size))
+            canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+            canvas.paste(img, ((size - img.width) // 2, (size - img.height) // 2))
+            buf = io.BytesIO()
+            canvas.save(buf, "PNG")
+            return Response(buf.getvalue(), media_type="image/png", headers=_LOGO_HEADERS)
+        except Exception:
+            pass
+    return FileResponse(os.path.join(web_path, fallback), media_type=media_type)
+
 @router.get("/logo-icon.svg")
 async def serve_logo():
     return _logo_response()
@@ -80,11 +99,11 @@ async def serve_phone_icon(page: str, size: int):
 
 @router.get("/apple-touch-icon.png")
 async def serve_apple_touch_icon():
-    return FileResponse(os.path.join(web_path, "apple-touch-icon.png"), media_type="image/png")
+    return _raster_logo_response(180, "apple-touch-icon.png", "image/png")
 
 @router.get("/icon-512.png")
 async def serve_icon_512():
-    return FileResponse(os.path.join(web_path, "icon-512.png"), media_type="image/png")
+    return _raster_logo_response(512, "icon-512.png", "image/png")
 
 @router.get("/favicon.svg")
 async def serve_favicon():
@@ -92,6 +111,8 @@ async def serve_favicon():
 
 @router.get("/favicon.ico")
 async def serve_favicon_ico():
+    if _custom_logo_path() and not _custom_logo_path().endswith(".svg"):
+        return _raster_logo_response(64, "favicon.ico", "image/x-icon")
     ico_path = os.path.join(web_path, "favicon.ico")
     if os.path.exists(ico_path):
         return FileResponse(ico_path, media_type="image/x-icon")

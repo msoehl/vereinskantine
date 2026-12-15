@@ -2,6 +2,12 @@
 
 Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite [soehlsoftware.de/vereinskantine/changelog](https://soehlsoftware.de/vereinskantine/changelog/). Sie zeigt nur Abschnitte mit Versionsnummer.
 
+## Unveröffentlicht
+
+### Behoben
+
+- Ein hochgeladenes PNG- oder JPG-Logo erscheint jetzt auch als Symbol im Browser-Tab und auf dem Home-Bildschirm, nicht nur in der Anwendung.
+
 ## 0.3.0 - 2026-12-15
 
 ### Neu
