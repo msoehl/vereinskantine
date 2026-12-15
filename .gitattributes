@@ -1,3 +1,19 @@
 # Läuft auf dem Pi: immer mit LF, auch bei core.autocrlf unter Windows
 *.sh text eol=lf
 raspi/release-signers text eol=lf
+
+# Im Repository immer LF. "text" erzwingt das auch für Dateien, die Git sonst wegen eines
+# einzelnen CR für binär hält (so wurde FestView.jsx mit CRLF eingecheckt und der Diff unlesbar)
+* text=auto
+*.py text
+*.js text
+*.jsx text
+*.css text
+*.html text
+*.json text
+*.md text
+*.txt text
+*.in text
+*.yml text
+*.png binary
+*.ico binary

@@ -414,7 +414,7 @@ function Pay({ lines, total, ageLimit, onChange, onBack, onPay, cardTypes, start
 
   return (
     <Screen>
-      <TopBar title="Kassieren" onBack={busy ? null : onBack} />
+      <TopBar title="Kassieren" onBack={busy ? null : onBack} />
       <AgeHint age={ageLimit} />
       {card ? (
         <main className="flex-1 p-4 flex flex-col items-center justify-center gap-4 text-center">
