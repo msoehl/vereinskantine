@@ -2,7 +2,7 @@
 
 Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite [soehlsoftware.de/vereinskantine/changelog](https://soehlsoftware.de/vereinskantine/changelog/). Sie zeigt nur Abschnitte mit Versionsnummer.
 
-## Unveröffentlicht
+## 0.3.1 - 2026-12-15
 
 ### Neu
 
