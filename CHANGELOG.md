@@ -4,6 +4,14 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ## Unveröffentlicht
 
+### Neu
+
+- **Strichcodes drucken:** In der Produktliste druckt **Strichcodes drucken** ein Blatt mit allen Produkten, nach Kategorien geordnet. Produkte ohne EAN bekommen dabei automatisch einen eigenen Code, der mit `200` beginnt und nie mit einem Markenartikel verwechselt wird. Vorhandene Codes bleiben unverändert.
+
+### Geändert
+
+- **Produktbild:** Nach dem Auswählen eines Bildes öffnet sich ein Fenster, in dem du den Ausschnitt festlegst. Der Vorschlag ist automatisch erkannt (ohne leeren Rand oder Hintergrund), der Rahmen lässt sich verschieben und ziehen. Das Bild wird zugeschnitten hochgeladen.
+
 ### Behoben
 
 - Ein hochgeladenes PNG- oder JPG-Logo erscheint jetzt auch als Symbol im Browser-Tab und auf dem Home-Bildschirm, nicht nur in der Anwendung.

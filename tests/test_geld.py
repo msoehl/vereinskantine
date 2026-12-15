@@ -274,3 +274,18 @@ def test_buchung_lehnt_unbekannte_zahlart_ab(client, admin, member, product):
         "user_id": member().id, "total": item.price, "payment": "bitcoin",
         "items": [{"product_id": item.id, "product_name": item.name, "price": item.price, "amount": 1}]})
     assert res.status_code == 422
+
+
+def test_fehlende_ean_werden_erzeugt(client, admin, db, product):
+    with_code, without = product(ean="4260107220015"), product()
+    res = client.post("/products/generate-eans", headers=admin)
+    assert res.status_code == 200
+    db.expire_all()
+    db.refresh(with_code), db.refresh(without)
+    assert with_code.ean == "4260107220015"
+    code = without.ean
+    assert len(code) == 13 and code.startswith("200")
+    digits = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(code[:12]))
+    assert code[12] == str((10 - digits % 10) % 10)
+    assert client.post("/products/generate-eans", headers=admin).json() == {"created": 0}
+    assert client.post("/products/generate-eans").status_code in (401, 403)

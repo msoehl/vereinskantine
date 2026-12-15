@@ -1142,6 +1142,7 @@ const addProduct = async (payload) => {
           saveProductEdit={saveProductEdit}
           setEditingProduct={setEditingProduct}
           syncProducts={syncProducts}
+          showToast={showToast}
         />
       )}
       {view === "transactions" && (

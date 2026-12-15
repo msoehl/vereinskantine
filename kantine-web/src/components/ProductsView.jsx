@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatEuro } from "../lib/money";
 import { useForm, Controller } from "react-hook-form";
 import { useAuth } from "../AuthContext";
@@ -14,6 +15,8 @@ import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { PageHeader } from "./ui/page-header";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
+import { printEanSheet } from "../lib/ean";
+import ImageCropDialog from "./ImageCropDialog";
 
 function BarcodeIcon({ size = 20, color = "currentColor" }) {
   return (
@@ -31,6 +34,8 @@ function ProductImageUpload({ productId, currentImageUrl, onUploaded }) {
   const inputRef = useRef(null);
 
   useEffect(() => { setPreview(currentImageUrl || null); }, [currentImageUrl]);
+
+  const [pending, setPending] = useState(null); // gewähltes Bild, wartet auf den Ausschnitt
 
   const handleFile = async (file) => {
     if (!file) return;
@@ -70,9 +75,17 @@ function ProductImageUpload({ productId, currentImageUrl, onUploaded }) {
         type="file"
         accept="image/*"
         style={{ display: "none" }}
-        onChange={e => handleFile(e.target.files[0])}
+        onChange={e => { const f = e.target.files[0]; if (f) setPending(f); e.target.value = ""; }}
         disabled={uploading}
       />
+      {pending && createPortal(
+        <ImageCropDialog
+          file={pending}
+          onCancel={() => setPending(null)}
+          onConfirm={(cropped) => { setPending(null); handleFile(cropped); }}
+        />,
+        document.body,
+      )}
       {preview ? (
         <img
           src={preview}
@@ -188,6 +201,7 @@ export default function ProductsView({
   saveProductEdit,
   setEditingProduct,
   syncProducts,
+  showToast,
   editName, editPrice, editCategory, editVflArticleId, editSalestax,
   setEditName, setEditPrice, setEditCategory, setEditVflArticleId, setEditSalestax,
 }) {
@@ -355,6 +369,20 @@ export default function ProductsView({
     return "#64748b";
   };
 
+  /* Produkte ohne EAN bekommen einen eigenen Code, danach wird das Blatt gedruckt */
+  const printCodes = async () => {
+    try {
+      const made = await authFetch("/products/generate-eans", { method: "POST" });
+      if (!made.ok) throw new Error();
+      const list = await (await authFetch("/products")).json();
+      if (!printEanSheet(categories, list)) {
+        showToast("Das Druckfenster wurde blockiert. Bitte Pop-ups für diese Seite erlauben.", "error");
+      }
+    } catch {
+      showToast("Die Strichcodes konnten nicht erstellt werden.", "error");
+    }
+  };
+
   return (
     <>
       {/* ── Add-Form ── */}
@@ -369,6 +397,7 @@ export default function ProductsView({
             {useVereinsfl && (
               <Button variant="secondary" size="sm" onClick={syncProducts}>Artikel aus Vereinsflieger laden</Button>
             )}
+            <Button variant="secondary" size="sm" onClick={printCodes}>Strichcodes drucken</Button>
           </>} />
 
       <Card className="mb-6 overflow-hidden">

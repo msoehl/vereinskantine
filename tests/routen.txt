@@ -158,6 +158,7 @@ POST /mail-templates/{key}/preview administrator
 POST /mail-templates/{key}/test administrator
 POST /member-phone administrator
 POST /products admin
+POST /products/generate-eans admin
 POST /products/reorder admin
 POST /products/{product_id}/image admin
 POST /report administrator

@@ -143,9 +143,9 @@ Unter **Produkte** legst du ein neues Produkt an. Name, Preis und Kategorie sind
 | Preis € (Mitglied) | Wird vom Guthaben abgezogen |
 | Gastpreis € | Preis im Gastverkauf. Ohne Gastpreis können Gäste das Produkt nicht kaufen. |
 | MwSt. (%) | Steuersatz für die Auswertung |
-| EAN / Barcode | Zum Scannen an der Kasse. Mit **Scannen** direkt einlesen. |
+| EAN / Barcode | Zum Scannen an der Kasse. Mit **Scannen** direkt einlesen. Mit **Strichcodes drucken** bekommen Produkte ohne EAN einen eigenen Code, und ein Blatt mit allen Codes, nach Kategorien geordnet, wird gedruckt. Das Blatt hängst du an der Kasse aus: ein Scan legt das Produkt in den Warenkorb. |
 | Lagerbestand | Optional, zählt bei jedem Verkauf herunter |
-| Produktbild | Foto für die Kachel an der Kasse |
+| Produktbild | Foto für die Kachel an der Kasse. Nach der Auswahl legst du den Ausschnitt fest, der Rahmen ist schon auf den Bildinhalt gesetzt und lässt sich verschieben und ziehen. |
 
 ![Produktliste](screenshot-admin-produkte.png)
 

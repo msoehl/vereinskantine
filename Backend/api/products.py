@@ -183,6 +183,48 @@ def reorder_products(ids: list[int], db: Session = Depends(get_db), _: str = Dep
     manager.broadcast_sync("products_changed")
     return {"status": "ok"}
 
+# Eigene Strichcodes beginnen mit 200: Das Präfix 200–299 ist bei GS1 für den internen Gebrauch
+# reserviert, es kollidiert also nie mit dem Code eines Markenartikels.
+GENERATED_EAN_PREFIX = "200"
+
+
+def ean13_check_digit(digits12: str) -> str:
+    total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(digits12))
+    return str((10 - total % 10) % 10)
+
+
+def _next_generated_ean(taken: set) -> str:
+    number = 0
+    for code in taken:
+        if code and len(code) == 13 and code.isdigit() and code.startswith(GENERATED_EAN_PREFIX):
+            number = max(number, int(code[len(GENERATED_EAN_PREFIX):12]))
+    while True:
+        number += 1
+        base = f"{GENERATED_EAN_PREFIX}{number:09d}"
+        if base + ean13_check_digit(base) not in taken:
+            return base + ean13_check_digit(base)
+
+
+@router.post("/products/generate-eans")
+def generate_missing_eans(db: Session = Depends(get_db), admin_user: str = Depends(_require_admin)):
+    """Gibt jedem Produkt ohne EAN einen eigenen EAN-13. Vorhandene Codes bleiben."""
+    # Auch Codes gelöschter Produkte zählen: die Spalte ist über alle Zeilen eindeutig
+    taken = {code for (code,) in db.query(models.Product.ean).filter(models.Product.ean.isnot(None))}
+    created = 0
+    products = db.query(models.Product).filter(models.Product.deleted_at.is_(None)).order_by(models.Product.sort_order, models.Product.id)
+    for prod in products.all():
+        if prod.ean:
+            continue
+        prod.ean = _next_generated_ean(taken)
+        taken.add(prod.ean)
+        created += 1
+    if created:
+        db.commit()
+        log_activity(db, "edit", "product", None, None, f"{created} EAN-Codes für Produkte ohne Code erzeugt", user=admin_user)
+        manager.broadcast_sync("products_changed")
+    return {"created": created}
+
+
 def _claim_product_name_and_ean(db: Session, name: str, ean: Optional[str], exclude_id: Optional[int] = None) -> None:
     """name und ean sind in der DB eindeutig. Gelöschte Produkte geben beides frei (Buchungen
     speichern den Produktnamen selbst); bei aktiven Produkten → 400 statt IntegrityError."""
