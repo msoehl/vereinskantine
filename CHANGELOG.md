@@ -14,6 +14,7 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ### Behoben
 
+- **Logo als Tab-Symbol:** Das hochgeladene PNG/JPG-Logo erscheint jetzt zuverlässig als Symbol im Browser-Tab. Beim Austauschen des Logos lädt der Browser das neue Symbol, statt das alte aus dem Zwischenspeicher zu zeigen.
 - **Inventur:** Scans vom Scanner an der Kasse kommen jetzt im Inventur-Fenster an, so wie beim Eintragen eines Strichcodes am Produkt. Im Eingabefeld zählt ein Scan auch ohne Enter, und Codes mit führender Null (UPC-A und EAN-13) gelten als derselbe Artikel.
 
 ## 0.3.1 - 2026-12-15

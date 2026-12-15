@@ -1,7 +1,7 @@
 """Ausgelieferte Seiten, Manifeste, Icons und Vereinslogo."""
 import os
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from typing import Optional
 from api.core import web_path
 from api.sessions import _require_administrator
@@ -13,10 +13,26 @@ router = APIRouter()
 # (die Assets selbst haben Content-Hashes und dürfen gecacht werden)
 _INDEX_HEADERS = {"Cache-Control": "no-cache"}
 
+def branded_index(html: str) -> str:
+    """Tab- und Home-Bildschirm-Symbol auf das hochgeladene Logo zeigen lassen. Die Version im Link
+    (Änderungszeit der Logodatei) umgeht den Symbol-Cache des Browsers, der Symbole sonst sehr lange behält."""
+    custom = _custom_logo_path()
+    if not custom:
+        return html
+    v = int(os.path.getmtime(custom))
+    if custom.endswith(".svg"):
+        icon = f'<link rel="icon" type="image/svg+xml" href="/favicon.svg?v={v}" />'
+    else:   # PNG/JPG: ein kleines PNG statt des Originals, das als SVG deklariert wäre
+        icon = f'<link rel="icon" type="image/png" href="/favicon.png?v={v}" />'
+    html = html.replace('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />', icon)
+    html = html.replace('<link rel="shortcut icon" href="/favicon.ico" />', f'<link rel="shortcut icon" href="/favicon.ico?v={v}" />')
+    return html.replace('href="/apple-touch-icon.png"', f'href="/apple-touch-icon.png?v={v}"')
+
 # index.html für /
 @router.get("/")
 async def serve_index():
-    return FileResponse(os.path.join(web_path, "index.html"), headers=_INDEX_HEADERS)
+    with open(os.path.join(web_path, "index.html"), encoding="utf-8") as f:
+        return HTMLResponse(branded_index(f.read()), headers=_INDEX_HEADERS)
 
 # Vereinslogo liegt außerhalb von frontend/ – das wird bei jedem Update/Build überschrieben
 BRANDING_DIR = "branding"
@@ -108,6 +124,10 @@ async def serve_icon_512():
 @router.get("/favicon.svg")
 async def serve_favicon():
     return _logo_response()
+
+@router.get("/favicon.png")
+async def serve_favicon_png():
+    return _raster_logo_response(128, "apple-touch-icon.png", "image/png")
 
 @router.get("/favicon.ico")
 async def serve_favicon_ico():

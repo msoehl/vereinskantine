@@ -351,3 +351,22 @@ def test_ean_dauererfassung_sammelt_alle_scans(client, admin):
     assert client.post("/ean/submit", headers=admin, json={"code": "1234567890128"}).json() == {"captured": True}
     assert client.get("/ean/capture-poll", headers=admin).json()["result"] == "1234567890128"
     client.post("/ean/cancel-capture", headers=admin)
+
+
+def test_hochgeladenes_logo_wird_zum_tab_symbol(client, tmp_path, monkeypatch):
+    from PIL import Image
+    from api import pages
+    monkeypatch.setattr(pages, "BRANDING_DIR", str(tmp_path))
+    Image.new("RGBA", (400, 200), (200, 30, 30, 255)).save(tmp_path / "logo.png")
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />'
+                                    '<link rel="icon" type="image/svg+xml" href="/favicon.svg" />'
+                                    '<link rel="shortcut icon" href="/favicon.ico" />', encoding="utf-8")
+    monkeypatch.setattr(pages, "web_path", str(web))
+    html = client.get("/").text
+    assert '<link rel="icon" type="image/png" href="/favicon.png?v=' in html
+    assert 'href="/apple-touch-icon.png?v=' in html
+    res = client.get("/favicon.png")
+    assert res.status_code == 200 and res.headers["content-type"] == "image/png"
+    assert Image.open(__import__("io").BytesIO(res.content)).size == (128, 128)

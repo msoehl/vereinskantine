@@ -39,7 +39,7 @@ from api.core import (
 )
 from api.db_setup import _migrate_db, _migrate_restored_database
 from api.kasse import _verify_member
-from api.pages import _INDEX_HEADERS, _PHONE_MANIFESTS
+from api.pages import _INDEX_HEADERS, _PHONE_MANIFESTS, branded_index
 from api.payments import sumup_checkout_status, sumup_create_checkout, sumup_terminate_terminal
 from api.realtime import manager
 from api.sessions import (
@@ -325,6 +325,7 @@ async def serve_spa(full_path: str):
             html = html.replace('name="apple-mobile-web-app-title" content="Kantine"', f'name="apple-mobile-web-app-title" content="{full_path.strip("/").capitalize()}"')
             # "black" statt "black-translucent": Die Seite beginnt unter der Statusleiste und läuft nicht darunter
             html = html.replace('name="apple-mobile-web-app-status-bar-style" content="black-translucent"', 'name="apple-mobile-web-app-status-bar-style" content="black"')
-            return HTMLResponse(html, headers=_INDEX_HEADERS)
-        return FileResponse(index_path, headers=_INDEX_HEADERS)
+            return HTMLResponse(branded_index(html), headers=_INDEX_HEADERS)
+        with open(index_path, encoding="utf-8") as f:
+            return HTMLResponse(branded_index(f.read()), headers=_INDEX_HEADERS)
     raise HTTPException(status_code=404, detail="Not found")
