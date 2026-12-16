@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, EyeOff, FileText, Fuel, Mail, Pencil, Plane, Trash2, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileText, Fuel, Mail, Pencil, Plane, Trash2, Upload } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { PageHeader } from "./ui/page-header";
 import { SectionCard } from "./ui/section-card";
@@ -133,6 +133,7 @@ function Receipts({ config, vereinsflieger, showToast }) {
   const [receipts, setReceipts] = useState(null);
   const [month, setMonth] = useState(() => localDate(new Date()).slice(0, 7));
   const [fuel, setFuel] = useState("");
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [from, setFrom] = useState(`${new Date().getFullYear() - 1}-01-01`);
   const [to, setTo] = useState(() => localDate(new Date()));
@@ -148,7 +149,9 @@ function Receipts({ config, vereinsflieger, showToast }) {
 
   const all = receipts || [];
   const fuelNames = [...new Set([...(config?.fuel_types || []).map((t) => t.name), ...all.map((r) => r.fuel_type)])].filter(Boolean);
-  const rows = fuel ? all.filter((r) => r.fuel_type === fuel) : all;
+  const needle = search.trim().toLowerCase();
+  const rows = all.filter((r) => (!fuel || r.fuel_type === fuel)
+    && (!needle || `${r.registration} ${r.pilot_name}`.toLowerCase().includes(needle)));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
 
@@ -248,63 +251,94 @@ function Receipts({ config, vereinsflieger, showToast }) {
 
   const liters = rows.reduce((s, r) => s + r.liters, 0);
   const total = rows.reduce((s, r) => s + r.total, 0);
+  const hasInvoices = rows.some((r) => r.invoice);
+  const columns = ["Beleg", "Flugzeug", "Kraftstoff", "Menge", "Summe", "Pilot",
+    ...(hasInvoices ? ["Rechnung"] : []), ...(vereinsflieger ? ["Vereinsflieger"] : []), ""];
 
   return (
     <>
       <SectionCard
         title="Tankbelege"
-        description={`${rows.length} ${rows.length === 1 ? "Beleg" : "Belege"} · ${liters.toFixed(1).replace(".", ",")} l · ${euro(total)}`}
         bodyClassName=""
         actions={
           <>
-            <div className="flex items-center gap-1">
-              <IconButton icon={ChevronLeft} label="Vorheriger Monat" onClick={() => shift(-1)} />
+            <input type="search" aria-label="Nach Kennzeichen oder Pilot suchen" placeholder="Kennzeichen oder Pilot" className="text-sm w-48" style={{ margin: 0, height: 36 }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+            {fuelNames.length > 1 && (
+              <select aria-label="Nach Kraftstoff filtern" className="text-sm" style={{ margin: 0, height: 36, padding: "0 10px" }} value={fuel} onChange={(e) => { setFuel(e.target.value); setPage(1); }}>
+                <option value="">Alle Kraftstoffe</option>
+                {fuelNames.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            )}
+            <div className="flex items-center h-9 rounded-lg border border-slate-200 dark:border-slate-700">
+              <IconButton icon={ChevronLeft} label="Vorheriger Monat" className="h-8" onClick={() => shift(-1)} />
               <span className="text-sm font-medium min-w-32 text-center">{monthLabel(month)}</span>
-              <IconButton icon={ChevronRight} label="Nächster Monat" onClick={() => shift(1)} />
+              <IconButton icon={ChevronRight} label="Nächster Monat" className="h-8" onClick={() => shift(1)} />
             </div>
             {vereinsflieger && (
-              <Button variant="secondary" size="sm" disabled={busy} onClick={book}>Offene buchen</Button>
+              <Button variant="secondary" size="sm" className="h-9" disabled={busy} onClick={book}>Offene buchen</Button>
             )}
-            <Button variant="secondary" size="sm" onClick={download}>Excel</Button>
+            <Button variant="secondary" size="sm" className="h-9 gap-1.5" onClick={download}><Download size={15} aria-hidden="true" />Excel</Button>
           </>
         }
       >
-        {fuelNames.length > 1 && (
-          <div className="px-4 sm:px-6 py-4">
-            <select aria-label="Nach Kraftstoff filtern" style={{ margin: 0 }} value={fuel} onChange={(e) => { setFuel(e.target.value); setPage(1); }}>
-              <option value="">Alle Kraftstoffe</option>
-              {fuelNames.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </div>
-        )}
+        <dl className="grid grid-cols-3 m-0 divide-x divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800">
+          {[["Belege", rows.length], ["Getankt", `${liters.toFixed(1).replace(".", ",")} l`], ["Umsatz", euro(total)]].map(([label, value]) => (
+            <div key={label} className="px-4 sm:px-6 py-3">
+              <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+              <dd className="m-0 mt-0.5 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">{receipts ? value : "–"}</dd>
+            </div>
+          ))}
+        </dl>
         <div className="overflow-x-auto">
           <table className="table-cards w-full" style={{ margin: 0 }}>
             <thead>
               <tr>
-                {["Beleg", "Zeitpunkt", "Flugzeug", "Kraftstoff", "Liter", "Zähler", "Summe", "Pilot", ...(vereinsflieger ? ["Vereinsflieger"] : []), ""].map((h, i) => (
-                  <th key={i} className="th-modern">{h}</th>
+                {columns.map((h, i) => (
+                  <th key={i} className={`th-modern ${h === "Menge" || h === "Summe" ? "!text-right" : ""}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {receipts && rows.length === 0 && <EmptyRow colSpan={10} icon={Fuel} title="Keine Tankbelege" hint="In diesem Monat wurde nichts erfasst." />}
+              {receipts && rows.length === 0 && <EmptyRow colSpan={columns.length} icon={Fuel} title="Keine Tankbelege" hint={all.length ? "Suche oder Filter passt zu keinem Beleg dieses Monats." : "In diesem Monat wurde nichts erfasst."} />}
               {rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE).map((r) => (
                 <tr key={r.id}>
-                  <td data-label="Beleg" className="font-semibold text-sm">{r.receipt_no || `ID ${r.id}`}</td>
-                  <td data-label="Zeitpunkt" className="text-sm whitespace-nowrap">{timeLabel(r.timestamp)}</td>
-                  <td data-label="Flugzeug" className="text-sm">
+                  <td data-label="Beleg" className="text-sm whitespace-nowrap">
+                    <div>
+                      <div className="font-semibold">{r.receipt_no || `ID ${r.id}`}</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">{timeLabel(r.timestamp)}</div>
+                    </div>
+                  </td>
+                  <td data-label="Flugzeug" className="text-sm whitespace-nowrap">
                     <div>
                       <span className="font-medium">{r.registration}</span> <Badge variant={CUSTOMER_BADGE[r.customer_type]} className="ml-1">{CUSTOMER[r.customer_type]}</Badge>
                     </div>
                   </td>
                   <td data-label="Kraftstoff" className="text-sm">{r.fuel_type}</td>
-                  <td data-label="Liter" className="text-sm whitespace-nowrap">{comma(r.liters)} l</td>
-                  <td data-label="Zähler" className="text-sm">{r.counter != null ? comma(r.counter) : "–"}</td>
-                  <td data-label="Summe" className="text-sm font-semibold whitespace-nowrap">{euro(r.total)}</td>
-                  <td data-label="Pilot" className="text-sm">
-                    {r.pilot_name || "–"}
-                    {r.invoice && <div><Badge variant={r.invoice.sent ? "success" : "warning"}>Rechnung {r.invoice.number}{r.invoice.sent ? "" : " nicht versendet"}</Badge></div>}
+                  <td data-label="Menge" className="text-sm text-right tabular-nums whitespace-nowrap">
+                    <div>
+                      <div>{comma(r.liters)} l</div>
+                      {r.counter != null && <div className="text-xs text-slate-500 dark:text-slate-400">Zähler {comma(r.counter)}</div>}
+                      {r.counter_gap != null && (
+                        <Badge variant="warning" title={r.counter_gap > 0
+                          ? "Die Tankuhr ist weiter gelaufen als erfasst. Vielleicht fehlt ein Beleg."
+                          : "Die Tankuhr zeigt weniger an als erfasst. Zählerstand oder Liter prüfen."}>
+                          Zähler {r.counter_gap > 0 ? "+" : "−"}{comma(Math.abs(r.counter_gap))} l
+                        </Badge>
+                      )}
+                    </div>
                   </td>
+                  <td data-label="Summe" className="text-sm font-semibold text-right tabular-nums whitespace-nowrap">{euro(r.total)}</td>
+                  <td data-label="Pilot" className="text-sm">{r.pilot_name || "–"}</td>
+                  {hasInvoices && (
+                    <td data-label="Rechnung" className="text-sm whitespace-nowrap">
+                      {r.invoice ? (
+                        <div>
+                          <div className="tabular-nums">{r.invoice.number}</div>
+                          <Badge variant={r.invoice.sent ? "success" : "warning"}>{r.invoice.sent ? "versendet" : "nicht versendet"}</Badge>
+                        </div>
+                      ) : "–"}
+                    </td>
+                  )}
                   {vereinsflieger && <td data-label="Vereinsflieger">{r.exported ? <Badge variant="success">gebucht</Badge> : <Badge>offen</Badge>}</td>}
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                     {vereinsflieger && !r.exported && <IconButton icon={Upload} label={`Beleg ${r.receipt_no || r.id} nach Vereinsflieger buchen`} disabled={busy} onClick={() => bookOne(r)} />}

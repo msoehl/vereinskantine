@@ -4,7 +4,7 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ## Unveröffentlicht
 
-## 0.4.0 - 2026-12-16
+## 0.4.0 - 2026-12-17
 
 ### Neu
 
@@ -13,11 +13,14 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 - **Wartungsmodus:** Unter **Einstellungen → Kasse** lassen sich Kasse und Handyseiten sperren, mit eigenem Hinweistext. Die Verwaltung bleibt nutzbar, eine laufende Kartenzahlung wird noch gebucht.
 - **Logo entfernen:** Ein hochgeladenes Vereinslogo lässt sich in den Einstellungen wieder entfernen. Danach erscheint das Standardlogo.
 - **Produkt kopieren:** Neben jedem Produkt gibt es einen Kopieren-Knopf. Er füllt das Formular für ein neues Produkt mit den Werten des Originals, etwa für Varianten wie 0,33 l und 0,5 l. Strichcode, Bestand und Vereinsflieger-Artikel bleiben leer.
+- **Zählerlücken:** In den Tankbelegen ist markiert, wenn Zählerstand und Liter nicht zum vorherigen Beleg passen. So fallen nicht erfasste Tankungen auf.
+- **Suche in den Tankbelegen:** nach Kennzeichen oder Pilot, innerhalb des gewählten Monats.
 
 ### Geändert
 
 - **Design-Editor:** Die Vorlage lässt sich bis 400 % vergrößern.
 - **Was fehlt noch?** auf dem Dashboard ist standardmäßig eingeklappt und lässt sich per Klick auf die Überschrift aufklappen.
+- **Tankbelege übersichtlicher:** Belege, Liter und Umsatz stehen groß über der Liste, der Kraftstofffilter oben neben dem Monat. Die Rechnung hat eine eigene Spalte.
 
 ### Behoben
 

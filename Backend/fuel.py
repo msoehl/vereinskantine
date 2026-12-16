@@ -185,6 +185,24 @@ def _last_counter(db: Session, fuel_type: str) -> Optional[float]:
     return r[0] if r else None
 
 
+def _counter_gaps(db: Session) -> dict:
+    """Belege, deren Zählerstand nicht zum vorherigen passt: id -> Liter, die die Uhr mehr (+) oder weniger (-)
+    anzeigt als erfasst wurden. Belege ohne Zählerstand zählen mit ihren Litern zum nächsten mit Stand."""
+    R = models.FuelReceipt
+    gaps, last, since = {}, {}, {}
+    for rid, fuel, liters, counter in (db.query(R.id, R.fuel_type, R.liters, R.counter)
+                                       .order_by(R.timestamp, R.id)):
+        since[fuel] = since.get(fuel, 0) + liters
+        if counter is None:
+            continue
+        if fuel in last:
+            diff = counter - last[fuel] - since[fuel]
+            if abs(diff) > 1.0:   # gleiche Toleranz wie die Warnung beim Erfassen
+                gaps[rid] = round(diff, 2)
+        last[fuel], since[fuel] = counter, 0
+    return gaps
+
+
 def _receipts_in_month(db: Session, month: Optional[str], fuel_type: Optional[str] = None):
     q = db.query(models.FuelReceipt).order_by(models.FuelReceipt.timestamp.desc(), models.FuelReceipt.id.desc())
     if fuel_type:
@@ -810,7 +828,8 @@ def register(app, ctx) -> None:
         found = db.query(models.FuelInvoice).filter(models.FuelInvoice.receipt_id.in_([r.id for r in rows]))
         # E-Mail-Adressen nur hier, nicht in der Liste am Terminal
         invoices = {i.receipt_id: fuel_invoice.out(i) for i in found.order_by(models.FuelInvoice.id)}
-        return [{**_receipt_out(r), "invoice": invoices.get(r.id)} for r in rows]
+        gaps = _counter_gaps(db)
+        return [{**_receipt_out(r), "invoice": invoices.get(r.id), "counter_gap": gaps.get(r.id)} for r in rows]
 
     def invoice_of(db: Session, receipt_id: int) -> models.FuelInvoice:
         # Die neueste: nach dem Löschen eines Belegs kann SQLite dessen Nummer neu vergeben
