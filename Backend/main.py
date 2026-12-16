@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from services import refresh_stock_from_vereinsflieger
 from types import SimpleNamespace
+from api import maintenance
 from api.config import _kiosk_secret
 from api.core import (
     DEFAULT_SETTINGS,
@@ -246,6 +247,7 @@ class _BodyTooLarge(Exception):
     pass
 
 app.add_middleware(BodySizeLimitMiddleware)
+app.middleware("http")(maintenance.block_during_maintenance)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, exc: RequestValidationError):
@@ -313,7 +315,7 @@ vf_queue.register(app, _feature_context, _refresh_vf_stock)
 
 # SPA-Fallback: alle unbekannten GET-Routen liefern index.html (React Router)
 @app.get("/{full_path:path}")
-async def serve_spa(full_path: str):
+async def serve_spa(full_path: str, request: Request):
     index_path = os.path.join(web_path, "index.html")
     if os.path.exists(index_path):
         # Handy-Seiten brauchen ihr Manifest schon im ausgelieferten HTML, sonst startet "Zum Home-Bildschirm" die Kasse
@@ -325,6 +327,10 @@ async def serve_spa(full_path: str):
             html = html.replace('name="apple-mobile-web-app-title" content="Kantine"', f'name="apple-mobile-web-app-title" content="{full_path.strip("/").capitalize()}"')
             # "black" statt "black-translucent": Die Seite beginnt unter der Statusleiste und läuft nicht darunter
             html = html.replace('name="apple-mobile-web-app-status-bar-style" content="black-translucent"', 'name="apple-mobile-web-app-status-bar-style" content="black"')
+            # iPhone/iPad: Mit Manifest startet die Home-Bildschirm-App bei start_url und verliert das Token aus
+            # der Adresse. Ohne Manifest merkt sich iOS die Adresse samt Token.
+            if re.search(r"iPhone|iPad|Macintosh", request.headers.get("user-agent", "")):
+                html = html.replace(f'<link rel="manifest" href="{manifest}" />', "")
             return HTMLResponse(branded_index(html), headers=_INDEX_HEADERS)
         with open(index_path, encoding="utf-8") as f:
             return HTMLResponse(branded_index(f.read()), headers=_INDEX_HEADERS)

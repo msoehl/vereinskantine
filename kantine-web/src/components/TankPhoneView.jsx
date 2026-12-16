@@ -5,6 +5,7 @@ import { Camera, Fuel, QrCode } from "lucide-react";
 import { readMeter } from "../lib/meterOcr";
 import QrScan from "./QrScan";
 import { AircraftPicker, CARD, FIELD, Flash, LINE2, LOGO, Message, PhoneHeader, PinDialog, S, T, btn, euro } from "./terminal/common";
+import { readPhoneToken, storePhoneToken } from "../lib/phoneToken";
 
 const TOKEN_KEY = "tankToken";
 const PILOT_KEY = "tankPilot";
@@ -14,11 +15,7 @@ const num = (v) => Number(String(v).replace(",", "."));
 const fmt = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
 const digits = (v) => v.replace(/[^0-9.,]/g, "");
 
-function readToken() {
-  const fromLink = window.location.hash.slice(1);
-  if (fromLink) localStorage.setItem(TOKEN_KEY, fromLink);
-  return fromLink || localStorage.getItem(TOKEN_KEY) || "";
-}
+const readToken = () => readPhoneToken(TOKEN_KEY);
 
 function stored(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -118,7 +115,7 @@ export default function TankPhoneView() {
   }, [load]);
 
   if (!token || problem === "invalid") {
-    const login = (t) => { localStorage.setItem(TOKEN_KEY, t); setData(null); setProblem(""); setToken(t); };
+    const login = (t) => { storePhoneToken(TOKEN_KEY, t); setData(null); setProblem(""); setToken(t); };
     return <ScanLogin onToken={login} notice={token ? "Dieser QR-Code ist nicht mehr gültig. Scanne den aktuellen Code an der Tanksäule." : "Scanne den QR-Code an der Tanksäule."} />;
   }
   if (!data) {

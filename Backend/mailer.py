@@ -66,6 +66,12 @@ def send_text(to: list, subject: str, body: str, club: str = "") -> None:
     _send(_message(to, subject, body, club))
 
 
+def send_pdf(to: str, subject: str, body: str, pdf: bytes, filename: str, club: str = "") -> None:
+    msg = _message([to], subject, body, club)
+    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=filename)
+    _send(msg)
+
+
 def send_file(to: str, subject: str, body: str, data: bytes, filename: str, club: str = "") -> None:
     msg = _message([to], subject, body, club)
     msg.add_attachment(data, maintype="application", subtype="zip", filename=filename)

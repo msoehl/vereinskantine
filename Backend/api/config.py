@@ -46,7 +46,7 @@ _EDITABLE_SETTINGS = {
     "lock_enabled", "lock_pin", "lock_active_high", "stock_enabled", "balance_enabled",
     "leaderboard_enabled", "min_balance", "screensaver_icon",
     "sumup_enabled", "sumup_terminal_enabled", "sumup_checkout_enabled", "guest_cash_enabled",
-    "guest_member_price_enabled", "auto_update_enabled",
+    "guest_member_price_enabled", "auto_update_enabled", "maintenance_enabled", "maintenance_text",
     *fuel.EDITABLE_SETTINGS, *vouchers.EDITABLE_SETTINGS, *events.EDITABLE_SETTINGS,
     *vf_queue.EDITABLE_SETTINGS,
 }

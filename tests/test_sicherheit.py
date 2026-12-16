@@ -59,3 +59,12 @@ def test_abweichender_preis_wird_abgelehnt(main, client, admin, db, price):
         "user_id": user.id, "total": price * amount,
         "items": [{"product_id": product.id, "product_name": name, "price": price, "amount": amount}]})
     assert r.status_code == 400
+
+
+def test_logo_entfernen(app_dir, client, admin):
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+    assert client.post("/admin/logo", files={"file": ("logo.svg", svg, "image/svg+xml")}, headers=admin).status_code == 200
+    assert client.get("/admin/logo", headers=admin).json() == {"custom": True}
+    assert client.delete("/admin/logo", headers=admin).status_code == 200
+    assert client.get("/admin/logo", headers=admin).json() == {"custom": False}
+    assert not (app_dir / "branding" / "logo.svg").exists()

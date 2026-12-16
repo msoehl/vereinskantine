@@ -233,9 +233,10 @@ Gutscheine (z. B. für Schnupperkurse) werden am eigenen Terminal verkauft, gedr
 ### 7.1 Vorbereiten
 
 1. Unter **Gutscheine → Gutscheinarten** Name, Preis und Eingabefelder festlegen. Bei **Preis** wählst du **Fester Preis**, **Preis pro Einheit** (z. B. je Stunde) oder **Grundpreis + Aufpreis** (z. B. je angefangene 100 m Ausklinkhöhe) und füllst die Lücken in den Sätzen darunter aus.
-2. Mit **Design bearbeiten** Texte, Formen, QR-Code und euer Logo anordnen. Ein fertiges Design lässt sich auf andere Arten kopieren.
+2. Mit **Design bearbeiten** Texte, Formen, QR-Code und euer Logo anordnen; mit **+** und **−** lässt sich die Vorlage vergrößern. Ein fertiges Design lässt sich auf andere Arten kopieren.
 3. Gültigkeit je Art einstellen. Standard ist der 31.12. drei Jahre nach Ausstellung, oder **Ohne Ablaufdatum**.
-4. Für den E-Mail-Versand unter **Einstellungen → E-Mail** den SMTP-Zugang eintragen.
+4. Wer will, legt je Art ein **Nummernmuster** fest, z. B. `SF-{JJJJ}-{NNN}` für `SF-2026-001`. `{JJJJ}` und `{JJ}` stehen für das Jahr, `{NNN}` für die laufende Nummer (mit Jahr im Muster beginnt sie jedes Jahr neu), `{XXXX}` für Zufallszeichen. Rein laufende Nummern lassen sich erraten; `{XX}` am Ende hilft dagegen. Wird der neueste Gutschein gelöscht, bekommt der nächste dieselbe Nummer. Ohne Muster beginnt die Nummer mit `GS-` und hat 8 Zufallszeichen.
+5. Für den E-Mail-Versand unter **Einstellungen → E-Mail** den SMTP-Zugang eintragen.
 
 ### 7.2 Verkaufen
 
@@ -280,6 +281,24 @@ Gäste ohne Mitgliedskonto nutzen das Terminal. Das steht auch auf dem Aushang.
 ### 8.4 Abrechnen
 
 Unter **Tankstelle** siehst du die Belege je Monat und lädst sie mit **Excel** herunter. Mit Vereinsflieger bucht **Offene buchen** noch nicht übertragene Belege.
+
+### 8.5 Rechnung für Gäste
+
+Gäste ohne Mitgliedskonto können beim Tanken am Terminal automatisch eine Rechnung als PDF per E-Mail bekommen. Ab Werk ist das aus.
+
+> **Vorher klären:** Rechnet der Verein diese Verkäufe auch über Vereinsflieger ab, bekommt der Kunde zwei Rechnungen. Lasst Rechnungsinhalt und Steuersatz von der Steuerberatung prüfen.
+
+1. E-Mail-Versand einrichten (Abschnitt 11.1).
+2. Unter **Tankstelle → Einstellungen → Rechnung für Gäste** Name und Anschrift des Vereins, Steuernummer, IBAN, Mehrwertsteuersatz (0 = Kleinunternehmer) und Zahlungsziel speichern.
+3. **Rechnung automatisch verschicken** einschalten.
+
+Am Terminal gibt der Gast dann Straße, Ort, E-Mail und Zahlart an: **Überweisung** (nur mit hinterlegter IBAN) oder Karte. Ist SumUp eingerichtet, zahlt er am **Kartenterminal** oder per **QR-Code**, und der Beleg entsteht erst nach bestätigter Zahlung. Ohne SumUp wird **Karte bezahlt** nur vermerkt. Bargeld ist nicht vorgesehen.
+
+- **Aussehen:** **Design bearbeiten** ordnet Texte, Logo und Briefbogen an. Die Pflichtangaben lassen sich nicht entfernen. **Vorschau** zeigt das gespeicherte Design.
+- **E-Mail-Text:** Für offene und bezahlte Rechnungen gibt es je eine E-Mail-Vorlage.
+- **Nachsehen:** In der Belegliste lässt sich jede Rechnung herunterladen und erneut verschicken.
+- **Kein Storno:** Eine Rechnung lässt sich weder ändern noch stornieren. Eine Korrektur muss der Kassenwart außerhalb der Kantine ausstellen. Wird der Beleg gelöscht, bleibt die Rechnung gespeichert, ist aber in der Verwaltung nicht mehr abrufbar.
+- **Aufbewahren:** Die Rechnungen stecken in der Datenbank und damit im Backup. Beachtet die gesetzlichen Aufbewahrungsfristen.
 
 ## 9 Veranstaltungen
 
@@ -388,7 +407,8 @@ Nur Administratoren sehen **Einstellungen**. Änderungen mit Speichern-Knopf gel
 
 | Einstellung | Wirkung |
 | --- | --- |
-| Vereinsname, Logo, Bildschirmschoner-Symbol | Aussehen von Kasse und Verwaltung |
+| Vereinsname, Logo, Bildschirmschoner-Symbol | Aussehen von Kasse und Verwaltung. **Logo entfernen** stellt das Standardlogo wieder her. |
+| Wartungsmodus (Reiter Kasse) | Sperrt Kasse und Handyseiten, siehe 11.4 |
 | Anmeldung per RFID-Karte | Ist sie ausgeschaltet, geht die Anmeldung nur mit PIN |
 | Guthaben-System, Mindestguthaben | Prepaid-Guthaben der Mitglieder |
 | Gästeverkauf und Zahlungsarten | Bar, SumUp-Terminal, QR-Code. Mindestens eine muss aktiv sein. |
@@ -416,6 +436,10 @@ Zugangsdaten für E-Mail und Schnittstellen sind nicht im Backup. Es enthält Mi
 
 Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klicken oder tägliche automatische Updates einschalten (ab Werk aus). Vorher wird die Datenbank gesichert. Startet die neue Version nicht, kommt der alte Stand zurück. Pakete ohne gültige Signatur des Herausgebers werden nicht installiert.
 
+### 11.4 Wartungsmodus
+
+Unter **Einstellungen → Kasse → Wartungsmodus** sperrst du Kasse, Terminals und Handyseiten, zum Beispiel während einer Inventur oder eines Umbaus. Sie zeigen dann euren Hinweistext. Die Verwaltung bleibt nutzbar, und eine laufende Kartenzahlung wird noch gebucht. Der Modus bleibt an, bis du ihn ausschaltest.
+
 ## 12 Probleme lösen
 
 | Problem | Lösung |
@@ -428,6 +452,7 @@ Unter **Einstellungen → System → Updates** auf **Jetzt aktualisieren** klick
 | Gast kann ein Produkt nicht kaufen | Beim Produkt einen **Gastpreis** setzen. |
 | Gastverkauf lässt sich nicht abschließen | In den Einstellungen eine Zahlungsart einschalten. |
 | Handy erreicht die Kantine nicht (Fest, Tankstelle) | Das Handy ins Vereins-WLAN einbuchen. Hat sich die IP des Pi geändert, neuen QR-Code erzeugen. |
+| iPhone: App vom Home-Bildschirm verlangt jedes Mal den QR-Code | Symbol löschen, QR-Code erneut scannen und wieder **Zum Home-Bildschirm** wählen. |
 | Buchungen fehlen in Vereinsflieger | Unter **Einstellungen → Integrationen → Abgleich mit Vereinsflieger** die Fehlermeldung lesen. |
 
 ### 12.1 Befehle auf dem Pi

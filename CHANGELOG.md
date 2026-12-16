@@ -4,16 +4,24 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ## Unveröffentlicht
 
+## 0.4.0 - 2026-12-16
+
 ### Neu
 
+- **Nummernmuster für Gutscheine:** Jede Gutscheinart kann ein eigenes Muster für die Nummer bekommen, etwa `SF-{JJJJ}-{NNN}`.
+- **Rechnung beim Tanken:** Gäste ohne Mitgliedskonto geben unter `/tank` Anschrift, E-Mail und Zahlart an und bekommen die Rechnung als PDF. Offene und bezahlte Rechnungen haben je eine eigene E-Mail-Vorlage. Das Aussehen der Rechnung lässt sich wie beim Gutschein im Design-Editor ändern. Ist SumUp eingerichtet, zahlen sie direkt am Kartenterminal oder per QR-Code. Einzurichten unter **Tankstelle → Einstellungen**.
+- **Wartungsmodus:** Unter **Einstellungen → Kasse** lassen sich Kasse und Handyseiten sperren, mit eigenem Hinweistext. Die Verwaltung bleibt nutzbar, eine laufende Kartenzahlung wird noch gebucht.
+- **Logo entfernen:** Ein hochgeladenes Vereinslogo lässt sich in den Einstellungen wieder entfernen. Danach erscheint das Standardlogo.
 - **Produkt kopieren:** Neben jedem Produkt gibt es einen Kopieren-Knopf. Er füllt das Formular für ein neues Produkt mit den Werten des Originals, etwa für Varianten wie 0,33 l und 0,5 l. Strichcode, Bestand und Vereinsflieger-Artikel bleiben leer.
 
 ### Geändert
 
+- **Design-Editor:** Die Vorlage lässt sich bis 400 % vergrößern.
 - **Was fehlt noch?** auf dem Dashboard ist standardmäßig eingeklappt und lässt sich per Klick auf die Überschrift aufklappen.
 
 ### Behoben
 
+- **Handy-Seiten auf dem iPhone:** Die App vom Home-Bildschirm verlangt nicht mehr bei jedem Start den QR-Code. Ein schon vorhandenes Symbol einmal löschen und neu hinzufügen.
 - **Logo als Tab-Symbol:** Das hochgeladene PNG/JPG-Logo erscheint jetzt zuverlässig als Symbol im Browser-Tab. Beim Austauschen des Logos lädt der Browser das neue Symbol, statt das alte aus dem Zwischenspeicher zu zeigen.
 - **Inventur:** Scans vom Scanner an der Kasse kommen jetzt im Inventur-Fenster an, so wie beim Eintragen eines Strichcodes am Produkt. Im Eingabefeld zählt ein Scan auch ohne Enter, und Codes mit führender Null (UPC-A und EAN-13) gelten als derselbe Artikel.
 

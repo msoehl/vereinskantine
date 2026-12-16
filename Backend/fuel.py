@@ -4,7 +4,11 @@ Die Routen werden über register() an die App gehängt; Anmeldung, Einstellungen
 PIN-Prüfung kommen aus main.py.
 """
 import secrets
+import hashlib
 import io
+import json
+import os
+import time
 import logging
 import math
 import re
@@ -14,11 +18,13 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import BackgroundTasks, Depends, Header, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import fuel_invoice
 import models
+import schemas
 import vereinsflieger
 from database import SessionLocal, get_db
 from models import get_local_now
@@ -42,6 +48,7 @@ DEFAULT_SETTINGS = {
     "fuel_comment_format": "#{nr} {pilot}",  # Bemerkung der Buchung; Platzhalter {nr} {pilot} {registration}
     "fuel_export_enabled": False,            # Tankbelege nach Vereinsflieger buchen
 }
+DEFAULT_SETTINGS.update(fuel_invoice.DEFAULT_SETTINGS)
 EDITABLE_SETTINGS = set(DEFAULT_SETTINGS)
 
 
@@ -50,6 +57,7 @@ def validate_settings(setting: dict) -> None:
     def fail(msg: str):
         raise HTTPException(status_code=400, detail=msg)
 
+    fuel_invoice.validate_settings(setting)
     for key in ("fuel_enabled", "fuel_export_enabled"):
         if key in setting:
             setting[key] = bool(setting[key])
@@ -484,7 +492,7 @@ def register(app, ctx) -> None:
         if int_id(body.get("pilot_user_id")) is None or not body.get("pilot_pin"):
             raise HTTPException(status_code=400, detail="Bitte wähle deinen Namen und gib deinen PIN ein")
         allowed = ("aircraft_id", "registration", "customer_type", "fuel_type", "liters", "counter",
-                   "price_per_liter", "pilot_user_id", "pilot_pin", "force")
+                   "price_per_liter", "pilot_user_id", "pilot_pin", "force")  # nur Mitglieder, daher ohne Rechnung
         data = {k: body[k] for k in allowed if k in body}
         # Nummer vergeben und speichern in einem Zug, sonst bekommen zwei Handys dieselbe
         with _receipt_lock:
@@ -493,12 +501,9 @@ def register(app, ctx) -> None:
 
     # ── Tankbelege ──
 
-    @app.post("/fuel-receipts")
-    def create_fuel_receipt(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
-                            authorization: Optional[str] = Header(default=None),
-                            _: None = Depends(ctx.require_kasse_or_admin)):
+    def prepare(body: dict, db: Session, is_admin: bool):
+        """Prüft die Angaben. Ergibt (Belegfelder, Rechnungsempfänger) oder die Antwort mit den Warnungen."""
         require_enabled()
-        is_admin = ctx.get_session(authorization) is not None
         liters = number(body.get("liters"))
         if liters is None or not 0 < round(liters, 2) <= 2000:
             raise HTTPException(status_code=400, detail="Liter müssen zwischen 0 und 2000 liegen")
@@ -556,44 +561,219 @@ def register(app, ctx) -> None:
         if not pilot_name:
             raise HTTPException(status_code=400, detail="Pilot fehlt")
 
+        # Gäste ohne Mitgliedskonto bekommen eine Rechnung; aus der Verwaltung nur, wenn Angaben dabei sind
+        settings = ctx.read_settings()
+        recipient = None
+        if (pilot is None and round(liters * price, 2) > 0 and fuel_invoice.active(settings)
+                and (not is_admin or body.get("invoice_email"))):
+            recipient = fuel_invoice.read_recipient(body, settings)
+
+        receipt_no = clean_text(body.get("receipt_no"), 30)
+        if receipt_no and number_taken(db, receipt_no):
+            raise HTTPException(status_code=400, detail=f"Belegnummer {receipt_no} wurde bereits erfasst")
+
+        if body.get("force") is not True:
+            warnings = []
+            if aircraft and aircraft.tank_capacity and liters > aircraft.tank_capacity:
+                warnings.append(f"{liters:g} l sind mehr als der Tankinhalt von {registration} "
+                                f"({aircraft.tank_capacity:g} l).")
+            since = get_local_now().replace(tzinfo=None) - timedelta(minutes=10)
+            recent = (db.query(models.FuelReceipt)
+                      .filter(models.FuelReceipt.registration == registration,
+                              models.FuelReceipt.timestamp >= since).first())
+            if recent:
+                warnings.append(f"Für {registration} wurde vor weniger als 10 Minuten schon getankt "
+                                f"(Beleg {recent.receipt_no or recent.id}, {recent.liters:g} l).")
+            prev = _last_counter(db, fuel_type)
+            if counter is not None and prev is not None and abs((counter - prev) - liters) > 1.0:
+                warnings.append(f"Zählerstand passt nicht: {prev:g} → {counter:g} ergibt "
+                                f"{round(counter - prev, 2):g} l, eingetragen sind {liters:g} l.")
+            if warnings:
+                return JSONResponse(status_code=409, content={"detail": "Bitte prüfen", "warnings": warnings})
+
+        fields = {
+            "aircraft_id": aircraft.id if aircraft else None, "registration": registration, "customer_type": ctype,
+            "receipt_no": receipt_no or None, "fuel_type": fuel_type, "liters": liters, "price_per_liter": price,
+            "total": round(liters * price, 2), "pilot_user_id": pilot.id if pilot else None, "pilot_name": pilot_name,
+            "comment": clean_text(body.get("comment"), 200) or None, "counter": counter,
+        }
+        return fields, recipient
+
+    def number_taken(db: Session, receipt_no: str) -> bool:
+        return db.query(models.FuelReceipt).filter(models.FuelReceipt.receipt_no == receipt_no).first() is not None
+
+    def add_receipt(db: Session, fields: dict, recipient: Optional[dict]):
+        """Legt Beleg und ggf. Rechnung an, ohne zu speichern (Aufrufer hält _receipt_lock und committet)."""
+        r = models.FuelReceipt(**fields, timestamp=get_local_now())
+        db.add(r)
+        db.flush()
+        inv = fuel_invoice.create(db, r, recipient, ctx.read_settings()) if recipient else None
+        return r, inv.id if inv else None
+
+    def log_receipt(db: Session, r: models.FuelReceipt) -> None:
+        ctx.log_activity(db, "add", "fuel_receipt", r.id, r.registration,
+                         f"Tankbeleg: {r.registration} {r.liters:g} l {r.fuel_type} = {r.total:.2f} €", r.pilot_name)
+
+    @app.post("/fuel-receipts")
+    def create_fuel_receipt(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                            authorization: Optional[str] = Header(default=None),
+                            _: None = Depends(ctx.require_kasse_or_admin)):
+        is_admin = ctx.get_session(authorization) is not None
         with _receipt_lock:
-            receipt_no = clean_text(body.get("receipt_no"), 30)
-            if receipt_no and db.query(models.FuelReceipt).filter(models.FuelReceipt.receipt_no == receipt_no).first():
-                raise HTTPException(status_code=400, detail=f"Belegnummer {receipt_no} wurde bereits erfasst")
-
-            if body.get("force") is not True:
-                warnings = []
-                if aircraft and aircraft.tank_capacity and liters > aircraft.tank_capacity:
-                    warnings.append(f"{liters:g} l sind mehr als der Tankinhalt von {registration} "
-                                    f"({aircraft.tank_capacity:g} l).")
-                since = get_local_now().replace(tzinfo=None) - timedelta(minutes=10)
-                recent = (db.query(models.FuelReceipt)
-                          .filter(models.FuelReceipt.registration == registration,
-                                  models.FuelReceipt.timestamp >= since).first())
-                if recent:
-                    warnings.append(f"Für {registration} wurde vor weniger als 10 Minuten schon getankt "
-                                    f"(Beleg {recent.receipt_no or recent.id}, {recent.liters:g} l).")
-                prev = _last_counter(db, fuel_type)
-                if counter is not None and prev is not None and abs((counter - prev) - liters) > 1.0:
-                    warnings.append(f"Zählerstand passt nicht: {prev:g} → {counter:g} ergibt "
-                                    f"{round(counter - prev, 2):g} l, eingetragen sind {liters:g} l.")
-                if warnings:
-                    return JSONResponse(status_code=409, content={"detail": "Bitte prüfen", "warnings": warnings})
-
-            r = models.FuelReceipt(
-                aircraft_id=aircraft.id if aircraft else None, registration=registration, customer_type=ctype,
-                receipt_no=receipt_no or None, fuel_type=fuel_type, liters=liters, price_per_liter=price,
-                total=round(liters * price, 2), pilot_user_id=pilot.id if pilot else None, pilot_name=pilot_name,
-                comment=clean_text(body.get("comment"), 200) or None, timestamp=get_local_now(), counter=counter,
-            )
-            db.add(r)
+            prepared = prepare(body, db, is_admin)
+            if isinstance(prepared, JSONResponse):
+                return prepared
+            fields, recipient = prepared
+            # Mit SumUp gilt „Karte“ nur, wenn SumUp die Zahlung bestätigt hat (Route unten)
+            if recipient and recipient["payment"] == "card" and not is_admin and sumup_types():
+                raise HTTPException(status_code=400, detail="Kartenzahlung bitte über SumUp")
+            r, invoice_id = add_receipt(db, fields, recipient)
             db.commit()
             db.refresh(r)
             advance_receipt_number(r.fuel_type, r.receipt_no)
-        ctx.log_activity(db, "add", "fuel_receipt", r.id, registration,
-                         f"Tankbeleg: {registration} {liters:g} l {fuel_type} = {r.total:.2f} €", pilot_name)
+        log_receipt(db, r)
         background_tasks.add_task(export_receipts, [r.id])
-        return _receipt_out(r)
+        result = _receipt_out(r)
+        if invoice_id:
+            background_tasks.add_task(fuel_invoice.send, invoice_id, ctx.read_settings(), ctx.demo_mode)
+            result["invoice_number"] = db.get(models.FuelInvoice, invoice_id).number
+        return result
+
+    # ── SumUp: Gäste bezahlen sofort mit Karte ──
+
+    def sumup_types() -> list:
+        cfg = ctx.read_settings()
+        if not cfg.get("sumup_enabled"):
+            return []
+        return [t for t, key in (("terminal", "sumup_terminal_enabled"), ("web", "sumup_checkout_enabled")) if cfg.get(key)]
+
+    @app.post("/fuel-receipts/checkout")
+    def create_fuel_checkout(body: dict, db: Session = Depends(get_db), _: None = Depends(ctx.require_kasse_or_admin)):
+        """Prüft den Beleg und startet die SumUp-Zahlung über genau diesen Betrag."""
+        ptype = "terminal" if body.get("type") == "terminal" else "web"
+        prepared = prepare({**body, "invoice_payment": "card"}, db, False)
+        if isinstance(prepared, JSONResponse):
+            return prepared
+        fields, recipient = prepared
+        if not recipient:
+            raise HTTPException(status_code=400, detail="Kartenzahlung gibt es hier nur für Gäste mit Rechnung")
+        checkout = ctx.sumup_create(schemas.SumupCheckoutIn(
+            amount=fields["total"], type=ptype, description=f"Tanken {fields['registration']}"[:100]))
+        cid = checkout.get("checkout_id")
+        if not cid:
+            raise HTTPException(status_code=502, detail="SumUp hat keine Checkout-ID geliefert")
+        db.add(models.PendingFuelPayment(checkout_id=cid, method=f"sumup_{ptype}", created_at=get_local_now(),
+                                         data=json.dumps([fields, recipient], ensure_ascii=False)))
+        db.commit()
+        return {**checkout, "total": fields["total"]}
+
+    def with_invoice_number(db: Session, r: models.FuelReceipt) -> dict:
+        return {**_receipt_out(r), "invoice_number": invoice_of(db, r.id).number}
+
+    def settle(db: Session, checkout_id: str) -> Optional[dict]:
+        """Beleg zu einer bezahlten Zahlung anlegen – genau einmal, auch bei parallelen Abfragen."""
+        with _receipt_lock:
+            db.expire_all()
+            pending = db.get(models.PendingFuelPayment, checkout_id)
+            if not pending:
+                return None
+            if pending.receipt_id:
+                r = db.get(models.FuelReceipt, pending.receipt_id)
+                return with_invoice_number(db, r) if r else None
+            fields, recipient = json.loads(pending.data)
+            # Bezahlt ist bezahlt: eine inzwischen vergebene Belegnummer darf den Beleg nicht verhindern
+            if fields["receipt_no"] and number_taken(db, fields["receipt_no"]):
+                fields["receipt_no"] = None
+            r, invoice_id = add_receipt(db, fields, recipient)
+            pending.receipt_id = r.id
+            db.commit()
+            db.refresh(r)
+            advance_receipt_number(r.fuel_type, r.receipt_no)
+        log_receipt(db, r)
+        threading.Thread(target=export_receipts, args=([r.id],), daemon=True).start()
+        threading.Thread(target=fuel_invoice.send, args=(invoice_id, ctx.read_settings(), ctx.demo_mode), daemon=True).start()
+        return with_invoice_number(db, r)
+
+    def check_payment(db: Session, pending) -> str:
+        cid = pending.checkout_id
+        status = ctx.sumup_status(cid, "terminal" if pending.method == "sumup_terminal" else "web")
+        if status == "PAID":
+            settle(db, cid)
+        elif status in ("FAILED", "EXPIRED"):
+            db.query(models.PendingFuelPayment).filter(
+                models.PendingFuelPayment.checkout_id == cid,
+                models.PendingFuelPayment.receipt_id.is_(None),
+            ).delete(synchronize_session=False)
+            db.commit()
+        return status
+
+    def pending_or_404(db: Session, checkout_id: str):
+        pending = db.get(models.PendingFuelPayment, checkout_id)
+        if not pending:
+            raise HTTPException(status_code=404, detail="Unbekannte Zahlung")
+        return pending
+
+    @app.get("/fuel-receipts/checkout/{checkout_id}/status")
+    def fuel_checkout_status(checkout_id: str, db: Session = Depends(get_db),
+                             _: None = Depends(ctx.require_kasse_or_admin)):
+        """PENDING | PAID | FAILED | EXPIRED; bei PAID mit dem fertigen Beleg."""
+        pending = pending_or_404(db, checkout_id)
+        if not pending.receipt_id:
+            status = check_payment(db, pending)
+            if status != "PAID":
+                return {"status": status}
+        return {"status": "PAID", "receipt": settle(db, checkout_id)}
+
+    @app.post("/fuel-receipts/checkout/{checkout_id}/cancel")
+    def cancel_fuel_checkout(checkout_id: str, db: Session = Depends(get_db),
+                             _: None = Depends(ctx.require_kasse_or_admin)):
+        """Sperrt den QR-Code. `paid`: schon bezahlt, der Beleg entsteht. `open`: Sperren hat nicht geklappt."""
+        pending = pending_or_404(db, checkout_id)
+        if pending.receipt_id:
+            return {"paid": True, "open": False}
+        if pending.method != "sumup_web":  # das Kartenlesegerät wird über /sumup/terminal/terminate abgebrochen
+            return {"paid": False, "open": False}
+        try:
+            if ctx.sumup_deactivate(checkout_id):
+                db.delete(pending)
+                db.commit()
+                return {"paid": False, "open": False}
+        except Exception as exc:
+            logger.warning(f"Tankstelle: QR-Zahlung {checkout_id} nicht gesperrt: {exc}")
+        try:
+            paid = check_payment(db, pending) == "PAID"
+        except Exception as exc:
+            db.rollback()
+            logger.warning(f"Tankstelle: Status der Zahlung {checkout_id} unbekannt: {exc}")
+            paid = False
+        return {"paid": paid, "open": not paid}
+
+    def reconcile_loop() -> None:
+        """Bezahlte Tankungen werden auch gebucht, wenn das Terminal nicht mehr nachfragt."""
+        while True:
+            time.sleep(120)
+            if ctx.demo_mode or not os.getenv("SUMUP_API_KEY"):
+                continue
+            db = SessionLocal()
+            try:
+                cutoff = get_local_now().replace(tzinfo=None) - timedelta(hours=24)
+                rows = db.query(models.PendingFuelPayment).filter(
+                    models.PendingFuelPayment.receipt_id.is_(None),
+                    models.PendingFuelPayment.created_at >= cutoff).all()
+                for cid in [p.checkout_id for p in rows]:
+                    try:
+                        pending = db.get(models.PendingFuelPayment, cid)
+                        if pending:
+                            check_payment(db, pending)
+                    except Exception as e:
+                        db.rollback()
+                        logger.debug(f"SumUp-Abgleich für Tank-Zahlung {cid} fehlgeschlagen: {e}")
+            except Exception as e:
+                logger.warning(f"SumUp-Abgleich der Tankstelle fehlgeschlagen: {e}")
+            finally:
+                db.close()
+
+    threading.Thread(target=reconcile_loop, daemon=True, name="fuel-reconcile").start()
 
     @app.get("/fuel-receipts/next-number")
     def next_receipt_number(db: Session = Depends(get_db), fuel_type: str = "",
@@ -626,7 +806,57 @@ def register(app, ctx) -> None:
     @app.get("/fuel-receipts")
     def list_receipts(month: Optional[str] = None, fuel_type: Optional[str] = None,
                       db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
-        return [_receipt_out(r) for r in _receipts_in_month(db, month, fuel_type)]
+        rows = _receipts_in_month(db, month, fuel_type)
+        found = db.query(models.FuelInvoice).filter(models.FuelInvoice.receipt_id.in_([r.id for r in rows]))
+        # E-Mail-Adressen nur hier, nicht in der Liste am Terminal
+        invoices = {i.receipt_id: fuel_invoice.out(i) for i in found.order_by(models.FuelInvoice.id)}
+        return [{**_receipt_out(r), "invoice": invoices.get(r.id)} for r in rows]
+
+    def invoice_of(db: Session, receipt_id: int) -> models.FuelInvoice:
+        # Die neueste: nach dem Löschen eines Belegs kann SQLite dessen Nummer neu vergeben
+        inv = (db.query(models.FuelInvoice).filter(models.FuelInvoice.receipt_id == receipt_id)
+               .order_by(models.FuelInvoice.id.desc()).first()) if int_id(receipt_id) else None
+        if not inv:
+            raise HTTPException(status_code=404, detail="Zu diesem Beleg gibt es keine Rechnung")
+        return inv
+
+    @app.post("/fuel-invoice/starter")
+    def invoice_starter(_: str = Depends(ctx.require_administrator)):
+        """Das Standard-Design als bearbeitbare Vorlage."""
+        png = fuel_invoice.starter_background()
+        name = hashlib.sha256(png).hexdigest()[:16] + ".png"   # immer dieselbe Datei
+        os.makedirs(fuel_invoice.TEMPLATES_DIR, exist_ok=True)
+        path = os.path.join(fuel_invoice.TEMPLATES_DIR, name)
+        if not os.path.exists(path):
+            with open(path, "wb") as f:
+                f.write(png)
+        return {"template": name, "layout": fuel_invoice.starter_layout()}
+
+    @app.post("/fuel-invoice/preview")
+    def invoice_preview(body: dict, _: str = Depends(ctx.require_administrator)):
+        """Vorschau mit Beispieldaten; das Design muss noch nicht gespeichert sein."""
+        fuel_invoice.validate_settings(body)
+        settings = {**ctx.read_settings(), **body}
+        sample = models.FuelReceipt(pilot_name="Erika Beispiel", timestamp=get_local_now(), registration="D-EABC",
+                                    receipt_no="3219", fuel_type="AVGAS 100LL", liters=62.5,
+                                    price_per_liter=2.89, total=180.63)
+        buf = io.BytesIO()
+        fuel_invoice.render("T2026-00001", sample, {"street": "Musterweg 2", "city": "12345 Musterstadt",
+                            "payment": "transfer"}, settings).save(buf, format="PNG")
+        return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/fuel-receipts/{receipt_id}/invoice")
+    def invoice_pdf(receipt_id: int, db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
+        inv = invoice_of(db, receipt_id)
+        return StreamingResponse(io.BytesIO(inv.pdf), media_type="application/pdf",
+                                 headers={"Content-Disposition": f'attachment; filename="Rechnung-{inv.number}.pdf"'})
+
+    @app.post("/fuel-receipts/{receipt_id}/invoice/send")
+    def invoice_send(receipt_id: int, db: Session = Depends(get_db), _: str = Depends(ctx.require_admin)):
+        invoice_id = invoice_of(db, receipt_id).id
+        fuel_invoice.send(invoice_id, ctx.read_settings(), ctx.demo_mode)
+        db.expire_all()
+        return fuel_invoice.out(db.get(models.FuelInvoice, invoice_id))
 
     @app.delete("/fuel-receipts/{receipt_id}")
     def delete_receipt(receipt_id: int, db: Session = Depends(get_db),

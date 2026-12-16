@@ -6,9 +6,10 @@ import schemas
 import threading
 import time
 import vf_queue
+from api import maintenance
 from database import get_db
 from datetime import datetime
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from models import Transaction, TransactionItem, get_local_now
 from services import adjust_balance, monthly_spent, process_transaction
@@ -614,7 +615,11 @@ def create_transaction(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     _: None = Depends(_require_kasse_or_admin),
+    authorization: Optional[str] = Header(default=None),
 ):
+    # Bereits per Karte bezahlte Käufe (payment "karte") werden auch im Wartungsmodus gebucht
+    if trans.payment != "karte" and (text := maintenance.message(authorization)):
+        raise HTTPException(status_code=503, detail=text)
     # Guthaben-, Budget- und Preisprüfung: services.process_transaction
     import hashlib
     items_key = hashlib.md5(str(sorted((item.product_id, item.amount) for item in trans.items)).encode()).hexdigest()

@@ -20,6 +20,20 @@ const TEXT_TYPES = [
   ["recipient", "Beschenkte Person", "Erika Beispiel"],
   ["guest", "Gast", "Anna Beispiel"],
 ];
+// Tankrechnung: dieselbe Fläche, andere Angaben; die Positionstabelle ist immer dabei
+const today = new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+const INVOICE_TYPES = [
+  ["inv_issuer", "Anschrift des Vereins", "Demoverein e.V.\nAm Flugplatz 1\n12345 Musterstadt"],
+  ["inv_recipient", "Anschrift des Empfängers", "Erika Beispiel\nMusterweg 2\n12345 Musterstadt"],
+  ["inv_number", "Rechnungsnummer", "Rechnung T2026-00001"],
+  ["inv_date", "Datum", `Rechnungs- und Leistungsdatum: ${today}`],
+  ["inv_tax_id", "Steuernummer", "Steuernummer / USt-IdNr.: 12/345/67890"],
+  ["inv_aircraft", "Flugzeug und Tankbeleg", "Flugzeug: D-EABC   Tankbeleg: 3219"],
+  ["inv_payment", "Zahlungshinweis", "Bitte überweise den Betrag bis zum …\nIBAN: DE00 0000 0000 0000 0000 00\nVerwendungszweck: T2026-00001"],
+];
+const INVOICE_TABLE = [["Leistung", "Menge", "Preis je Liter", "Betrag"], ["AVGAS 100LL", "62,50 l", "2,890 €", "180,63 €"],
+  ["", "", "Netto", "151,79 €"], ["", "", "Umsatzsteuer 19 %", "28,84 €"], ["", "", "Gesamtbetrag", "180,63 €"]];
+const ALL_TYPES = [...TEXT_TYPES, ...INVOICE_TYPES];
 const MAX_TEXTS = 20;
 const MAX_IMAGES = 10;
 const imageIndex = (id) => (String(id).startsWith("img:") ? Number(id.slice(4)) : null);
@@ -40,14 +54,14 @@ const shapeName = (shapes, i) => {
 };
 const clamp = (v, low, high) => Math.round(Math.min(Math.max(v, low), Math.max(low, high)) * 10) / 10;
 
-const textName = (e) => (e.key === "custom" ? "Eigener Text" : e.key.startsWith("field:") ? e.key.slice(6) : TEXT_TYPES.find(([k]) => k === e.key)?.[1] || e.key);
-const textSample = (e) => (e.key === "custom" ? e.text || "Text" : e.key.startsWith("field:") ? `[${e.key.slice(6)}]` : TEXT_TYPES.find(([k]) => k === e.key)?.[2] || "");
+const textName = (e) => (e.key === "custom" ? "Eigener Text" : e.key.startsWith("field:") ? e.key.slice(6) : ALL_TYPES.find(([k]) => k === e.key)?.[1] || e.key);
+const textSample = (e) => (e.key === "custom" ? e.text || "Text" : e.key.startsWith("field:") ? `[${e.key.slice(6)}]` : ALL_TYPES.find(([k]) => k === e.key)?.[2] || "");
 
-export default function VoucherTemplateEditor({ title, price, template: initialTemplate, layout: initial, fields, validYears = 3, onApply, onClose, showToast }) {
+export default function VoucherTemplateEditor({ title, price, template: initialTemplate, layout: initial, fields, validYears = 3, invoice = false, codeSample = "GS-ABCD2345", onApply, onClose, showToast }) {
   const [template, setTemplate] = useState(initialTemplate); // Hintergrundbild
   // Beispieltext im Editor: Name und Preis dieser Gutscheinart, sonst ein Platzhalter
   const sample = (t) => (t.key === "valid_until" ? (validYears ? `Gültig bis 31.12.${new Date().getFullYear() + validYears}` : "(ohne Ablaufdatum)")
-    : t.key === "name" && title ? title : t.key === "value" && price ? `${price.toFixed(2).replace(".", ",")} €` : textSample(t));
+    : t.key === "name" && title ? title : t.key === "code" ? codeSample : t.key === "value" && price ? `${price.toFixed(2).replace(".", ",")} €` : textSample(t));
   const authFetch = useAuth();
   const [url, setUrl] = useState(null);
   const [size, setSize] = useState(null); // Pixelgröße der Vorlage
@@ -56,6 +70,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
     bg: initial.bg || "", table_bg: initial.table_bg || "#d9d9d9", table_color: initial.table_color || "#0f172a",
   }));
   const [palette, setPalette] = useState(false);
+  const [zoom, setZoom] = useState(1); // 1 = ganze Vorlage sichtbar
   const [selected, setSelected] = useState(null); // "table" | "qr" | "img:<Index>" | "shape:<Index>" | Index eines Textes
   const [pictures, setPictures] = useState({}); // Dateiname → { url, ratio (Höhe/Breite) }
   const [uploading, setUploading] = useState(false);
@@ -136,7 +151,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const ratio = size ? size.w / size.h : 1;
   const imageMax = (file) => Math.min(100, Math.floor(1000 / ((pictures[file]?.ratio || 1) * ratio)) / 10);
   const rows = ["Ausstellungsdatum", ...fields, "Gutscheinnummer"];
-  const rowHeight = (w) => Math.max(size ? 2400 / size.w : 0, w * 0.075); // in Prozent der Bildbreite
+  const rowHeight = (w) => (invoice ? w * 0.048 : Math.max(size ? 2400 / size.w : 0, w * 0.075)); // in Prozent der Bildbreite
   const qrMin = size ? Math.max(5, Math.ceil(4000 / size.w)) : 5;
   const qrMax = Math.min(60, Math.floor(100 / ratio));
 
@@ -144,7 +159,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const place = (l, id, patch) => {
     if (id === "table") {
       const n = { x: Number(l.x), y: Number(l.y), w: Number(l.w), ...patch };
-      const w = clamp(n.w, 10, 100);
+      const w = clamp(n.w, invoice ? 40 : 10, 100);
       return { ...l, w, x: clamp(n.x, 0, 100 - w), y: clamp(n.y, 0, 100 - rows.length * rowHeight(w) * ratio) };
     }
     if (id === "qr") {
@@ -261,7 +276,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const addText = (key) => {
     if (!key) return;
     const n = layout.texts.length;
-    const element = { key, x: 10, y: 10, size: 4, color: "#0f172a", bold: false, center: false, text: key === "custom" ? "Neuer Text" : "" };
+    const element = { key, x: 10, y: 10, size: invoice ? 2.1 : 4, color: "#0f172a", bold: false, center: false, text: key === "custom" ? "Neuer Text" : "" };
     element.y = clamp(10 + (n % 8) * 9, 0, 90);
     remember();
     setLayout((l) => ({ ...l, texts: [...l.texts, element] }));
@@ -336,13 +351,13 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   };
 
   const used = new Set(layout.texts.map((t) => t.key));
-  const options = [...TEXT_TYPES.map(([k, label]) => [k, label]), ...fields.map((f) => [`field:${f}`, f])].filter(([k]) => !used.has(k));
+  const options = [...(invoice ? INVOICE_TYPES : TEXT_TYPES).map(([k, label]) => [k, label]), ...fields.map((f) => [`field:${f}`, f])].filter(([k]) => !used.has(k));
   const text = typeof selected === "number" ? layout.texts[selected] : null;
   const qrOn = Number(layout.qr_size) > 0;
   const picked = imageIndex(selected);
   const shapeAt = shapeIndex(selected);
   const shape = shapeAt !== null ? layout.shapes[shapeAt] : null;
-  const sizeRange = shape ? [0.2, 100] : selected === "table" ? [10, 100] : selected === "qr" ? [qrMin, qrMax]
+  const sizeRange = shape ? [0.2, 100] : selected === "table" ? [invoice ? 40 : 10, 100] : selected === "qr" ? [qrMin, qrMax]
     : picked !== null && layout.images[picked] ? [2, imageMax(layout.images[picked].file)] : [1, 20];
 
   // Rahmen mit Anfasser unten rechts, für alle Elementarten gleich
@@ -385,7 +400,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
   const gap = size ? 300 / size.w : 0;
 
   return (
-    <Modal title={`Design: ${title || "Gutschein"}`} onClose={onClose} width={960}>
+    <Modal title={`Design: ${title || (invoice ? "Tankrechnung" : "Gutschein")}`} onClose={onClose} width={960}>
       <ModalBody className="flex flex-col gap-3">
         <p className="text-sm text-slate-500 m-0">Elemente mit Maus oder Finger verschieben. Der blaue Punkt ändert die Größe.</p>
 
@@ -407,8 +422,8 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
               <input type="file" accept="image/png,image/jpeg" aria-label="Bild einfügen" className="sr-only" disabled={uploading} onChange={(e) => addImage(e.target)} />
             </label>
           )}
-          {check("Tabelle", layout.table, toggleTable)}
-          {check("QR-Code", qrOn, toggleQr)}
+          {!invoice && check("Tabelle", layout.table, toggleTable)}
+          {!invoice && check("QR-Code", qrOn, toggleQr)}
           <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
             <input type="color" aria-label="Hintergrundfarbe" value={layout.bg || "#ffffff"} onChange={(e) => setColor("bg", e.target.value)} style={{ width: 40, height: 30, margin: 0, padding: 2 }} />
             Hintergrundfarbe
@@ -435,9 +450,19 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
         )}
 
         {url && (
+          <div role="group" aria-label="Zoom" className="flex items-center justify-center gap-2">
+            <Button variant="secondary" size="sm" aria-label="Verkleinern" disabled={zoom <= 1} onClick={() => setZoom((z) => z - 0.5)}>−</Button>
+            <span className="text-sm text-center" style={{ minWidth: 48 }} aria-live="polite">{zoom * 100} %</span>
+            <Button variant="secondary" size="sm" aria-label="Vergrößern" disabled={zoom >= 4} onClick={() => setZoom((z) => z + 0.5)}>+</Button>
+          </div>
+        )}
+
+        {url && (
+          // eigener Rollbereich; der Rand lässt Platz für den Anfasser an den Kanten
+          <div style={{ overflow: "auto", maxHeight: "calc(55dvh + 32px)", padding: 16, flexShrink: 0 }}>
           <div ref={stage} data-testid="template-stage" onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
             onPointerDown={() => setSelected(null)}
-            style={{ position: "relative", containerType: "inline-size", width: `min(100%, calc(55dvh * ${ratio}))`, margin: "0 auto", flexShrink: 0, overflow: "visible", background: layout.bg || "#fff", boxShadow: "0 0 0 1px rgba(148,163,184,.5)" }}>
+            style={{ position: "relative", containerType: "inline-size", width: `calc(min(100%, 55dvh * ${ratio}) * ${zoom})`, margin: "0 auto", overflow: "visible", background: layout.bg || "#fff", boxShadow: "0 0 0 1px rgba(148,163,184,.5)" }}>
             <img src={url} alt="Vorlage" draggable={false} onLoad={(e) => setSize({ w: e.target.naturalWidth, h: e.target.naturalHeight })}
               style={{ display: "block", width: "100%", pointerEvents: "none", opacity: layout.bg ? 0 : 1 }} />
 
@@ -449,10 +474,17 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
             {size && layout.images.map((e, i) => pictures[e.file] && element(`img:${i}`, `Bild ${i + 1}`, { left: `${e.x}%`, top: `${e.y}%`, width: `${e.w}%`, aspectRatio: `${1 / pictures[e.file].ratio}` },
               <img src={pictures[e.file].url} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", pointerEvents: "none" }} />))}
 
-            {size && layout.table && element("table", "Tabelle", { left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.w}%` },
+            {size && invoice && element("table", "Positionen", { left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.w}%`, color: layout.table_color, fontSize: `${Number(layout.w) * 26 / 1020}cqw`, fontFamily: "'DejaVu Sans', Arial, sans-serif", whiteSpace: "nowrap" },
+              INVOICE_TABLE.map((cells, i) => (
+                <div key={i} style={{ display: "grid", gridTemplateColumns: "38% 20% 20% 22%", lineHeight: 1.7, textAlign: "right", fontWeight: i === 0 || i === 4 ? 700 : 400, borderBottom: i < 2 ? "1px solid currentColor" : 0 }}>
+                  {cells.map((c, j) => <span key={j} style={{ textAlign: j === 0 ? "left" : "right" }}>{c}</span>)}
+                </div>
+              )))}
+
+            {size && !invoice && layout.table && element("table", "Tabelle", { left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.w}%` },
               rows.map((r, i) => (
                 <div key={i} style={{ display: "flex", gap: `${gap}cqw`, height: `${rowCqw - gap}cqw`, marginBottom: `${gap}cqw`, fontSize: `${rowCqw * 0.46}cqw`, lineHeight: 1, color: layout.table_color }}>
-                  {[`${r}:`, i === 0 ? textSample({ key: "date" }) : i === rows.length - 1 ? "GS-ABCD2345" : "…"].map((cell, j) => (
+                  {[`${r}:`, i === 0 ? textSample({ key: "date" }) : i === rows.length - 1 ? codeSample : "…"].map((cell, j) => (
                     <div key={j} style={{ width: j ? "54%" : "46%", background: layout.table_bg, display: "flex", alignItems: "center", paddingLeft: `${rowCqw * 0.25}cqw`, overflow: "hidden", whiteSpace: "nowrap", fontWeight: j ? 700 : 400 }}>{cell}</div>
                   ))}
                 </div>
@@ -460,12 +492,14 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
 
             {size && layout.texts.map((t, i) => element(i, textName(t), {
               left: `${t.x}%`, top: `${t.y}%`, transform: t.center ? "translateX(-50%)" : undefined,
-              fontSize: `${t.size}cqw`, height: `${t.size}cqw`, lineHeight: `${t.size}cqw`, whiteSpace: "nowrap",
+              fontSize: `${t.size}cqw`, lineHeight: `${t.size * (invoice ? 1.35 : 1)}cqw`,
+              ...(invoice ? { marginTop: `-${t.size * 0.175}cqw`, whiteSpace: "pre" } : { height: `${t.size}cqw`, whiteSpace: "nowrap" }),
               color: t.color, fontWeight: t.bold ? 700 : 400, fontFamily: "'DejaVu Sans', Arial, sans-serif",
             }, sample(t)))}
 
             {size && qrOn && element("qr", "QR-Code", { left: `${layout.qr_x}%`, top: `${layout.qr_y}%`, width: `${layout.qr_size}%`, aspectRatio: "1", background: "#fff", color: "#000" },
               <QrCode style={{ width: "100%", height: "100%" }} strokeWidth={1.5} />)}
+          </div>
           </div>
         )}
 
@@ -485,7 +519,7 @@ export default function VoucherTemplateEditor({ title, price, template: initialT
           )}
           {selected === "table" && (
             <>
-              {colorField("Zellenfarbe", layout.table_bg, (v) => setColor("table_bg", v))}
+              {!invoice && colorField("Zellenfarbe", layout.table_bg, (v) => setColor("table_bg", v))}
               {colorField("Schriftfarbe", layout.table_color, (v) => setColor("table_color", v))}
             </>
           )}

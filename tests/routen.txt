@@ -1,4 +1,5 @@
 DELETE /admin/kasse-tokens/{token_id} administrator
+DELETE /admin/logo administrator
 DELETE /aircraft/{aircraft_id} admin
 DELETE /categories/{name} admin
 DELETE /events/{event_id} admin
@@ -21,6 +22,7 @@ GET /admin/backups/{name} administrator
 GET /admin/check-update administrator
 GET /admin/kasse-token administrator
 GET /admin/kasse-tokens administrator
+GET /admin/logo administrator
 GET /admin/notifications administrator
 GET /aircraft kasse_or_admin
 GET /apple-touch-icon.png offen
@@ -43,9 +45,11 @@ GET /freigetraenke offen
 GET /fuel-counter kasse_or_admin
 GET /fuel-phone administrator
 GET /fuel-receipts admin
+GET /fuel-receipts/checkout/{checkout_id}/status kasse_or_admin
 GET /fuel-receipts/export admin
 GET /fuel-receipts/next-number kasse_or_admin
 GET /fuel-receipts/recent kasse_or_admin
+GET /fuel-receipts/{receipt_id}/invoice admin
 GET /fuel-types/vereinsflieger administrator
 GET /heartbeat admin
 GET /icon-512.png offen
@@ -131,11 +135,16 @@ POST /fest-api/join offen
 POST /fest-api/sales offen
 POST /fest-api/sales/{sale_id}/void offen
 POST /freigetraenke/{key}/reset admin
+POST /fuel-invoice/preview administrator
+POST /fuel-invoice/starter administrator
 POST /fuel-phone administrator
 POST /fuel-receipts kasse_or_admin
+POST /fuel-receipts/checkout kasse_or_admin
+POST /fuel-receipts/checkout/{checkout_id}/cancel kasse_or_admin
 POST /fuel-receipts/export-vereinsflieger admin
 POST /fuel-receipts/import-vereinsflieger admin
 POST /fuel-receipts/{receipt_id}/export-vereinsflieger admin
+POST /fuel-receipts/{receipt_id}/invoice/send admin
 POST /fuel-types/vereinsflieger administrator
 POST /heartbeat kasse_or_admin
 POST /import-users/csv admin

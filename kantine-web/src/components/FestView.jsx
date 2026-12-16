@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Minus, Plus, QrCode, Trash2, Wallet } from "lucide-react";
 import QrScan from "./QrScan";
 import { formatEuro } from "../lib/money";
+import { readPhoneToken, storePhoneToken } from "../lib/phoneToken";
 
 /* Handy-Kasse für Veranstaltungen (/fest). Der Zugang kommt aus dem QR-Code. */
 
@@ -11,11 +12,7 @@ const NAME_KEY = "festCashier";
 // crypto.randomUUID gibt es ohne HTTPS nicht – im WLAN läuft die Seite über http
 const newId = () => `${Date.now().toString(36)}-${[...crypto.getRandomValues(new Uint32Array(3))].map((n) => n.toString(36)).join("")}`;
 
-function readToken() {
-  const fromLink = window.location.hash.slice(1);
-  if (fromLink) localStorage.setItem(TOKEN_KEY, fromLink);
-  return fromLink || localStorage.getItem(TOKEN_KEY) || "";
-}
+const readToken = () => readPhoneToken(TOKEN_KEY);
 
 const cents = (v) => Math.round(v * 100);
 
@@ -182,7 +179,7 @@ export default function FestView() {
   };
 
   if (!token || gone) {
-    const login = (t) => { localStorage.setItem(TOKEN_KEY, t); setGone(""); setEvent(null); setCart({}); setToken(t); };
+    const login = (t) => { storePhoneToken(TOKEN_KEY, t); setGone(""); setEvent(null); setCart({}); setToken(t); };
     return <Login notice={gone ? `${gone}. Melde dich mit dem aktuellen Code an.` : ""} onToken={login} />;
   }
   if (!event) {

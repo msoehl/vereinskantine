@@ -72,6 +72,24 @@ TEMPLATES = {
         "sample": {"name": "Max Mustermann", "datum": "17.05.2026 12:40", "betrag": "4,00 €",
                    "artikel": "Bratwurst x1", "grund": "Ich hatte nur ein Wasser."},
     },
+    "fuelinvoice_open": {
+        "label": "Tankrechnung (offen)",
+        "description": "Geht mit der Rechnung an Gäste, die den Betrag noch überweisen müssen.",
+        "subject": "Offene Rechnung {nummer} – {verein}",
+        "body": ("Guten Tag,\n\nanbei erhalten Sie Ihre Rechnung {nummer} für das Tanken. Sie ist noch offen.\n"
+                 "Bitte überweisen Sie den Betrag. IBAN, Verwendungszweck und Zahlungsziel stehen in der Rechnung.\n\n"
+                 "Viele Grüße\n{verein}\n"),
+        "placeholders": [("nummer", "Rechnungsnummer"), ("verein", "Name des Vereins")],
+        "sample": {"nummer": "T2026-00001"},
+    },
+    "fuelinvoice": {
+        "label": "Tankrechnung (bezahlt)",
+        "description": "Geht mit der Rechnung an Gäste, die beim Tanken schon bezahlt haben.",
+        "subject": "Ihre Rechnung {nummer} – {verein}",
+        "body": "Guten Tag,\n\nanbei erhalten Sie Ihre Rechnung {nummer} für das Tanken.\n\nViele Grüße\n{verein}\n",
+        "placeholders": [("nummer", "Rechnungsnummer"), ("verein", "Name des Vereins")],
+        "sample": {"nummer": "T2026-00001"},
+    },
     "voucher": {
         "label": "Gutschein",
         "description": "Geht mit dem PDF an Käufer und Beschenkte.",

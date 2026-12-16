@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Fuel, Pencil, Plane, Trash2, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, EyeOff, FileText, Fuel, Mail, Pencil, Plane, Trash2, Upload } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { PageHeader } from "./ui/page-header";
 import { SectionCard } from "./ui/section-card";
@@ -11,6 +11,7 @@ import { FieldLabel } from "./ui/field";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { useConfirm } from "./ui/confirm";
 import ToggleSwitch from "./ToggleSwitch";
+import VoucherTemplateEditor from "./VoucherTemplateEditor";
 import { EmptyRow, Pager, apiError } from "./ui/list-helpers";
 import { useLive } from "../lib/live";
 
@@ -169,11 +170,33 @@ function Receipts({ config, vereinsflieger, showToast }) {
   const remove = async (r) => {
     if (!(await confirm({
       title: `Beleg ${r.receipt_no || r.id} löschen?`,
-      message: `${r.registration}, ${comma(r.liters)} l, ${euro(r.total)}. ${r.exported ? "Die Buchung in Vereinsflieger bleibt bestehen." : "Das lässt sich nicht rückgängig machen."}`,
+      message: `${r.registration}, ${comma(r.liters)} l, ${euro(r.total)}. ${r.exported ? "Die Buchung in Vereinsflieger bleibt bestehen." : "Das lässt sich nicht rückgängig machen."}${r.invoice ? ` Die Rechnung ${r.invoice.number} wird nicht storniert.` : ""}`,
       confirmLabel: "Beleg löschen", danger: true,
     }))) return;
     const res = await authFetch(`/fuel-receipts/${r.id}`, { method: "DELETE" });
     if (!res.ok) showToast(await apiError(res, "Löschen fehlgeschlagen."), "error");
+    load();
+  };
+
+  const invoicePdf = async (r) => {
+    const res = await authFetch(`/fuel-receipts/${r.id}/invoice`);
+    if (!res.ok) { showToast(await apiError(res, "Rechnung nicht gefunden."), "error"); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `Rechnung-${r.invoice.number}.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const sendInvoice = async (r) => {
+    if (!(await confirm({ title: `Rechnung ${r.invoice.number} verschicken?`, message: `An ${r.invoice.email}.`, confirmLabel: "Verschicken" }))) return;
+    setBusy(true);
+    const res = await authFetch(`/fuel-receipts/${r.id}/invoice/send`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) { showToast(await apiError(res, "Versand fehlgeschlagen."), "error"); return; }
+    const d = await res.json();
+    if (d.error) showToast(`Versand fehlgeschlagen: ${d.error}`, "error");
+    else showToast(`Rechnung an ${d.email} verschickt.`);
     load();
   };
 
@@ -278,10 +301,15 @@ function Receipts({ config, vereinsflieger, showToast }) {
                   <td data-label="Liter" className="text-sm whitespace-nowrap">{comma(r.liters)} l</td>
                   <td data-label="Zähler" className="text-sm">{r.counter != null ? comma(r.counter) : "–"}</td>
                   <td data-label="Summe" className="text-sm font-semibold whitespace-nowrap">{euro(r.total)}</td>
-                  <td data-label="Pilot" className="text-sm">{r.pilot_name || "–"}</td>
+                  <td data-label="Pilot" className="text-sm">
+                    {r.pilot_name || "–"}
+                    {r.invoice && <div><Badge variant={r.invoice.sent ? "success" : "warning"}>Rechnung {r.invoice.number}{r.invoice.sent ? "" : " nicht versendet"}</Badge></div>}
+                  </td>
                   {vereinsflieger && <td data-label="Vereinsflieger">{r.exported ? <Badge variant="success">gebucht</Badge> : <Badge>offen</Badge>}</td>}
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                     {vereinsflieger && !r.exported && <IconButton icon={Upload} label={`Beleg ${r.receipt_no || r.id} nach Vereinsflieger buchen`} disabled={busy} onClick={() => bookOne(r)} />}
+                    {r.invoice && <IconButton icon={FileText} label={`Rechnung ${r.invoice.number} als PDF`} onClick={() => invoicePdf(r)} />}
+                    {r.invoice && <IconButton icon={Mail} label={`Rechnung ${r.invoice.number} verschicken`} disabled={busy} onClick={() => sendInvoice(r)} />}
                     <IconButton icon={Trash2} label={`Beleg ${r.receipt_no || r.id} löschen`} danger onClick={() => remove(r)} />
                   </td>
                 </tr>
@@ -448,6 +476,27 @@ function Config({ config, reload, vereinsflieger, showToast }) {
   const [format, setFormat] = useState(config.fuel_comment_format);
   const [spid, setSpid] = useState(String(config.fuel_spid || ""));
   const [articles, setArticles] = useState(null);
+  const [invoice, setInvoice] = useState({
+    fuel_invoice_issuer: config.fuel_invoice_issuer || "", fuel_invoice_tax_id: config.fuel_invoice_tax_id || "",
+    fuel_invoice_iban: config.fuel_invoice_iban || "", fuel_invoice_vat: config.fuel_invoice_vat ?? 19,
+    fuel_invoice_days: config.fuel_invoice_days ?? 14,
+  });
+  const [design, setDesign] = useState(null);   // offener Editor: {template, layout}
+  const [preview, setPreview] = useState("");
+  const editDesign = async () => {
+    const res = await authFetch("/fuel-invoice/starter", { method: "POST" });
+    if (!res.ok) { showToast(await apiError(res, "Der Editor konnte nicht geöffnet werden."), "error"); return; }
+    const starter = await res.json();
+    setDesign(config.fuel_invoice_layout?.texts
+      ? { template: config.fuel_invoice_template || starter.template, layout: config.fuel_invoice_layout }
+      : starter);
+  };
+  const showPreview = async () => {
+    const res = await authFetch("/fuel-invoice/preview", { method: "POST", body: JSON.stringify({}) });
+    if (!res.ok) { showToast(await apiError(res, "Vorschau nicht möglich."), "error"); return; }
+    setPreview(URL.createObjectURL(await res.blob()));
+  };
+  const invoiceReady = !!(config.fuel_invoice_issuer && config.fuel_invoice_tax_id);
 
   const save = async (patch, text = "Gespeichert.") => {
     const res = await authFetch("/settings", { method: "POST", body: JSON.stringify(patch) });
@@ -504,6 +553,47 @@ function Config({ config, reload, vereinsflieger, showToast }) {
           <Button variant="secondary" onClick={() => setTypes((l) => [...l, { name: "", price: "" }])}>Sorte hinzufügen</Button>
           <Button onClick={() => save({ fuel_types: types }, "Kraftstoffsorten gespeichert.")}>Sorten speichern</Button>
         </div>
+      </SectionCard>
+
+      <SectionCard title="Rechnung für Gäste" description="Wer ohne Mitgliedskonto tankt, gibt am Terminal Anschrift und E-Mail an und bekommt die Rechnung als PDF. Dafür muss der E-Mail-Versand eingerichtet sein. Rechnet der Verein diese Verkäufe auch über Vereinsflieger ab, bekommt der Kunde sonst zwei Rechnungen.">
+        <ToggleSwitch checked={!!config.fuel_invoice_enabled}
+          onChange={() => (invoiceReady || config.fuel_invoice_enabled
+            ? save({ fuel_invoice_enabled: !config.fuel_invoice_enabled })
+            : showToast("Bitte zuerst Anschrift und Steuernummer speichern.", "error"))}>
+          Rechnung automatisch verschicken
+        </ToggleSwitch>
+        <div className="mt-4">
+          <FieldLabel>Name und Anschrift des Vereins</FieldLabel>
+          <textarea aria-label="Name und Anschrift des Vereins" rows={4} placeholder={"Demoverein e.V.\nAm Flugplatz 1\n12345 Musterstadt"} className="w-full max-w-md rounded-md border border-slate-300 dark:border-slate-600 bg-transparent px-3 py-2 text-sm"
+            value={invoice.fuel_invoice_issuer} onChange={(e) => setInvoice({ ...invoice, fuel_invoice_issuer: e.target.value })} />
+        </div>
+        <div className="flex items-end gap-3 flex-wrap mt-3">
+          {[["fuel_invoice_tax_id", "Steuernummer / USt-IdNr.", 220], ["fuel_invoice_iban", "IBAN", 280],
+            ["fuel_invoice_vat", "MwSt % (0 = Kleinunternehmer)", 120], ["fuel_invoice_days", "Zahlungsziel (Tage)", 120]].map(([key, label, width]) => (
+            <div key={key}><FieldLabel>{label}</FieldLabel><input aria-label={label} style={{ width, margin: 0 }}
+              value={invoice[key]} onChange={(e) => setInvoice({ ...invoice, [key]: e.target.value })} /></div>
+          ))}
+        </div>
+        <div className="mt-4"><Button onClick={() => save(invoice)}>Rechnungsangaben speichern</Button></div>
+        <div className="mt-4 flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" onClick={editDesign}>Design bearbeiten</Button>
+          <Button variant="secondary" onClick={showPreview}>Vorschau</Button>
+          {!!config.fuel_invoice_layout?.texts && (
+            <Button variant="ghost" onClick={() => save({ fuel_invoice_layout: {}, fuel_invoice_template: "" }, "Standard-Design wiederhergestellt.")}>Auf Standard zurücksetzen</Button>
+          )}
+        </div>
+        {design && (
+          <VoucherTemplateEditor invoice template={design.template} layout={design.layout} fields={[]} showToast={showToast}
+            onClose={() => setDesign(null)}
+            onApply={async (layout, template) => {
+              if (await save({ fuel_invoice_layout: layout, fuel_invoice_template: template }, "Design gespeichert.")) setDesign(null);
+            }} />
+        )}
+        {preview && (
+          <Modal title="Vorschau Tankrechnung" width={640} onClose={() => { URL.revokeObjectURL(preview); setPreview(""); }}>
+            <ModalBody><img src={preview} alt="Vorschau der Rechnung" style={{ width: "100%", border: "1px solid #cbd5e1" }} /></ModalBody>
+          </Modal>
+        )}
       </SectionCard>
 
       {vereinsflieger ? (

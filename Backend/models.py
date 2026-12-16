@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Boolean, UniqueConstraint, LargeBinary
 from sqlalchemy.orm import relationship, DeclarativeBase
 from datetime import datetime, timezone, timedelta
 
@@ -164,6 +164,31 @@ class FuelReceipt(Base):
     receipt_no      = Column(String, nullable=True, index=True)       # Belegnummer vom Papierbeleg
     counter         = Column(Float, nullable=True)                    # Zählerstand der Tankuhr nach dem Tanken
     vf_key          = Column(String, nullable=True, index=True)       # Schlüssel eines importierten Vereinsflieger-Verkaufs
+
+
+class FuelInvoice(Base):
+    """Rechnung zu einem Tankbeleg. Bleibt auch erhalten, wenn der Beleg gelöscht wird."""
+    __tablename__ = "fuel_invoices"
+    __table_args__ = {"sqlite_autoincrement": True}   # eine Rechnungsnummer wird nie zweimal vergeben
+    id         = Column(Integer, primary_key=True)
+    receipt_id = Column(Integer, nullable=False, index=True)
+    number     = Column(String, nullable=True)
+    email      = Column(String, nullable=False)
+    payment    = Column(String, nullable=False)          # transfer | card
+    pdf        = Column(LargeBinary, nullable=True)
+    sent_at    = Column(DateTime, nullable=True)
+    error      = Column(String, nullable=True)
+
+
+class PendingFuelPayment(Base):
+    """Offene SumUp-Zahlung fürs Tanken. Der Beleg steht schon beim Anlegen der Zahlung fest und
+    entsteht auch dann, wenn das Terminal nicht mehr nachfragt."""
+    __tablename__ = "pending_fuel_payments"
+    checkout_id = Column(String, primary_key=True)
+    method      = Column(String, nullable=False)                   # sumup_terminal | sumup_web
+    data        = Column(String, nullable=False)                   # JSON: geprüfter Beleg und Rechnungsangaben
+    created_at  = Column(DateTime, default=lambda: get_local_now(), index=True)
+    receipt_id  = Column(Integer, nullable=True)                   # gesetzt, sobald bezahlt
 
 
 class Voucher(Base):

@@ -117,6 +117,40 @@ export default function SettingsView({
   const [tab, setTab] = useState(() => sessionStorage.getItem("settingsTab") || "allgemein");
   useEffect(() => { sessionStorage.setItem("settingsTab", tab); }, [tab]);
   const [logoMsg, setLogoMsg] = useState("");
+  const [customLogo, setCustomLogo] = useState(false);
+  useEffect(() => {
+    authFetch("/admin/logo")
+      .then(r => r.ok ? r.json() : null)
+      .then(data => setCustomLogo(!!data?.custom))
+      .catch(() => {});
+  }, []);
+  const reloadLogos = () => {
+    document.querySelectorAll('img[src*="logo-icon.svg"]').forEach(img => { img.src = "/logo-icon.svg?t=" + Date.now(); });
+  };
+  const removeLogo = async () => {
+    if (!(await confirm({ title: "Logo entfernen?", message: "Danach wird wieder das Standardlogo angezeigt.", confirmLabel: "Logo entfernen", danger: true }))) return;
+    setLogoMsg("");
+    const res = await authFetch("/admin/logo", { method: "DELETE" }).catch(() => null);
+    if (res?.ok) { setCustomLogo(false); reloadLogos(); }
+    else setLogoMsg("Das Logo konnte nicht entfernt werden.");
+  };
+
+  // ── Wartungsmodus ──
+  const [maintenance, setMaintenance] = useState(false);
+  const [maintenanceText, setMaintenanceText] = useState("");
+  const [maintenanceMsg, setMaintenanceMsg] = useState("");
+  useEffect(() => {
+    fetch("/settings")
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { setMaintenance(!!data?.maintenance_enabled); setMaintenanceText(data?.maintenance_text || ""); })
+      .catch(() => {});
+  }, []);
+  const saveMaintenance = async (patch, done) => {
+    setMaintenanceMsg("");
+    const res = await authFetch("/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }).catch(() => null);
+    if (res?.ok) { done?.(); setMaintenanceMsg("Gespeichert."); }
+    else setMaintenanceMsg("Fehler: Das Speichern hat nicht geklappt.");
+  };
 
   // ── Aktivitätsprotokoll ──
   const [showLog, setShowLog] = useState(false);
@@ -520,9 +554,8 @@ export default function SettingsView({
                     const formData = new FormData(); formData.append("file", file);
                     const res = await authFetch("/admin/logo", { method: "POST", body: formData });
                     if (res.ok) {
-                      const preview = document.getElementById("settings-logo-preview");
-                      if (preview) preview.src = "/logo-icon.svg?t=" + Date.now();
-                      document.querySelectorAll('img[src*="logo-icon.svg"]').forEach(img => { img.src = "/logo-icon.svg?t=" + Date.now(); });
+                      setCustomLogo(true);
+                      reloadLogos();
                     } else { setLogoMsg("Das Logo konnte nicht hochgeladen werden."); }
                     e.target.value = "";
                   }}
@@ -530,6 +563,7 @@ export default function SettingsView({
                 <Button type="button" variant="secondary" size="sm" onClick={() => document.getElementById("logo-upload-input").click()}>
                   Logo hochladen
                 </Button>
+                {customLogo && <Button type="button" variant="ghost" size="sm" onClick={removeLogo}>Logo entfernen</Button>}
                 <p className="text-xs text-slate-400 mt-1">SVG, PNG oder JPG</p>
                 {logoMsg && <p role="alert" className="text-sm text-red-500 mt-1">{logoMsg}</p>}
               </div>
@@ -541,6 +575,20 @@ export default function SettingsView({
       </div>
 
       <div role="tabpanel" id="panel-kasse" aria-labelledby="tab-kasse" hidden={tab !== "kasse"}>
+      <SectionCard title="Wartungsmodus" description="Sperrt Kasse und Handyseiten mit einem Hinweis. Die Verwaltung bleibt nutzbar.">
+        <ToggleSwitch checked={maintenance} onChange={() => saveMaintenance({ maintenance_enabled: !maintenance }, () => setMaintenance(!maintenance))}>
+          Wartungsmodus eingeschaltet
+        </ToggleSwitch>
+        <div className="mt-3">
+          <FieldLabel>Hinweistext (optional)</FieldLabel>
+          <textarea value={maintenanceText} onChange={(e) => setMaintenanceText(e.target.value)} rows={2} maxLength={300}
+            aria-label="Hinweistext" placeholder="Die Kasse wird gerade gewartet. Bitte versuche es später noch einmal."
+            className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-transparent px-3 py-2 text-sm mb-2" />
+          <Button type="button" variant="secondary" size="sm" onClick={() => saveMaintenance({ maintenance_text: maintenanceText.trim() })}>Text speichern</Button>
+          {maintenanceMsg && <span role="status" className={`text-sm ml-3 ${maintenanceMsg.startsWith("Fehler") ? "text-red-500" : "text-green-600 dark:text-green-400"}`}>{maintenanceMsg}</span>}
+        </div>
+      </SectionCard>
+
       {/* ── Funktionen ── */}
       <SectionCard title="Funktionen" description="Schalte ein, was dein Verein braucht.">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: "8px 24px" }}>

@@ -20,6 +20,8 @@ from typing import Optional
 
 from fastapi import BackgroundTasks, Depends, File, Header, HTTPException, UploadFile
 from fastapi.responses import Response
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import mailer
@@ -173,6 +175,45 @@ def _calc_value(price: float, calc: dict, quantity: int) -> float:
     return round(price + -(-over // calc["block"]) * calc["step"], 2)  # jeder angefangene Block zählt
 
 
+# Muster der Gutscheinnummer je Art: fester Text plus {JJJJ}/{JJ} Jahr, {NNN} laufende Nummer, {XXXX} Zufall
+_PATTERN_TOKEN = re.compile(r"(\{(?:JJJJ|JJ|N{1,8}|X{2,10})\})")
+_PATTERN_OK = re.compile(rf"(?:[A-Z0-9._-]|{_PATTERN_TOKEN.pattern})+")
+_DEFAULT_PATTERN = "GS-{XXXXXXXX}"
+
+
+def _clean_pattern(value) -> str:
+    """Leer heißt Standard. Ohne laufende Nummer oder Zufall wären zwei Gutscheine nicht unterscheidbar."""
+    pattern = str(value or "").strip().upper()
+    ok = len(pattern) <= 40 and _PATTERN_OK.fullmatch(pattern) and re.search(r"\{[NX]", pattern)
+    return pattern if ok else ""
+
+
+def _plain(code: str) -> str:
+    """Code ohne Trennzeichen, so wird gesucht."""
+    return re.sub(r"[^A-Z0-9]", "", code.upper())
+
+
+def _plain_column(column):
+    for sign in "-_.":
+        column = func.replace(column, sign, "")
+    return column
+
+
+def make_code(pattern: str, year: int, existing: list) -> str:
+    """Neue Gutscheinnummer. Die laufende Nummer ist die höchste vorhandene des Musters (je Jahr, wenn
+    das Muster ein Jahr enthält) plus 1."""
+    parts = _PATTERN_TOKEN.split(pattern or _DEFAULT_PATTERN)
+    years = {"{JJJJ}": str(year), "{JJ}": str(year)[2:]}
+    parts = [years.get(p, p) for p in parts]
+    search = "".join(rf"([0-9]+)" if p.startswith("{N") else rf"[A-Z0-9]{{{len(p) - 2}}}" if p.startswith("{X")
+                     else re.escape(p) for p in parts)
+    numbers = [int(m.group(1)) for m in (re.fullmatch(search, c) for c in existing) if m and m.groups()]
+    number_ = max(numbers, default=0) + 1
+    return "".join(str(number_).zfill(len(p) - 2) if p.startswith("{N")
+                   else "".join(secrets.choice(_CODE_ALPHABET) for _ in p[1:-1]) if p.startswith("{X")
+                   else p for p in parts)
+
+
 def clean_voucher_type(t) -> Optional[dict]:
     """Gutscheinart prüfen und bereinigen (Name, Preis, Zusatzfelder, Vorlage, Layout); None wenn unbrauchbar."""
     if not isinstance(t, dict):
@@ -212,7 +253,7 @@ def clean_voucher_type(t) -> Optional[dict]:
     # Ohne Angabe drei Jahre wie die gesetzliche Verjährung, 0 = ohne Ablaufdatum
     years = 3 if years is None else int(min(max(years, 0), 30))
     return {"name": name, "price": round(price, 2), "fields": fields, "calc": calc, "template": template,
-            "layout": layout, "valid_years": years}
+            "layout": layout, "valid_years": years, "code_pattern": _clean_pattern(t.get("code_pattern"))}
 
 
 def validate_settings(setting: dict) -> None:
@@ -228,6 +269,9 @@ def validate_settings(setting: dict) -> None:
             cleaned = clean_voucher_type(t)
             if not cleaned:
                 raise HTTPException(status_code=400, detail="Jede Gutscheinart braucht einen Namen und einen Preis über 0 €")
+            if str(t.get("code_pattern") or "").strip() and not cleaned["code_pattern"]:
+                raise HTTPException(status_code=400, detail=f"Nummernmuster von {cleaned['name']}: erlaubt sind Buchstaben, "
+                                    "Ziffern, - _ . sowie {JJJJ}, {JJ}, {NNN} und {XXXX}; {NNN} oder {XXXX} muss vorkommen")
             if cleaned["name"].lower() in names:
                 raise HTTPException(status_code=400, detail=f"Gutscheinart doppelt: {cleaned['name']}")
             names.add(cleaned["name"].lower())
@@ -455,17 +499,24 @@ def register(app, ctx) -> None:
         return form
 
     def new_voucher(db: Session, form: dict, method: str, checkout_id: Optional[str], sold_by: Optional[str]):
+        # Das Muster zum Zeitpunkt des Verkaufs; die Art kann inzwischen geändert oder gelöscht sein
+        pattern = next((c["code_pattern"] for c in map(clean_voucher_type, ctx.read_settings().get("voucher_types") or [])
+                        if c and c["name"] == form["product_name"]), "")
+        created = get_local_now()
         for _ in range(10):
-            code = "GS-" + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
-            if not db.query(models.Voucher).filter(models.Voucher.code == code).first():
-                break
-        else:
-            raise HTTPException(status_code=500, detail="Gutscheincode konnte nicht erzeugt werden")
-        v = models.Voucher(code=code, payment_method=method, checkout_id=checkout_id, sold_by=sold_by,
-                           created_at=get_local_now(), **form)
-        db.add(v)
-        db.flush()
-        return v
+            code = make_code(pattern, created.year, [c for (c,) in db.query(models.Voucher.code)])
+            if db.query(models.Voucher).filter(_plain_column(models.Voucher.code) == _plain(code)).first():
+                continue
+            v = models.Voucher(code=code, payment_method=method, checkout_id=checkout_id, sold_by=sold_by,
+                               created_at=created, **form)
+            db.add(v)
+            try:
+                db.flush()
+            except IntegrityError:   # zwei Verkäufe gleichzeitig mit derselben laufenden Nummer
+                db.rollback()
+                continue
+            return v
+        raise HTTPException(status_code=500, detail="Gutscheincode konnte nicht erzeugt werden")
 
     def log_sale(db: Session, v: models.Voucher) -> None:
         how = "bar" if v.payment_method == "cash" else "SumUp"
@@ -668,10 +719,11 @@ def register(app, ctx) -> None:
 
     def by_code(db: Session, raw) -> models.Voucher:
         """Sucht auch bei Kleinschreibung, fehlendem „GS-“ oder einem Scanner mit anderer Tastaturbelegung."""
-        letters = re.sub(r"[^A-Za-z0-9]", "", clean_text(raw, 40)).upper()
-        if len(letters) == 10 and letters.startswith("GS"):
-            letters = letters[2:]
-        v = db.query(models.Voucher).filter(models.Voucher.code == f"GS-{letters}").first() if len(letters) == 8 else None
+        letters = _plain(re.sub(r"[^A-Za-z0-9]", "", clean_text(raw, 40)))
+        v = None
+        for wanted in (letters, f"GS{letters}" if len(letters) == 8 else ""):
+            if wanted and not v:
+                v = db.query(models.Voucher).filter(_plain_column(models.Voucher.code) == wanted).first()
         if not v:
             raise HTTPException(status_code=404, detail="Zu diesem Code gibt es keinen Gutschein")
         return v
@@ -870,7 +922,7 @@ def register(app, ctx) -> None:
         if calc:
             quantity = 30 if calc["mode"] == "unit" else min(calc["base"] + 2 * calc["block"], _MAX_QUANTITY)
             value, shown = _calc_value(cfg["price"], calc, quantity), f"{quantity} {calc['unit']}".strip()
-        sample = {"code": "GS-ABCD2345", "product_name": cfg["name"], "value": value,
+        sample = {"code": make_code(cfg["code_pattern"], get_local_now().year, []), "product_name": cfg["name"], "value": value,
                   "buyer_name": "Max Mustermann", "recipient_name": "Erika Beispiel", "guest_name": "Anna Beispiel",
                   "created_at": get_local_now(),
                   "extra": [{"label": f, "value": shown if calc and f == calc["label"] else "…"} for f in cfg["fields"]]}

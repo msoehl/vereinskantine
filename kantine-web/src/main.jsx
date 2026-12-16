@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import MaintenanceGate from './components/MaintenanceGate';
 
 // Jede Seite wird erst bei Bedarf geladen, damit Pi und Handy nicht das ganze Admin-Panel holen
 const TERMINALS = {
@@ -12,12 +13,13 @@ const TERMINALS = {
   '/konto': lazy(() => import('./components/KontoView')),
 };
 const AdminPanel = lazy(() => import('./AdminPanel'));
-const Page = TERMINALS[window.location.pathname.replace(/\/+$/, '')] || AdminPanel;
+const Terminal = TERMINALS[window.location.pathname.replace(/\/+$/, '')];
+const Page = Terminal || AdminPanel;
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <Suspense fallback={null}>
-      <Page />
+      {Terminal ? <MaintenanceGate><Page /></MaintenanceGate> : <Page />}
     </Suspense>
   </React.StrictMode>
 );

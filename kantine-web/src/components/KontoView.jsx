@@ -5,15 +5,12 @@ import { ChevronLeft, ChevronRight, QrCode, Wallet } from "lucide-react";
 import QrScan from "./QrScan";
 import { DisputeDialog, PinChangeDialog, TopupDialog } from "./KontoDialogs";
 import { CARD, FIELD, LOGO, Message, PhoneHeader, PinDialog, S, T, btn, euro, useIdleReset } from "./terminal/common";
+import { readPhoneToken, storePhoneToken } from "../lib/phoneToken";
 
 const TOKEN_KEY = "kontoToken";
 const SESSION_KEY = "kontoSession";
 
-function readToken() {
-  const fromLink = window.location.hash.slice(1);
-  if (fromLink) localStorage.setItem(TOKEN_KEY, fromLink);
-  return fromLink || localStorage.getItem(TOKEN_KEY) || "";
-}
+const readToken = () => readPhoneToken(TOKEN_KEY);
 
 const shiftMonth = (month, by) => {
   const [y, m] = month.split("-").map(Number);
@@ -185,7 +182,7 @@ export default function KontoView() {
   const done = useCallback((text) => { setDialog(null); setNotice(text); load(); }, [load]);
 
   if (!token || invalid) {
-    const login = (t) => { localStorage.setItem(TOKEN_KEY, t); setInvalid(false); setToken(t); };
+    const login = (t) => { storePhoneToken(TOKEN_KEY, t); setInvalid(false); setToken(t); };
     return <ScanLogin onToken={login} notice={invalid ? "Dieser QR-Code ist nicht mehr gültig. Scanne den aktuellen Aushang." : "Scanne den QR-Code im Vereinsheim."} />;
   }
   if (!session) return <MemberLogin api={api} onSession={start} onInvalid={onInvalid} />;

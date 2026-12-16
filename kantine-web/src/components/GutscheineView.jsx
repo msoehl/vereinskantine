@@ -300,6 +300,11 @@ const allFields = (t) => {
 const Line = ({ children }) => <div className="flex flex-wrap items-center gap-2">{children}</div>;
 
 // Formularwerte → das Format, das der Server speichert
+// Beispielnummer für den Design-Editor
+const codeSample = (pattern) => (pattern || "GS-{XXXXXXXX}")
+  .replace("{JJJJ}", new Date().getFullYear()).replace("{JJ}", String(new Date().getFullYear()).slice(2))
+  .replace(/\{(N+)\}/g, (_, n) => "1".padStart(n.length, "0")).replace(/\{(X+)\}/g, (_, x) => "ABCD2345EF".slice(0, x.length));
+
 const toPayload = (t) => ({
   name: t.name.trim(),
   price: num(t.price) || 0,
@@ -309,12 +314,13 @@ const toPayload = (t) => ({
   } : null,
   fields: allFields(t),
   valid_years: Number(t.valid_years),
+  code_pattern: t.code_pattern.trim(),
   template: t.template,
   layout: t.layout,
 });
 const german = (value) => (value ? String(value).replace(".", ",") : "");
 const toForm = (t) => ({
-  name: t.name || "", price: german(t.price), valid_years: t.valid_years ?? 3,
+  name: t.name || "", price: german(t.price), valid_years: t.valid_years ?? 3, code_pattern: t.code_pattern || "",
   calc_mode: t.calc?.mode || "", calc_label: t.calc?.label || "", calc_unit: t.calc?.unit || "",
   calc_base: String(t.calc?.base ?? ""), calc_block: String(t.calc?.block ?? ""), calc_step: german(t.calc?.step),
   // Die Mengenangabe steht im eigenen Feld, sonst bliebe sie beim Umbenennen doppelt stehen
@@ -426,6 +432,12 @@ function VoucherTypes({ showToast }) {
             </div>
             <div><FieldLabel>Weitere Angaben ohne Einfluss auf den Preis (mit Komma getrennt)</FieldLabel><input aria-label="Zusatzangaben" placeholder="z. B. Anzahl Personen, Wunschtermin" style={{ width: "100%", margin: 0 }} value={t.fields} onChange={(e) => change(i, { fields: e.target.value })} /></div>
             <div>
+              <FieldLabel>Nummernmuster</FieldLabel>
+              <input aria-label="Nummernmuster" maxLength={40} placeholder="GS-{XXXXXXXX}" style={{ margin: 0, maxWidth: "100%" }}
+                value={t.code_pattern} onChange={(e) => change(i, { code_pattern: e.target.value.toUpperCase() })} />
+              <p className="text-xs text-slate-500 mt-1 mb-0">Z. B. {"SF-{JJJJ}-{NNN}"} ergibt SF-2026-001. {"{XXXX}"} steht für Zufallszeichen. Leer: GS- und 8 Zufallszeichen.</p>
+            </div>
+            <div>
               <FieldLabel>Gültigkeit</FieldLabel>
               <select aria-label="Gültigkeit" style={{ margin: 0, maxWidth: "100%" }} value={t.valid_years} onChange={(e) => change(i, { valid_years: Number(e.target.value) })}>
                 <option value={0}>Ohne Ablaufdatum</option>
@@ -450,7 +462,7 @@ function VoucherTypes({ showToast }) {
 
       {editing && types[editing.index] && (
         <VoucherTemplateEditor title={types[editing.index].name.trim()} price={num(types[editing.index].price) || 0}
-          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={allFields(types[editing.index])} validYears={Number(types[editing.index].valid_years)}
+          template={editing.template} layout={{ ...LAYOUT, ...editing.layout }} fields={allFields(types[editing.index])} validYears={Number(types[editing.index].valid_years)} codeSample={codeSample(types[editing.index].code_pattern)}
           showToast={showToast} onClose={() => setEditing(null)} onApply={applyDesign} />
       )}
 

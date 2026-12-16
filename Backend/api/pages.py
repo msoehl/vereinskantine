@@ -138,6 +138,17 @@ async def serve_favicon_ico():
         return FileResponse(ico_path, media_type="image/x-icon")
     return _logo_response()
 
+@router.get("/admin/logo")
+def logo_status(_: str = Depends(_require_administrator)):
+    return {"custom": _custom_logo_path() is not None}
+
+@router.delete("/admin/logo")
+def delete_logo(_: str = Depends(_require_administrator)):
+    """Eigenes Logo entfernen; danach gilt wieder das Standardlogo."""
+    while path := _custom_logo_path():
+        os.remove(path)
+    return {"status": "ok"}
+
 @router.post("/admin/logo")
 async def upload_logo(file: UploadFile = File(...), _: str = Depends(_require_administrator)):
     import re as _re
