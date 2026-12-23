@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from services import refresh_stock_from_vereinsflieger
 from types import SimpleNamespace
-from api import maintenance
+from api import demo, maintenance
 from api.config import _kiosk_secret
 from api.core import (
     DEFAULT_SETTINGS,
@@ -200,7 +200,7 @@ class BodySizeLimitMiddleware:
     Bodies in Speicher- oder Platznot bringen."""
     DEFAULT_LIMIT = 1 * 1024 * 1024
     UPLOAD_LIMIT = 26 * 1024 * 1024  # Bilder: 25 MB werden in den Routen nochmals geprüft
-    UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv|voucher-templates|mail-design/logo)$")
+    UPLOAD_PATHS = re.compile(r"^/(admin/logo|products/\d+/image|import-users/csv|voucher-templates(/image)?|mail-design/logo)$")
     RESTORE_LIMIT = 100 * 1024 * 1024  # Backup mit Bildern
 
     def __init__(self, app):
@@ -248,6 +248,7 @@ class _BodyTooLarge(Exception):
 
 app.add_middleware(BodySizeLimitMiddleware)
 app.middleware("http")(maintenance.block_during_maintenance)
+app.middleware("http")(demo.block_in_demo)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, exc: RequestValidationError):
@@ -276,6 +277,8 @@ _feature_context = SimpleNamespace(
     write_settings=_write_settings,
     settings_update_lock=_settings_update_lock,
     verify_member=_verify_member,
+    check_device=member_phone._check_device,
+    note_fail=member_phone._note_fail,
     log_activity=log_activity,
     xl_safe=_xl_safe,
     demo_mode=_DEMO_MODE,

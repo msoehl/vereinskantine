@@ -4,6 +4,15 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ## Unveröffentlicht
 
+### Geändert
+
+- **Strengere PIN-Sperre:** Nach 5, 10 und 15 falschen PINs in Folge wird die Wartezeit länger (1, 5 und 15 Minuten). Nach 20 ist der PIN gesperrt, bis der Verwalter ihn zurücksetzt.
+
+### Behoben
+
+- Die Warnungen in der Verwaltung luden bei eingeschalteter Bestandsführung nicht.
+- Bilder über 1 MB ließen sich nicht in eine Gutscheinvorlage einfügen.
+
 ## 0.4.0 - 2026-12-17
 
 ### Neu

@@ -448,6 +448,7 @@ Unter **Einstellungen → Kasse → Wartungsmodus** sperrst du Kasse, Terminals 
 | Kasse fragt nach einem Kassen-Token | Token unter **Einstellungen → Geräte** kopieren und an der Kasse eingeben. |
 | „Unbekannte RFID“ | Die Karte ist niemandem zugeordnet. Unter **Benutzer** beim Mitglied einlesen. |
 | „Kasse für diesen Benutzer deaktiviert“ | Beim Mitglied **Kasse aktiv** einschalten. |
+| PIN gesperrt (20 Fehlversuche in Folge) | Wie bei „PIN vergessen“. Vorher gibt es nach 5, 10 und 15 Fehlversuchen Wartezeiten. |
 | PIN vergessen | Verwalter setzt den PIN unter **Benutzer** zurück. Bei Verwalter- und Administrator-Konten macht das ein Administrator. |
 | Gast kann ein Produkt nicht kaufen | Beim Produkt einen **Gastpreis** setzen. |
 | Gastverkauf lässt sich nicht abschließen | In den Einstellungen eine Zahlungsart einschalten. |

@@ -16,6 +16,8 @@ def is_configured() -> bool:
 
 
 def _send(msg: EmailMessage) -> None:
+    if os.getenv("DEMO_MODE") == "1":  # sonst verschickt jeder Besucher Mails über den Demo-Server
+        raise RuntimeError("Im Demo-Modus werden keine E-Mails verschickt")
     host = os.getenv("SMTP_HOST", "")
     security = (os.getenv("SMTP_SECURITY") or "starttls").lower()
     port = int(os.getenv("SMTP_PORT") or (465 if security == "ssl" else 587 if security == "starttls" else 25))

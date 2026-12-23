@@ -68,3 +68,68 @@ def test_logo_entfernen(app_dir, client, admin):
     assert client.delete("/admin/logo", headers=admin).status_code == 200
     assert client.get("/admin/logo", headers=admin).json() == {"custom": False}
     assert not (app_dir / "branding" / "logo.svg").exists()
+
+
+def test_pin_sperre_steigt_und_sperrt_dauerhaft(main, monkeypatch):
+    from fastapi import HTTPException
+    from api import kasse
+    now = [1000.0]
+    monkeypatch.setattr(kasse.time, "time", lambda: now[0])
+    monkeypatch.setattr(kasse.pwd_context, "verify", lambda pin, stored: pin == "1234")
+    kasse._pin_attempts.clear()
+
+    def attempt(pin, stored="hash"):
+        try:
+            kasse._check_pin_with_lockout(1, pin, stored, "Falscher PIN")
+            return 200
+        except HTTPException as e:
+            return e.status_code
+
+    try:
+        for pause in (60, 300, 900, None):
+            assert [attempt("0000") for _ in range(5)] == [401] * 5
+            assert attempt("1234") == 429
+            now[0] += pause or 10 ** 6
+        assert attempt("1234") == 429                      # 20 Fehlversuche: auch Warten hilft nicht
+        assert attempt("1234", stored="neu") == 200        # zurückgesetzter PIN zählt neu
+    finally:
+        kasse._pin_attempts.clear()
+
+
+@pytest.mark.parametrize("method,path", [("post", "/env"), ("get", "/env/reveal/SMTP_PASSWORD"), ("get", "/logs/backend"),
+                                         ("post", "/admin/stop"), ("post", "/admin/restart"),
+                                         ("post", "/admin/restart-kiosk"), ("post", "/admin/trigger-update")])
+def test_demo_sperrt_serverfunktionen(client, admin, monkeypatch, method, path):
+    from api import demo
+    monkeypatch.setattr(demo, "_DEMO_MODE", True)
+    assert client.request(method, path, headers=admin, **({"json": {}} if method == "post" else {})).status_code == 403
+
+
+def test_demo_schuetzt_die_oeffentlichen_konten(client, admin, db, main, monkeypatch):
+    from api import users
+    monkeypatch.setattr(users, "_DEMO_MODE", True)
+    account = db.query(main.models.User).filter_by(username="max.mustermann").first()
+    if not account:
+        account = main.models.User(username="max.mustermann", role="Verwalter", admin_enabled=True)
+        db.add(account)
+        db.commit()
+    body = {"username": "max.mustermann", "password": "uebernommen"}
+    assert client.put(f"/users/{account.id}", json=body, headers=admin).status_code == 403
+    assert client.delete(f"/users/{account.id}", headers=admin).status_code == 403
+
+
+def test_demo_verschickt_keine_mails(main, monkeypatch):
+    import mailer
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with pytest.raises(RuntimeError):
+        mailer.send_test("a@example.org")
+
+
+def test_bestandswarnung_und_grosses_vorlagenbild(client, admin, db, main, settings):
+    settings(stock_enabled=True)
+    db.add(main.models.Product(name="Knappware", price=1.0, category="Snacks", stock=1))
+    db.commit()
+    r = client.get("/status/alerts", headers=admin)
+    assert r.status_code == 200 and any(a["type"] == "low_stock" for a in r.json())
+    big = b"x" * (2 * 1024 * 1024)   # kein Bild: 400 aus der Route statt 413 aus der Größenbegrenzung
+    assert client.post("/voucher-templates/image", files={"file": ("a.png", big, "image/png")}, headers=admin).status_code == 400

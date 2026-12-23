@@ -73,13 +73,17 @@ def _check_device(request: Request) -> str:
     return ip
 
 
+def _note_fail(ip: str) -> None:
+    with _lock:
+        _fails.setdefault(ip, []).append(time.time())
+
+
 def _check_pin(ip: str, user: models.User, pin: str, wrong: str) -> None:
     try:
         _check_pin_with_lockout(user.id, pin, user.kassen_pin, wrong)
     except HTTPException as e:
         if e.status_code == 401:
-            with _lock:
-                _fails.setdefault(ip, []).append(time.time())
+            _note_fail(ip)
         raise
 
 

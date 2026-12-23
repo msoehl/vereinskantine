@@ -12,6 +12,7 @@ from textutil import parse_birthdate
 from services import adjust_balance, import_users_from_vereinsflieger
 from sqlalchemy.orm import Session
 from typing import Optional
+from api.demo import BLOCKED_TEXT, DEMO_ACCOUNTS
 from api.core import _DEMO_MODE, _read_settings, _xl_safe, log_activity, pwd_context
 from api.realtime import manager
 from api.sessions import _drop_sessions, _get_session, _require_admin, _require_kasse_or_admin
@@ -198,6 +199,8 @@ def update_user(id: int, user: schemas.UserUpdate, request: Request, db: Session
         k in update_data and update_data[k] != getattr(db_user, k)
         for k in ("username", "role", "admin_enabled")
     )
+    if _DEMO_MODE and db_user.username in DEMO_ACCOUNTS and logout_needed:
+        raise HTTPException(status_code=403, detail=BLOCKED_TEXT)
     if "password" in update_data:
         raw_pw = update_data["password"]
         if raw_pw:
@@ -425,6 +428,8 @@ def delete_user(user_id: int, request: Request, db: Session = Depends(get_db), a
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if user:
         _members_only(actor, user)
+    if _DEMO_MODE and user and user.username in DEMO_ACCOUNTS:
+        raise HTTPException(status_code=403, detail=BLOCKED_TEXT)
     if user and db.query(Transaction).filter(Transaction.user_id == user_id).first():
         # Buchungen verweisen per Fremdschlüssel auf den Benutzer und sollen für die
         # Abrechnung erhalten bleiben

@@ -13,6 +13,7 @@ from api.core import pwd_context
 from api.realtime import manager
 from api.sessions import _require_admin, _require_administrator, _require_kasse_or_admin
 from api.users import _members_only, _staff
+from textutil import int_id
 
 router = APIRouter()
 
@@ -82,30 +83,40 @@ _pin_attempts: dict[int, dict] = {}
 
 _pin_lock = threading.Lock()
 
+# Fehlversuche in Folge → Wartezeit in Sekunden. Eine gleichbleibende Sperre ließe alle 10.000 PINs in gut einem Tag zu.
+_PIN_PAUSES = {5: 60, 10: 5 * 60, 15: 15 * 60}
+_PIN_MAX_FAILS = 20  # danach gilt der PIN erst wieder, wenn er zurückgesetzt wurde (oder nach einem Neustart)
+
 def _check_pin_with_lockout(user_id, pin: str, stored_hash: str, wrong_detail: str) -> None:
-    """Prüft einen Kassen-PIN; nach 5 Fehlversuchen 60 s Sperre (gemeinsam für alle PIN-Endpunkte)."""
+    """Prüft einen Kassen-PIN mit steigender Sperre (gemeinsam für alle PIN-Endpunkte)."""
     now = time.time()
+    # Den Versuch schon vor der Prüfung zählen, sonst kommen gleichzeitige Anfragen an der Sperre vorbei
     with _pin_lock:
         entry = _pin_attempts.get(user_id)
-        if entry and entry["locked_until"] > now:
+        if not entry or entry["pin_hash"] != stored_hash:  # neuer oder zurückgesetzter PIN zählt neu
+            entry = _pin_attempts[user_id] = {"count": 0, "locked_until": 0, "pin_hash": stored_hash}
+        if entry["count"] >= _PIN_MAX_FAILS:
+            raise HTTPException(status_code=429, detail="PIN gesperrt – bitte beim Verwalter zurücksetzen lassen")
+        if entry["locked_until"] > now:
             secs = int(entry["locked_until"] - now)
             raise HTTPException(status_code=429, detail=f"Zu viele Fehlversuche – bitte {secs}s warten")
+        entry["count"] += 1
+        entry["locked_until"] = now + _PIN_PAUSES.get(entry["count"], 0)
     if not pwd_context.verify(str(pin), stored_hash):
-        with _pin_lock:
-            rec = _pin_attempts.setdefault(user_id, {"count": 0, "locked_until": 0})
-            rec["count"] += 1
-            if rec["count"] >= 5:
-                rec["locked_until"] = now + 60
-                rec["count"] = 0
         raise HTTPException(status_code=401, detail=wrong_detail)
     with _pin_lock:
         _pin_attempts.pop(user_id, None)
+
+def _find_user(db: Session, user_id) -> Optional[models.User]:
+    """Benutzer zur ID aus einem freien JSON-Body; None bei allem, was keine ID ist."""
+    uid = int_id(user_id)
+    return db.get(models.User, uid) if uid else None
 
 @router.post("/kasse/verify-pin")
 def verify_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = Depends(_require_kasse_or_admin)):
     """Prüft den 4-stelligen Kassen-PIN eines Benutzers."""
     user_id = payload.get("user_id")
-    db_user = db.get(models.User, user_id)
+    db_user = _find_user(db, user_id)
     if not db_user or not db_user.kassen_pin:
         raise HTTPException(status_code=401, detail="Kein PIN gesetzt")
     _check_pin_with_lockout(db_user.id, payload.get("pin", ""), db_user.kassen_pin, "Falscher PIN")
@@ -115,7 +126,7 @@ def verify_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = De
 def reset_kassen_pin(payload: dict, db: Session = Depends(get_db), actor: dict = Depends(_staff)):
     """Setzt den Kassen-PIN zurück. Verwalter nur bei Mitgliedern."""
     user_id = payload.get("user_id")
-    db_user = db.get(models.User, user_id)
+    db_user = _find_user(db, user_id)
     if not db_user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     _members_only(actor, db_user)
@@ -130,7 +141,7 @@ def set_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = Depen
     pin = str(payload.get("pin", ""))
     if len(pin) != 4 or not pin.isdigit():
         raise HTTPException(status_code=400, detail="PIN muss genau 4 Ziffern haben")
-    db_user = db.get(models.User, user_id)
+    db_user = _find_user(db, user_id)
     if not db_user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     if db_user.kassen_pin:
@@ -147,7 +158,7 @@ def change_kassen_pin(payload: dict, db: Session = Depends(get_db), _: None = De
     new_pin = str(payload.get("new_pin", ""))
     if len(new_pin) != 4 or not new_pin.isdigit():
         raise HTTPException(status_code=400, detail="Neuer PIN muss genau 4 Ziffern haben")
-    db_user = db.get(models.User, user_id)
+    db_user = _find_user(db, user_id)
     if not db_user or not db_user.kassen_pin:
         raise HTTPException(status_code=404, detail="Kein PIN gesetzt")
     _check_pin_with_lockout(db_user.id, current_pin, db_user.kassen_pin, "Aktueller PIN falsch")

@@ -17,7 +17,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import BackgroundTasks, Depends, Header, HTTPException
+from fastapi import BackgroundTasks, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -505,17 +505,24 @@ def register(app, ctx) -> None:
                 for u in users if u.username != "Gästeverkauf" and query in u.username.lower()][:8]
 
     @app.post("/tank-api/receipts")
-    def phone_receipt(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+    def phone_receipt(body: dict, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
                       _: None = Depends(phone_access)):
         if int_id(body.get("pilot_user_id")) is None or not body.get("pilot_pin"):
             raise HTTPException(status_code=400, detail="Bitte wähle deinen Namen und gib deinen PIN ein")
         allowed = ("aircraft_id", "registration", "customer_type", "fuel_type", "liters", "counter",
                    "price_per_liter", "pilot_user_id", "pilot_pin", "force")  # nur Mitglieder, daher ohne Rechnung
         data = {k: body[k] for k in allowed if k in body}
+        # Die PIN-Sperre gilt je Mitglied. Zusätzlich je Gerät, damit niemand reihum alle Namen durchprobiert.
+        ip = ctx.check_device(request)
         # Nummer vergeben und speichern in einem Zug, sonst bekommen zwei Handys dieselbe
-        with _receipt_lock:
-            data["receipt_no"] = next_receipt_number(db, clean_text(body.get("fuel_type"), 40))["next"]
-            return create_fuel_receipt(data, background_tasks, db, None, None)
+        try:
+            with _receipt_lock:
+                data["receipt_no"] = next_receipt_number(db, clean_text(body.get("fuel_type"), 40))["next"]
+                return create_fuel_receipt(data, background_tasks, db, None, None)
+        except HTTPException as e:
+            if e.status_code == 401:
+                ctx.note_fail(ip)
+            raise
 
     # ── Tankbelege ──
 
