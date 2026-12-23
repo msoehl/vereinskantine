@@ -80,10 +80,12 @@ GET /status/info offen
 GET /sumup/checkout/{checkout_id}/status kasse_or_admin
 GET /sumup/test administrator
 GET /sumup/topup/{checkout_id}/status kasse_or_admin
+GET /sync/articles/vereinsflieger administrator
 GET /tagesabschluss admin
 GET /tagesabschluss/export admin
 GET /tank-api/members offen
 GET /tank-api/state offen
+GET /transaction/checkout/{checkout_id}/status kasse_or_admin
 GET /transactions admin
 GET /users kasse_or_admin
 GET /users/mail admin
@@ -187,6 +189,7 @@ POST /sumup/topup/create kasse_or_admin
 POST /sync/articles/vereinsflieger administrator
 POST /tank-api/receipts offen
 POST /transaction kasse_or_admin
+POST /transaction/checkout kasse_or_admin
 POST /transaction/{transaction_id}/undo kasse_or_admin
 POST /users admin
 POST /users/{user_id}/balance admin

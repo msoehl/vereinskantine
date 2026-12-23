@@ -222,7 +222,7 @@ Alle Verkäufe stehen unter **Transaktionen**, nach Monaten geordnet.
 - **Suchen:** nach Benutzer oder Produkt, filterbar nach Art der Buchung (Mitgliedskauf, Gastverkauf, für ein anderes Mitglied).
 - **Stornieren:** Buchung öffnen, **Transaktion stornieren** und bestätigen. Das lässt sich nicht rückgängig machen. Eine Buchung, die eben erst an der Kasse entstand, nimmt die Kasse selbst mit **Rückgängig** zurück.
 - **Monatsabrechnung:** Monat wählen, **Monat als Excel**. Die Datei enthält alle Buchungen, verkaufte Mengen je Produkt, Umsätze je Mitglied, Gastverkäufe und eine Zusammenfassung.
-- **Tagesabschluss:** zeigt für einen Tag Gesamtumsatz, Barzahlungen, Guthabenzahlungen, Freigetränke, Mehrwertsteuer und Umsatz je Produkt und Kategorie. Auch als Excel exportierbar.
+- **Tagesabschluss:** zeigt für einen Tag Gesamtumsatz, Barzahlungen, Kartenzahlungen und Guthabenzahlungen (je Anzahl und Summe), Freigetränke, Mehrwertsteuer und Umsatz je Produkt und Kategorie. Auch als Excel exportierbar.
 
 **Kasse zählen:** Am Ende eines Tages mit Bargeld vergleichst du den Bestand mit den Barzahlungen im Tagesabschluss. Verkäufe von Veranstaltungen stehen dort nicht, sie haben eine eigene Abrechnung.
 
@@ -356,7 +356,7 @@ Diese Rechte braucht die Rolle. Rechte mit `*` wirken in Vereinsflieger nur bei 
 
 **Mitglieder.** Jedes Mitglied, das die Kantine nutzen soll, braucht eine Rolle, die mit **Vereinskantine** beginnt, und eine Mitgliedsnummer. Den RFID-Chip übernimmt die Kantine aus dem Eintrag **RFID-Transponder**.
 
-**Artikel.** Importiert werden nur Artikel mit genau dem Sachkonto, das du in der Kantine einträgst. Hat ein Artikel zwei gleichzeitig gültige Preise, ist der höhere der Gastpreis.
+**Artikel.** Importiert werden nur Artikel mit genau dem Sachkonto, das du in der Kantine einträgst. Hat ein Artikel zwei gleichzeitig gültige Preise, ist der höhere der Gastpreis. Vor dem Import hakst du an, welche Artikel übernommen werden. Abgewählte kommen auf eine Sperrliste: Name und Preis in der Kantine bleiben dann unverändert, bis du sie wieder anhakst. Der Lagerbestand verknüpfter Produkte wird weiter übernommen. In der Kantine gelöschte Produkte sind nicht vorausgewählt.
 
 **Gäste (nur mit Gastverkauf).** Lege einen eigenen Benutzer für Gäste an und gib ihm eine freie Mitgliedsnummer, die kein Mitglied hat (zum Beispiel 99999). Seine Rolle darf nicht mit „Vereinskantine“ beginnen, sonst wird er als Mitglied importiert.
 

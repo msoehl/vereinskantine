@@ -18,6 +18,7 @@ import { Badge } from "./ui/badge";
 import { printEanSheet } from "../lib/ean";
 import ImageCropDialog from "./ImageCropDialog";
 import BulkEditDialog from "./BulkEditDialog";
+import ArticleImportDialog from "./ArticleImportDialog";
 import InventurDialog from "./InventurDialog";
 import { isLow, printShoppingList } from "../lib/printLists";
 
@@ -205,7 +206,7 @@ export default function ProductsView({
   editingProduct,
   saveProductEdit,
   setEditingProduct,
-  syncProducts,
+  onArticlesImported,
   showToast,
   editName, editPrice, editCategory, editVflArticleId, editSalestax,
   setEditName, setEditPrice, setEditCategory, setEditVflArticleId, setEditSalestax,
@@ -228,6 +229,7 @@ export default function ProductsView({
   const [selected, setSelected] = useState(() => new Set());
   const [showBulk, setShowBulk] = useState(false);
   const [showInventur, setShowInventur] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const kastProducts = products.filter(p => p.is_kast);
   const [editImageUrl, setEditImageUrl] = useState(null);
   const dragIdx = useRef(null);
@@ -474,7 +476,7 @@ export default function ProductsView({
               {showAddForm ? "Schließen" : "+ Neues Produkt"}
             </Button>
             {useVereinsfl && (
-              <Button variant="secondary" size="sm" onClick={syncProducts}>Artikel aus Vereinsflieger laden</Button>
+              <Button variant="secondary" size="sm" onClick={() => setShowImport(true)}>Artikel aus Vereinsflieger laden</Button>
             )}
             <Button variant="secondary" size="sm" onClick={printCodes}>Strichcodes drucken</Button>
             {stockEnabled && <Button variant="secondary" size="sm" onClick={() => setShowInventur(true)}>Inventur</Button>}
@@ -750,6 +752,12 @@ export default function ProductsView({
           stockEnabled={stockEnabled}
           onClose={() => setShowBulk(false)}
           onDone={(changed) => { setShowBulk(false); setSelected(new Set()); showToast(`${changed} Produkt${changed === 1 ? "" : "e"} geändert.`); }}
+        />
+      )}
+      {showImport && (
+        <ArticleImportDialog
+          onClose={() => setShowImport(false)}
+          onDone={(message) => { setShowImport(false); onArticlesImported(message); }}
         />
       )}
       {showInventur && (

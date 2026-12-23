@@ -9,7 +9,7 @@ DEFAULT_TEXT = "Die Kasse wird gerade gewartet. Bitte versuche es später noch e
 
 # Nur was etwas Neues beginnt. Statusabfragen und Abbrüche bleiben offen, damit eine laufende
 # Kartenzahlung sauber zu Ende geht. /transaction prüft selbst (siehe transactions.py).
-_BLOCKED = re.compile(r"^/(lock/open|fuel-receipts(/checkout)?|vouchers(/checkout|/redeem)?|sumup/checkout|sumup/topup/create"
+_BLOCKED = re.compile(r"^/(lock/open|fuel-receipts(/checkout)?|vouchers(/checkout|/redeem)?|sumup/checkout|transaction/checkout|sumup/topup/create"
                       r"|tank-api/receipts|fest-api/(join|checkout|sales(/\d+/void)?)|konto-api/(login|pin|topup|disputes))$")
 
 def message(authorization: Optional[str]) -> Optional[str]:

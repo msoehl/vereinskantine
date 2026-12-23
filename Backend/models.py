@@ -51,6 +51,7 @@ class Transaction(Base):
     balance_charged = Column(Boolean, nullable=True)  # wurde Guthaben abgebucht? leer = Buchung von früher
     payment = Column(String, nullable=True)           # bar | karte | guthaben, leer = unbekannt (Buchung von früher)
     kind = Column(String, nullable=True)              # normal | gast | fuer_andere, leer = Buchung von früher
+    client_id = Column(String, nullable=True, unique=True, index=True)  # von der Kasse vergeben, verhindert Doppelbuchungen
     items = relationship("TransactionItem", back_populates="transaction")
 
 class TransactionItem(Base):
@@ -62,6 +63,7 @@ class TransactionItem(Base):
     price = Column(Float)
     amount = Column(Integer, default=1)
     stock_deducted = Column(Integer, nullable=True)  # so viel ging vom Bestand ab, leer = Buchung von früher
+    salestax = Column(Float, nullable=True)          # MwSt-Satz zum Buchungszeitpunkt
     transaction = relationship("Transaction", back_populates="items")
 
 class User(Base):
@@ -106,6 +108,23 @@ class PendingTopup(Base):
     amount      = Column(Float, nullable=False)
     credited    = Column(Boolean, nullable=False, default=False)
     created_at  = Column(DateTime, default=lambda: get_local_now())
+
+class PendingSale(Base):
+    """SumUp-Zahlung für einen Gastverkauf. Der Warenkorb steht schon beim Anlegen der Zahlung fest und wird
+    auch dann gebucht, wenn die Kasse nicht mehr nachfragt."""
+    __tablename__ = "pending_sales"
+    checkout_id    = Column(String, primary_key=True)
+    kind           = Column(String, nullable=False)                 # "terminal" oder "web"
+    data           = Column(String, nullable=False)                 # JSON: geprüfte Buchung
+    created_at     = Column(DateTime, default=lambda: get_local_now(), index=True)
+    paid           = Column(Boolean, nullable=False, default=False)
+    transaction_id = Column(Integer, nullable=True)                 # gesetzt, sobald gebucht
+
+class BlockedArticle(Base):
+    """Vereinsflieger-Artikel, der beim Artikel-Import abgewählt wurde."""
+    __tablename__ = "blocked_articles"
+    article_key = Column(String, primary_key=True)   # Artikelnummer, ohne eine die Bezeichnung
+    name        = Column(String, nullable=False)
 
 class Dispute(Base):
     """Ein Mitglied beanstandet eine eigene Buchung. Nummern von Buchungen werden nach einem Storno

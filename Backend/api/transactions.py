@@ -7,15 +7,16 @@ import threading
 import time
 import vf_queue
 from api import maintenance
-from database import get_db
-from datetime import datetime
+from database import SessionLocal, get_db
+from datetime import date as day, datetime, timedelta
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from models import Transaction, TransactionItem, get_local_now
-from services import adjust_balance, monthly_spent, process_transaction
+from services import _validate_transaction, adjust_balance, monthly_spent, process_transaction
 from sqlalchemy.orm import Session
 from typing import Optional
-from api.core import _DEMO_MODE, _read_settings, _xl_safe, log_activity
+from api.core import _DEMO_MODE, _read_settings, _xl_safe, log_activity, logger
+from api.payments import sumup_checkout_status, sumup_create_checkout
 from api.realtime import manager
 from api.sessions import _require_admin, _require_kasse_or_admin
 
@@ -272,133 +273,114 @@ def _cancel_transaction(transaction_id: int, db: Session, admin_user: str) -> di
                  user=admin_user)
     return {"message": f"Transaktion #{transaction_id} storniert"}
 
-@router.get("/tagesabschluss")
-def get_tagesabschluss(
-    date: Optional[str] = None,
-    db: Session = Depends(get_db),
-    _: str = Depends(_require_admin),
-):
-    from datetime import date as _date, datetime as _dt
+def _payment_of(t: Transaction, guest_id: Optional[int], balance_enabled: bool) -> str:
+    """bar | karte | guthaben. Buchungen von früher haben keine Zahlart gespeichert."""
+    if t.payment in ("bar", "karte", "guthaben"):
+        return t.payment
+    if "Kartenzahlung" in (t.comment or ""):
+        return "karte"
+    return "bar" if not balance_enabled or t.user_id == guest_id else "guthaben"
+
+def _daily_report(db: Session, date: Optional[str]) -> dict:
+    """Tagesabschluss für Ansicht und Export."""
     if date:
         try:
-            target_date = _date.fromisoformat(date)
+            target_date = day.fromisoformat(date)
         except ValueError:
             raise HTTPException(status_code=400, detail="Ungültiges Datumsformat. Erwartet: YYYY-MM-DD")
     else:
         target_date = get_local_now().date()
 
-    local_now = get_local_now()
-    tz = local_now.tzinfo
-    day_start = _dt(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=tz)
-    day_end   = _dt(target_date.year, target_date.month, target_date.day, 23, 59, 59, 999999, tzinfo=tz)
+    tz = get_local_now().tzinfo
+    day_start = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=tz)
+    day_end   = datetime(target_date.year, target_date.month, target_date.day, 23, 59, 59, 999999, tzinfo=tz)
+    txns = db.query(Transaction).filter(Transaction.timestamp >= day_start, Transaction.timestamp <= day_end).all()
 
-    txns = (
-        db.query(Transaction)
-        .filter(Transaction.timestamp >= day_start, Transaction.timestamp <= day_end)
-        .all()
-    )
-
-    settings = _read_settings()
-    balance_enabled = settings.get("balance_enabled", False)
+    balance_enabled = bool(_read_settings().get("balance_enabled", False))
+    guest = db.query(models.User).filter_by(username="Gästeverkauf").first()
+    guest_id = guest.id if guest else None
 
     total_revenue = 0.0
-    transaction_count = len(txns)
+    payments = {name: {"count": 0, "total": 0.0} for name in ("bar", "karte", "guthaben")}
     product_stats: dict = {}
     category_stats: dict = {}
     user_spending: dict = {}
     free_drinks_count = 0
-    cash_transactions = 0
-    balance_transactions = 0
-    vat_stats: dict = {}  # {rate: {"gross": float, "net": float, "vat": float}}
-
-    guest_user = db.query(models.User).filter_by(username="Gästeverkauf").first()
-    guest_user_id = guest_user.id if guest_user else None
+    vat_stats: dict = {}  # {Satz: Brutto}
 
     for t in txns:
         total_revenue += t.total or 0.0
+        payment = payments[_payment_of(t, guest_id, balance_enabled)]
+        payment["count"] += 1
+        payment["total"] += t.total or 0.0
 
-        # payment method proxy
-        is_cash = (not balance_enabled) or (t.user_id == guest_user_id)
-        if is_cash:
-            cash_transactions += 1
-        else:
-            balance_transactions += 1
-
-        # user spending
         user = db.get(models.User, t.user_id)
         uname = (user.username if user else None) or t.username or f"#{t.user_id}"
         user_spending[uname] = user_spending.get(uname, 0.0) + (t.total or 0.0)
 
-        items = db.query(TransactionItem).filter(TransactionItem.transaction_id == t.id).all()
-        for item in items:
+        for item in db.query(TransactionItem).filter(TransactionItem.transaction_id == t.id).all():
             amt = item.amount or 1
-            # check if freedrink
             prod = db.get(models.Product, item.product_id) if item.product_id else None
             if prod and prod.is_freedrink and item.price == 0:
                 free_drinks_count += amt
                 continue
 
             revenue = (item.price or 0.0) * amt
-            pname = item.product_name or "Unbekannt"
-            if pname not in product_stats:
-                product_stats[pname] = {"count": 0, "revenue": 0.0}
-            product_stats[pname]["count"] += amt
-            product_stats[pname]["revenue"] += revenue
+            for stats, key in ((product_stats, item.product_name or "Unbekannt"),
+                               (category_stats, prod.category if prod else "Sonstige")):
+                entry = stats.setdefault(key, {"count": 0, "revenue": 0.0})
+                entry["count"] += amt
+                entry["revenue"] += revenue
 
-            cat = prod.category if prod else "Sonstige"
-            if cat not in category_stats:
-                category_stats[cat] = {"count": 0, "revenue": 0.0}
-            category_stats[cat]["count"] += amt
-            category_stats[cat]["revenue"] += revenue
-
-            rate = float(prod.salestax) if prod and prod.salestax is not None else 19.0
-            gross = revenue
-            net = round(gross / (1 + rate / 100), 4)
-            vat = round(gross - net, 4)
-            if rate not in vat_stats:
-                vat_stats[rate] = {"gross": 0.0, "net": 0.0, "vat": 0.0}
-            vat_stats[rate]["gross"] += gross
-            vat_stats[rate]["net"]   += net
-            vat_stats[rate]["vat"]   += vat
+            rate = item.salestax
+            if rate is None:
+                rate = prod.salestax if prod and prod.salestax is not None else 19.0
+            vat_stats[float(rate)] = vat_stats.get(float(rate), 0.0) + revenue
 
     # Ø nur über bezahlte Buchungen – reine Freigetränk-Buchungen (0 €) drücken ihn sonst
     paid_count = sum(1 for t in txns if (t.total or 0) > 0)
-    average_transaction = round(total_revenue / paid_count, 2) if paid_count > 0 else 0.0
-    total_revenue = round(total_revenue, 2)
 
-    by_product = sorted(
-        [{"name": k, "count": v["count"], "revenue": round(v["revenue"], 2)} for k, v in product_stats.items()],
-        key=lambda x: x["revenue"], reverse=True,
-    )
-    by_category = sorted(
-        [{"category": k, "count": v["count"], "revenue": round(v["revenue"], 2)} for k, v in category_stats.items()],
-        key=lambda x: x["revenue"], reverse=True,
-    )
+    def ranked(stats: dict, label: str) -> list:
+        return sorted([{label: k, "count": v["count"], "revenue": round(v["revenue"], 2)} for k, v in stats.items()],
+                      key=lambda x: x["revenue"], reverse=True)
+
+    vat_breakdown = []
+    for rate, gross in sorted(vat_stats.items()):
+        net = round(gross / (1 + rate / 100), 2)
+        vat_breakdown.append({"rate": rate, "gross": round(gross, 2), "net": net, "vat": round(gross - net, 2)})
 
     top_user = None
     if user_spending:
         top_uname = max(user_spending, key=lambda k: user_spending[k])
         top_user = {"username": top_uname, "spent": round(user_spending[top_uname], 2)}
 
-    vat_breakdown = sorted(
-        [{"rate": k, "gross": round(v["gross"], 2), "net": round(v["net"], 2), "vat": round(v["vat"], 2)}
-         for k, v in vat_stats.items()],
-        key=lambda x: x["rate"],
-    )
-
     return {
         "date": target_date.isoformat(),
-        "total_revenue": total_revenue,
-        "transaction_count": transaction_count,
-        "average_transaction": average_transaction,
-        "by_product": by_product,
-        "by_category": by_category,
+        "total_revenue": round(total_revenue, 2),
+        "transaction_count": len(txns),
+        "average_transaction": round(total_revenue / paid_count, 2) if paid_count else 0.0,
+        "by_product": ranked(product_stats, "name"),
+        "by_category": ranked(category_stats, "category"),
         "top_user": top_user,
         "free_drinks_count": free_drinks_count,
-        "cash_transactions": cash_transactions,
-        "balance_transactions": balance_transactions,
+        "cash_transactions": payments["bar"]["count"],
+        "cash_total": round(payments["bar"]["total"], 2),
+        "card_transactions": payments["karte"]["count"],
+        "card_total": round(payments["karte"]["total"], 2),
+        "balance_transactions": payments["guthaben"]["count"],
+        "balance_total": round(payments["guthaben"]["total"], 2),
         "vat_breakdown": vat_breakdown,
     }
+
+@router.get("/tagesabschluss")
+def get_tagesabschluss(
+    date: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _: str = Depends(_require_admin),
+):
+    return _daily_report(db, date)
+
+_PAYMENT_ROWS = (("Barzahlungen", "cash"), ("Kartenzahlungen", "card"), ("Guthabenzahlungen", "balance"))
 
 @router.get("/tagesabschluss/export")
 def export_tagesabschluss(
@@ -406,91 +388,10 @@ def export_tagesabschluss(
     db: Session = Depends(get_db),
     _: str = Depends(_require_admin),
 ):
-    from datetime import date as _date
     import io
 
-    # Reuse the same logic to get data
-    if date:
-        try:
-            _date.fromisoformat(date)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Ungültiges Datumsformat. Erwartet: YYYY-MM-DD")
-
-    # Call the report logic inline
-    # We reproduce the query here to keep it self-contained
-    from datetime import datetime as _dt
-    if date:
-        target_date = _date.fromisoformat(date)
-    else:
-        target_date = get_local_now().date()
-
-    local_now = get_local_now()
-    tz = local_now.tzinfo
-    day_start = _dt(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=tz)
-    day_end   = _dt(target_date.year, target_date.month, target_date.day, 23, 59, 59, 999999, tzinfo=tz)
-
-    txns = db.query(Transaction).filter(Transaction.timestamp >= day_start, Transaction.timestamp <= day_end).all()
-    settings = _read_settings()
-    balance_enabled = settings.get("balance_enabled", False)
-    guest_user = db.query(models.User).filter_by(username="Gästeverkauf").first()
-    guest_user_id = guest_user.id if guest_user else None
-
-    total_revenue = 0.0
-    product_stats: dict = {}
-    category_stats: dict = {}
-    user_spending: dict = {}
-    free_drinks_count = 0
-    cash_transactions = 0
-    balance_transactions = 0
-
-    for t in txns:
-        total_revenue += t.total or 0.0
-        is_cash = (not balance_enabled) or (t.user_id == guest_user_id)
-        if is_cash:
-            cash_transactions += 1
-        else:
-            balance_transactions += 1
-        user = db.get(models.User, t.user_id)
-        uname = (user.username if user else None) or t.username or f"#{t.user_id}"
-        user_spending[uname] = user_spending.get(uname, 0.0) + (t.total or 0.0)
-        items = db.query(TransactionItem).filter(TransactionItem.transaction_id == t.id).all()
-        for item in items:
-            amt = item.amount or 1
-            prod = db.get(models.Product, item.product_id) if item.product_id else None
-            if prod and prod.is_freedrink and item.price == 0:
-                free_drinks_count += amt
-                continue
-            revenue = (item.price or 0.0) * amt
-            pname = item.product_name or "Unbekannt"
-            if pname not in product_stats:
-                product_stats[pname] = {"count": 0, "revenue": 0.0}
-            product_stats[pname]["count"] += amt
-            product_stats[pname]["revenue"] += revenue
-            cat = prod.category if prod else "Sonstige"
-            if cat not in category_stats:
-                category_stats[cat] = {"count": 0, "revenue": 0.0}
-            category_stats[cat]["count"] += amt
-            category_stats[cat]["revenue"] += revenue
-
-    transaction_count = len(txns)
-    # Ø nur über bezahlte Buchungen – reine Freigetränk-Buchungen (0 €) drücken ihn sonst
-    paid_count = sum(1 for t in txns if (t.total or 0) > 0)
-    average_transaction = round(total_revenue / paid_count, 2) if paid_count > 0 else 0.0
-    total_revenue = round(total_revenue, 2)
-    by_product = sorted(
-        [{"name": k, "count": v["count"], "revenue": round(v["revenue"], 2)} for k, v in product_stats.items()],
-        key=lambda x: x["revenue"], reverse=True,
-    )
-    by_category = sorted(
-        [{"category": k, "count": v["count"], "revenue": round(v["revenue"], 2)} for k, v in category_stats.items()],
-        key=lambda x: x["revenue"], reverse=True,
-    )
-    top_user = None
-    if user_spending:
-        top_uname = max(user_spending, key=lambda k: user_spending[k])
-        top_user = {"username": top_uname, "spent": round(user_spending[top_uname], 2)}
-
-    filename = f"tagesabschluss_{target_date.isoformat()}"
+    report = _daily_report(db, date)
+    filename = f"tagesabschluss_{report['date']}"
 
     try:
         import openpyxl
@@ -530,21 +431,22 @@ def export_tagesabschluss(
             cell.fill = section_fill
 
         # ── Zusammenfassung ──
-        ws.append([f"Tagesabschluss – {target_date.isoformat()}"])
+        ws.append([f"Tagesabschluss – {report['date']}"])
         ws.merge_cells("A1:D1")
         ws["A1"].font = Font(bold=True, size=14)
         ws["A1"].alignment = Alignment(horizontal="left")
         ws.append([])
 
-        ws.append(["Gesamtumsatz",       total_revenue])
-        ws.append(["Transaktionen",      transaction_count])
-        ws.append(["Ø Transaktionswert", average_transaction])
-        ws.append(["Freigetränke",       free_drinks_count])
-        ws.append(["Barzahlungen",       cash_transactions])
-        ws.append(["Guthabenzahlungen",  balance_transactions])
-        if top_user:
-            ws.append(["Top-Kunde",      _xl_safe(top_user["username"])])
-            ws.append(["Top-Kunde Umsatz", top_user["spent"]])
+        ws.append(["Gesamtumsatz",       report["total_revenue"]])
+        ws.append(["Transaktionen",      report["transaction_count"]])
+        ws.append(["Ø Transaktionswert", report["average_transaction"]])
+        ws.append(["Freigetränke",       report["free_drinks_count"]])
+        for label, key in _PAYMENT_ROWS:
+            ws.append([f"{label} (Anzahl)", report[f"{key}_transactions"]])
+            ws.append([f"{label} (Summe)",  float(report[f"{key}_total"])])
+        if report["top_user"]:
+            ws.append(["Top-Kunde",      _xl_safe(report["top_user"]["username"])])
+            ws.append(["Top-Kunde Umsatz", report["top_user"]["spent"]])
         for r_idx in range(3, ws.max_row + 1):
             cell = ws.cell(r_idx, 1)
             cell.font = Font(bold=True)
@@ -555,16 +457,24 @@ def export_tagesabschluss(
         # ── Produkte ──
         add_section_title(ws, "Nach Produkt")
         add_header_row(ws, ["Produkt", "Anzahl", "Umsatz"])
-        for p in by_product:
+        for p in report["by_product"]:
             ws.append([_xl_safe(p["name"]), p["count"], p["revenue"]])
             ws.cell(ws.max_row, 3).number_format = euro_fmt
 
         # ── Kategorien ──
         add_section_title(ws, "Nach Kategorie")
         add_header_row(ws, ["Kategorie", "Anzahl", "Umsatz"])
-        for c in by_category:
+        for c in report["by_category"]:
             ws.append([_xl_safe(c["category"]), c["count"], c["revenue"]])
             ws.cell(ws.max_row, 3).number_format = euro_fmt
+
+        # ── Mehrwertsteuer ──
+        add_section_title(ws, "Mehrwertsteuer")
+        add_header_row(ws, ["MwSt-Satz", "Netto", "MwSt-Betrag", "Brutto"])
+        for v in report["vat_breakdown"]:
+            ws.append([f"{v['rate']:g} %", v["net"], v["vat"], v["gross"]])
+            for column in (2, 3, 4):
+                ws.cell(ws.max_row, column).number_format = euro_fmt
 
         ws.column_dimensions["A"].width = 28
         ws.column_dimensions["B"].width = 12
@@ -584,24 +494,28 @@ def export_tagesabschluss(
         import csv
         buf = io.StringIO()
         writer = csv.writer(buf, delimiter=";")
-        writer.writerow([f"Tagesabschluss {target_date.isoformat()}"])
+        writer.writerow([f"Tagesabschluss {report['date']}"])
         writer.writerow([])
-        writer.writerow(["Gesamtumsatz", f"{total_revenue:.2f} €"])
-        writer.writerow(["Transaktionen", transaction_count])
-        writer.writerow(["Ø Transaktionswert", f"{average_transaction:.2f} €"])
-        writer.writerow(["Freigetränke", free_drinks_count])
-        writer.writerow(["Barzahlungen", cash_transactions])
-        writer.writerow(["Guthabenzahlungen", balance_transactions])
-        if top_user:
-            writer.writerow(["Top-Kunde", _xl_safe(top_user["username"]), f"{top_user['spent']:.2f} €"])
+        writer.writerow(["Gesamtumsatz", f"{report['total_revenue']:.2f} €"])
+        writer.writerow(["Transaktionen", report["transaction_count"]])
+        writer.writerow(["Ø Transaktionswert", f"{report['average_transaction']:.2f} €"])
+        writer.writerow(["Freigetränke", report["free_drinks_count"]])
+        for label, key in _PAYMENT_ROWS:
+            writer.writerow([label, report[f"{key}_transactions"], f"{report[f'{key}_total']:.2f} €"])
+        if report["top_user"]:
+            writer.writerow(["Top-Kunde", _xl_safe(report["top_user"]["username"]), f"{report['top_user']['spent']:.2f} €"])
         writer.writerow([])
         writer.writerow(["Produkt", "Anzahl", "Umsatz"])
-        for p in by_product:
+        for p in report["by_product"]:
             writer.writerow([_xl_safe(p["name"]), p["count"], f"{p['revenue']:.2f} €"])
         writer.writerow([])
         writer.writerow(["Kategorie", "Anzahl", "Umsatz"])
-        for c in by_category:
+        for c in report["by_category"]:
             writer.writerow([_xl_safe(c["category"]), c["count"], f"{c['revenue']:.2f} €"])
+        writer.writerow([])
+        writer.writerow(["MwSt-Satz", "Netto", "MwSt-Betrag", "Brutto"])
+        for v in report["vat_breakdown"]:
+            writer.writerow([f"{v['rate']:g} %", f"{v['net']:.2f} €", f"{v['vat']:.2f} €", f"{v['gross']:.2f} €"])
         buf.seek(0)
         return StreamingResponse(
             iter([buf.getvalue()]),
@@ -617,11 +531,15 @@ def create_transaction(
     _: None = Depends(_require_kasse_or_admin),
     authorization: Optional[str] = Header(default=None),
 ):
+    # Die Antwort ging verloren und die Kasse schickt dieselbe Buchung noch einmal
+    if trans.client_id:
+        done = db.query(Transaction.id).filter(Transaction.client_id == trans.client_id).scalar()
+        if done:
+            return {"message": "Transaktion gespeichert", "transaction_id": done}
     # Bereits per Karte bezahlte Käufe (payment "karte") werden auch im Wartungsmodus gebucht
     if trans.payment != "karte" and (text := maintenance.message(authorization)):
         raise HTTPException(status_code=503, detail=text)
     # Guthaben-, Budget- und Preisprüfung: services.process_transaction
-    import hashlib
     items_key = hashlib.md5(str(sorted((item.product_id, item.amount) for item in trans.items)).encode()).hexdigest()
     with _last_tx_lock:
         last = _last_transaction.get(trans.user_id)
@@ -639,3 +557,86 @@ def create_transaction(
     background_tasks.add_task(vf_queue.send_open, _read_settings(), _DEMO_MODE)
     manager.broadcast_sync("users_changed")
     return {"message": "Transaktion gespeichert", "transaction_id": txn_id}
+
+# ── Gastverkauf mit Kartenzahlung ────────────────────────────────────────────
+# Der Server merkt sich den Warenkorb vor dem Bezahlen und bucht ihn selbst, sobald SumUp „bezahlt“ meldet.
+
+_card_lock = threading.Lock()  # eine Zahlung wird genau einmal gebucht
+_CARD_RECONCILE_SECONDS = 30
+_CARD_RECONCILE_HOURS = 24
+
+def _settle_card_sale(checkout_id: str, db: Session) -> tuple[str, Optional[int]]:
+    """Status der Zahlung; bei PAID wird gebucht. Rückgabe: (Status, Buchungsnummer)."""
+    with _card_lock:
+        db.expire_all()
+        info = db.get(models.PendingSale, checkout_id)
+        if info is None:
+            raise HTTPException(status_code=404, detail="Zahlung nicht gefunden")
+        if info.transaction_id:
+            return "PAID", info.transaction_id
+        if not info.paid:
+            status = sumup_checkout_status(checkout_id, info.kind, None)["status"]
+            if status in ("FAILED", "EXPIRED"):
+                db.delete(info)
+                db.commit()
+            if status != "PAID":
+                return status, None
+            info.paid = True  # gemerkt, falls das Buchen erst beim nächsten Versuch gelingt
+            db.commit()
+        txn_id = process_transaction(schemas.TransactionIn.model_validate_json(info.data), db, paid=info)
+    manager.broadcast_sync("users_changed")
+    manager.broadcast_sync("data_changed")
+    return "PAID", txn_id
+
+@router.post("/transaction/checkout")
+def create_card_sale(body: schemas.SaleCheckoutIn, db: Session = Depends(get_db), _: None = Depends(_require_kasse_or_admin)):
+    """Prüft den Warenkorb und startet dann erst die Kartenzahlung."""
+    sale = body.sale.model_copy(update={"payment": "karte"})
+    user = db.get(models.User, sale.user_id)
+    if not user or user.username != "Gästeverkauf" or sale.total <= 0:
+        raise HTTPException(status_code=400, detail="Kartenzahlung gibt es nur im Gästeverkauf")
+    try:
+        _validate_transaction(sale, user, db)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    checkout = sumup_create_checkout(
+        schemas.SumupCheckoutIn(amount=sale.total, type=body.type, description="Kantinenkauf"), None)
+    if not checkout.get("checkout_id"):
+        raise HTTPException(status_code=502, detail="SumUp hat keine Zahlung angelegt")
+    db.add(models.PendingSale(checkout_id=checkout["checkout_id"], kind=body.type, data=sale.model_dump_json()))
+    db.commit()
+    return checkout
+
+@router.get("/transaction/checkout/{checkout_id}/status")
+def card_sale_status(checkout_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                     _: None = Depends(_require_kasse_or_admin)):
+    status, txn_id = _settle_card_sale(checkout_id, db)
+    if txn_id:
+        background_tasks.add_task(vf_queue.send_open, _read_settings(), _DEMO_MODE)
+    return {"status": status, "transaction_id": txn_id}
+
+def reconcile_card_sales(db: Session) -> None:
+    """Bucht Zahlungen, nach denen die Kasse nicht mehr fragt (Neustart, Netz weg, abgebrochen)."""
+    since = get_local_now().replace(tzinfo=None) - timedelta(hours=_CARD_RECONCILE_HOURS)
+    open_ids = [c for (c,) in db.query(models.PendingSale.checkout_id).filter(
+        models.PendingSale.transaction_id.is_(None), models.PendingSale.created_at >= since).all()]
+    for checkout_id in open_ids:
+        try:
+            _settle_card_sale(checkout_id, db)
+        except Exception as e:
+            db.rollback()  # sonst scheitern alle weiteren Abgleiche dieses Durchlaufs
+            logger.warning(f"SumUp: Kartenzahlung {checkout_id} nicht abgeglichen: {e}")
+
+def _card_reconcile_loop() -> None:
+    while True:
+        time.sleep(_CARD_RECONCILE_SECONDS)
+        try:
+            db = SessionLocal()
+            try:
+                reconcile_card_sales(db)
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"SumUp-Abgleich der Kasse fehlgeschlagen: {e}")
+
+threading.Thread(target=_card_reconcile_loop, daemon=True, name="card-reconcile").start()

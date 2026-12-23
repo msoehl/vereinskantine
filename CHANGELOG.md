@@ -4,12 +4,21 @@ Alle wichtigen Änderungen an VereinsKantine. Die Webseite baut daraus die Seite
 
 ## Unveröffentlicht
 
+### Neu
+
+- **Artikel-Import mit Auswahl:** Vor dem Import aus Vereinsflieger hakst du an, welche Artikel übernommen werden. Abgewählte kommen auf eine Sperrliste und lassen sich später wieder anhaken.
+
 ### Geändert
 
+- **Tagesabschluss:** Bar, Karte und Guthaben stehen getrennt mit Anzahl und Summe da. Der Excel-Export enthält jetzt auch die Mehrwertsteuer.
 - **Strengere PIN-Sperre:** Nach 5, 10 und 15 falschen PINs in Folge wird die Wartezeit länger (1, 5 und 15 Minuten). Nach 20 ist der PIN gesperrt, bis der Verwalter ihn zurücksetzt.
 
 ### Behoben
 
+- **Kartenzahlung im Gästeverkauf:** Die Kantine bucht bezahlte Verkäufe auch dann, wenn die Kasse dabei neu lädt, die Verbindung abbricht oder sich gerade ein Preis geändert hat.
+- **Keine Doppelbuchung bei Verbindungsfehlern:** Wer nach einem Fehler denselben Kauf noch einmal bestätigt, zahlt nur einmal.
+- Kartenzahlungen zählten im Tagesabschluss als Barzahlungen.
+- Ein geänderter Mehrwertsteuersatz wirkte sich auch auf den Tagesabschluss früherer Tage aus.
 - Die Warnungen in der Verwaltung luden bei eingeschalteter Bestandsführung nicht.
 - Bilder über 1 MB ließen sich nicht in eine Gutscheinvorlage einfügen.
 

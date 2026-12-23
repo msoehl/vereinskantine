@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, model_validator, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
 from typing import List, Any, Literal
 from datetime import date, datetime
 from textutil import age_on, parse_birthdate
@@ -119,6 +119,18 @@ class TransactionIn(InputModel):
     # Wie bezahlt wurde und um welche Art Kauf es geht; ohne Angabe bleibt es leer bzw. wird vom Server abgeleitet
     payment: Optional[Literal["bar", "karte"]] = None
     kind: Optional[Literal["normal", "fuer_andere"]] = None
+    # Von der Kasse vergeben: dieselbe Buchung noch einmal geschickt wird nicht doppelt gebucht
+    client_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
+
+class ArticleSelectionIn(InputModel):
+    """Auswahl beim Artikel-Import: was importiert wird und was zur Auswahl stand."""
+    selected: List[str]
+    offered: List[str]
+
+class SaleCheckoutIn(InputModel):
+    """Kartenzahlung an der Kasse: Zahlungsweg und die Buchung, die bei Erfolg entsteht."""
+    type: Literal["terminal", "web"]
+    sale: TransactionIn
     
 class TransactionFull(BaseModel):
     id: int

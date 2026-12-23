@@ -276,6 +276,112 @@ def test_buchung_lehnt_unbekannte_zahlart_ab(client, admin, member, product):
     assert res.status_code == 422
 
 
+@pytest.fixture
+def card_sale(client, admin, main, monkeypatch, settings, db, product):
+    """Gastverkauf, dessen SumUp-Zahlung gestartet ist; status["value"] ist die Antwort von SumUp."""
+    from api import transactions
+
+    status = {"value": "PENDING"}
+    monkeypatch.setattr(transactions, "sumup_create_checkout", lambda body, _: {"checkout_id": uuid.uuid4().hex})
+    monkeypatch.setattr(transactions, "sumup_checkout_status", lambda cid, kind, _: {"status": status["value"]})
+    client.post("/create_guest", headers=admin)
+    guest = db.query(main.models.User).filter_by(username="Gästeverkauf").one()
+    item = product(guest_price=3.0, stock=5, salestax=7.0)
+    res = client.post("/transaction/checkout", headers=admin, json={"type": "terminal", "sale": {
+        "user_id": guest.id, "total": 3.0,
+        "items": [{"product_id": item.id, "product_name": item.name, "price": 3.0, "amount": 1}]}})
+    assert res.status_code == 200, res.text
+    return res.json()["checkout_id"], item, status
+
+
+def _bookings_of(db, main, item):
+    db.expire_all()
+    return db.query(main.models.TransactionItem).filter_by(product_id=item.id).count()
+
+
+def test_kartenzahlung_bucht_genau_einmal_auch_nach_preisaenderung(client, admin, main, db, card_sale):
+    checkout_id, item, status = card_sale
+    url = f"/transaction/checkout/{checkout_id}/status"
+    assert client.get(url, headers=admin).json() == {"status": "PENDING", "transaction_id": None}
+    assert _bookings_of(db, main, item) == 0
+
+    item = db.get(main.models.Product, item.id)
+    item.guest_price, item.salestax = 4.0, 19.0
+    db.commit()
+    status["value"] = "PAID"
+    first = client.get(url, headers=admin).json()
+    assert first["status"] == "PAID" and client.get(url, headers=admin).json() == first
+    assert _bookings_of(db, main, item) == 1
+    booked = _stored(client, admin, first["transaction_id"])
+    assert (booked["total"], booked["payment"], booked["kind"]) == (3.0, "karte", "gast")
+
+
+def test_kartenzahlung_wird_ohne_die_kasse_nachgebucht(main, db, card_sale):
+    from api import transactions
+
+    checkout_id, item, status = card_sale
+    status["value"] = "PAID"
+    transactions.reconcile_card_sales(db)
+    transactions.reconcile_card_sales(db)
+    assert _bookings_of(db, main, item) == 1
+
+
+def test_fehlgeschlagene_kartenzahlung_bucht_nichts(client, admin, main, db, card_sale):
+    checkout_id, item, status = card_sale
+    status["value"] = "FAILED"
+    url = f"/transaction/checkout/{checkout_id}/status"
+    assert client.get(url, headers=admin).json()["status"] == "FAILED"
+    assert client.get(url, headers=admin).status_code == 404
+    assert _bookings_of(db, main, item) == 0
+
+
+def test_kartenzahlung_nur_mit_gueltigem_warenkorb(client, admin, member, product):
+    item = product()
+    res = client.post("/transaction/checkout", headers=admin, json={"type": "terminal", "sale": {
+        "user_id": member().id, "total": 2.0,
+        "items": [{"product_id": item.id, "product_name": item.name, "price": 2.0, "amount": 1}]}})
+    assert res.status_code == 400
+
+
+def test_wiederholte_buchung_zaehlt_einmal(client, admin, settings, db, member, product):
+    user, item = member(balance=10.0), product()
+    settings(balance_enabled=True)
+    key = uuid.uuid4().hex
+    first = _post_buy(client, admin, user, item, client_id=key)
+    assert _post_buy(client, admin, user, item, client_id=key) == first
+    db.refresh(user)
+    assert user.balance == 8.0
+
+
+def test_tagesabschluss_trennt_zahlarten_und_behaelt_den_mwst_satz(client, admin, main, settings, db, member, product):
+    def report():
+        data = client.get("/tagesabschluss", headers=admin).json()
+        rates = {row["rate"]: row["gross"] for row in data["vat_breakdown"]}
+        return data, rates
+
+    settings(balance_enabled=True)
+    before, rates_before = report()
+    item, other = product(salestax=5.5), product(salestax=5.5)  # zwei: gleicher Warenkorb gälte als Doppelkauf
+    client.post("/create_guest", headers=admin)
+    gast = db.query(main.models.User).filter_by(username="Gästeverkauf").one()
+    _post_buy(client, admin, gast, item, payment="karte")
+    _post_buy(client, admin, gast, other, payment="bar")
+    _post_buy(client, admin, member(balance=10.0), item)
+    item.salestax = 19.0
+    db.commit()
+    after, rates = report()
+    for key in ("cash", "card", "balance"):
+        assert after[f"{key}_total"] - before[f"{key}_total"] == pytest.approx(2.0)
+        assert after[f"{key}_transactions"] - before[f"{key}_transactions"] == 1
+    assert rates[5.5] - rates_before.get(5.5, 0) == pytest.approx(6.0)
+
+    from io import BytesIO
+    from openpyxl import load_workbook
+    export = client.get("/tagesabschluss/export", headers=admin)
+    cells = [c for row in load_workbook(BytesIO(export.content)).active.iter_rows(values_only=True) for c in row]
+    assert "Mehrwertsteuer" in cells and "5.5 %" in cells and "Kartenzahlungen (Summe)" in cells
+
+
 def test_fehlende_ean_werden_erzeugt(client, admin, db, product):
     with_code, without = product(ean="4260107220015"), product()
     res = client.post("/products/generate-eans", headers=admin)

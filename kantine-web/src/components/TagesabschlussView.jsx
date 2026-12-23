@@ -111,7 +111,7 @@ export default function TagesabschlussView() {
             <>
               {/* KPI Cards */}
               <div
-                className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3"
+                className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-3"
                 style={{ marginBottom: 28 }}
               >
                 {[
@@ -119,9 +119,10 @@ export default function TagesabschlussView() {
                   { label: "Transaktionen",       value: data.transaction_count },
                   { label: "Ø pro Transaktion",   value: fmtEur(data.average_transaction) },
                   { label: "Freigetränke",        value: data.free_drinks_count },
-                  { label: "Barzahlungen",        value: data.cash_transactions },
-                  { label: "Guthabenzahlungen",   value: data.balance_transactions },
-                ].map(({ label, value, color }) => (
+                  { label: "Barzahlungen",        value: fmtEur(data.cash_total),    count: data.cash_transactions },
+                  { label: "Kartenzahlungen",     value: fmtEur(data.card_total),    count: data.card_transactions },
+                  { label: "Guthabenzahlungen",   value: fmtEur(data.balance_total), count: data.balance_transactions },
+                ].map(({ label, value, count }) => (
                   <div
                     key={label}
                     style={{
@@ -133,6 +134,7 @@ export default function TagesabschlussView() {
                   >
                     <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 6, fontWeight: 500 }}>{label}</div>
                     <div style={{ fontSize: 22, fontWeight: 700 }}>{value}</div>
+                    {count !== undefined && <div style={{ fontSize: 12, color: "#94a3b8" }}>{count} {count === 1 ? "Buchung" : "Buchungen"}</div>}
                   </div>
                 ))}
               </div>

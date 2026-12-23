@@ -135,13 +135,19 @@ def _user_lock(user_id: int) -> threading.Lock:
         return lock
 
 
-def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
+def process_transaction(trans: schemas.TransactionIn, db: Session,
+                        paid: Optional[models.PendingSale] = None) -> int:
     """Save transaction to DB and apply pool logic. Returns transaction ID.
     Für Vereinsflieger wird der Verkauf nur vorgemerkt; gesendet wird über vf_queue.send_open.
+    `paid`: schon bezahlte Kartenzahlung. Ihr Warenkorb wurde vor dem Bezahlen geprüft und wird
+    gebucht, auch wenn sich Preise inzwischen geändert haben.
     """
     with _user_lock(trans.user_id):
         db_user = db.get(User, trans.user_id)
-        _validate_transaction(trans, db_user, db)
+        if paid is None:
+            _validate_transaction(trans, db_user, db)
+        elif not db_user:
+            raise ValueError("Benutzer nicht gefunden")
 
         is_guest = db_user.username == "Gästeverkauf"
 
@@ -154,8 +160,9 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
 
         # 1) create transaction header
         db_trans = Transaction(
-            user_id=trans.user_id, username=db_user.username, total=trans.total, timestamp=get_local_now(),
-            comment=trans.comment or None, balance_charged=False,
+            user_id=trans.user_id, username=db_user.username, total=trans.total,
+            timestamp=paid.created_at if paid else get_local_now(),
+            comment=trans.comment or None, balance_charged=False, client_id=trans.client_id,
             payment=trans.payment, kind="gast" if is_guest else (trans.kind or "normal"),
         )
         db.add(db_trans)
@@ -190,6 +197,7 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
                 product_name=db_product.name if db_product else item.product_name,
                 price=item.price,
                 amount=amount,
+                salestax=db_product.salestax if db_product else None,
             )
             db.add(db_item)
             vf_lines.append((db_product, db_item.product_name, item.price, amount))
@@ -235,6 +243,8 @@ def process_transaction(trans: schemas.TransactionIn, db: Session) -> int:
         if _vereinsflieger_enabled_from_settings():
             vf_queue.enqueue(db, db_trans.id, db_user, vf_lines, trans.comment)
 
+        if paid is not None:
+            paid.transaction_id = db_trans.id  # im selben Commit: die Zahlung wird nie zweimal gebucht
         db.commit()
         return int(db_trans.id)
 
@@ -333,13 +343,8 @@ def import_users_from_vereinsflieger(db: Session) -> dict:
     return result
 
 
-def sync_articles_from_vereinsflieger(db: Session) -> int:
-    """Fetch current articles from Vereinsflieger and update local products.
-
-    Only articles matching the configured account are processed.
-    Returns the number of articles added/updated.
-    """
-    with_stock = bool(_get_settings().get("vereinsflieger_stock_enabled"))
+def _importable_articles() -> list:
+    """Die Artikel des eingestellten Kontos mit heute gültigem Preis, je Artikel ein Eintrag."""
     base_url = "https://www.vereinsflieger.de/interface/rest"
     account = os.getenv("VEREINSFLIEGER_ACC") or os.getenv("VFL_ACC")
     accesstoken = get_vereinsflieger_token()
@@ -362,16 +367,15 @@ def sync_articles_from_vereinsflieger(db: Session) -> int:
     else:
         raise ValueError(f"Unerwartete Struktur: {type(articles_raw)}")
 
-    synced_count = 0
+    result = []
     for art in articles:
         if not isinstance(art, dict):
             continue
         if art.get("account") != account:
             continue
         name = art.get("designation")
-        category = art.get("description")
         current = vereinsflieger.current_price(art.get("prices"))
-        if not current:
+        if not name or not current:
             continue
         price = number(current["unitprice"])
         if price is None or price < 0:
@@ -382,8 +386,67 @@ def sync_articles_from_vereinsflieger(db: Session) -> int:
         # Zweiter Preis desselben Artikels in Vereinsflieger = Gastpreis. Gibt es nur einen Preis,
         # bleibt ein von Hand eingetragener Gastpreis erhalten.
         guest = vereinsflieger.guest_price_entry(art.get("prices"))
-        guest_price = number(guest["unitprice"]) if guest else None
+        result.append({
+            "key": str(art.get("articleid") or name), "name": name, "category": art.get("description"),
+            "price": price, "guest_price": number(guest["unitprice"]) if guest else None,
+            "salestax": salestax, "raw": art,
+        })
+    return result
+
+
+def preview_articles_from_vereinsflieger(db: Session) -> list:
+    """Was der Import anbieten kann. status: new | imported | deleted | blocked."""
+    blocked = {key for (key,) in db.query(models.BlockedArticle.article_key)}
+    products = {p.name: p for p in db.query(Product)}
+    result = []
+    for article in _importable_articles():
+        product = products.get(article["name"])
+        if article["key"] in blocked:
+            status = "blocked"
+        elif product is None:
+            status = "new"
+        else:
+            status = "deleted" if product.deleted_at is not None else "imported"
+        result.append({**{k: article[k] for k in ("key", "name", "category", "price", "guest_price")}, "status": status})
+    return sorted(result, key=lambda a: (str(a["category"] or "").lower(), a["name"].lower()))
+
+
+def sync_articles_from_vereinsflieger(db: Session, selected: Optional[list] = None,
+                                      offered: Optional[list] = None) -> int:
+    """Fetch current articles from Vereinsflieger and update local products.
+
+    Only articles matching the configured account are processed.
+    `selected`: diese werden importiert. Die übrigen aus `offered` (die angezeigte Liste) kommen auf die
+    Sperrliste; was seitdem neu dazukam, bleibt unberührt. Ohne Auswahl wird alles importiert, was weder
+    gesperrt noch gelöscht ist.
+    Returns the number of articles added/updated.
+    """
+    with_stock = bool(_get_settings().get("vereinsflieger_stock_enabled"))
+    blocked = {b.article_key: b for b in db.query(models.BlockedArticle)}
+    chosen = None if selected is None else set(selected)
+    shown = set(offered or [])
+    synced_count = 0
+    for article in _importable_articles():
+        key, name = article["key"], article["name"]
+        if chosen is None:
+            if key in blocked:
+                continue
+        elif key not in chosen:
+            if key in shown and key not in blocked:
+                blocked[key] = models.BlockedArticle(article_key=key, name=name)
+                db.add(blocked[key])
+            continue
+        elif key in blocked:
+            db.delete(blocked.pop(key))
+
+        art = article["raw"]
+        price, guest_price = article["price"], article["guest_price"]
+        category, salestax = article["category"], article["salestax"]
         existing = db.query(Product).filter_by(name=name).first()
+        if existing and existing.deleted_at is not None:
+            if chosen is None:
+                continue
+            existing.deleted_at = None  # ausdrücklich ausgewählt: wieder sichtbar
         if existing:
             existing.price = price  # type: ignore[assignment]
             if guest_price is not None:

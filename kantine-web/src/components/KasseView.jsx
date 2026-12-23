@@ -131,6 +131,11 @@ function TouchKeyboard({ T, onKey, onBackspace, onClear, onClose }) {
 }
 
 /* ─── Login states ────────────────────────────────────────────────────── */
+// So lange gilt derselbe Kauf nach einem Fehler als neuer Versuch, danach als neuer Kauf
+const RETRY_WINDOW_MS = 5 * 60_000;
+// crypto.randomUUID gibt es nur über HTTPS, die Kasse läuft auch über HTTP im Heimnetz
+const newClientId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+
 const LS = { RFID: "rfid", MANUAL: "manual", PIN: "pin", GUEST_RFID: "guest_rfid", GUEST_MANUAL: "guest_manual", GUEST_PIN: "guest_pin", SPONSOR_RFID: "sponsor_rfid", SPONSOR_MANUAL: "sponsor_manual", SPONSOR_PIN: "sponsor_pin", DONE: "done", SUMUP_SELECT: "sumup_select", SUMUP_TERMINAL: "sumup_terminal", SUMUP_QR: "sumup_qr" };
 
 /* ─── Themes ──────────────────────────────────────────────────────────── */
@@ -826,12 +831,21 @@ export default function KasseView() {
 
   /* ── SumUp: buchen und abbrechen ──────────────────────────────────── */
   const openQrRef = useRef(null); // QR-Zahlung, die noch bezahlt werden kann
+  const openSales = useRef(new Map()); // unbestätigte Buchungen → Nummer für den neuen Versuch
 
-  const bookSumup = (type) => {
+  // Gebucht hat der Server selbst; die Kasse zeigt nur noch den Erfolg. Kein Rückgängig: nur über SumUp
+  const showSumupBooked = async () => {
     setSumupCheckoutId(null);
     setLoginState(LS.DONE);
-    const paymentLabel = type === "terminal" ? "SumUp Terminal" : "SumUp QR-Code";
-    completeTransaction(`Kantinenkauf: Gastverkauf – Kartenzahlung (${paymentLabel})${sponsorNote()} ${nowTime()}`, null, { payment: "karte" });
+    await loadFreigetraenke();
+    setTxMessage("");
+    setTxData({ total, userName: currentUser?.username || "", items: [...cartItems], id: null });
+    setTxStatus("success");
+  };
+
+  const sumupStatus = async (id) => {
+    const res = await fetch(`/transaction/checkout/${encodeURIComponent(id)}/status`, { headers: kasseHeaders() });
+    return res.ok ? (await res.json()).status : null;
   };
 
   const deactivateQr = async (id) => {
@@ -849,10 +863,14 @@ export default function KasseView() {
     openQrRef.current = null;
     setSumupCheckoutId(null);
     const result = id ? await deactivateQr(id) : {};
-    if (result.paid) { bookSumup("web"); return; }
-    setSumupError(result.open
-      ? "Der QR-Code ließ sich nicht sperren. Bezahlt der Gast noch, wird das nicht gebucht – bitte in SumUp nachsehen."
-      : note);
+    if (result.paid) {
+      if (await sumupStatus(id).catch(() => null) === "PAID") { showSumupBooked(); return; }
+      setSumupError("Der Gast hat bezahlt. Die Buchung wird automatisch nachgeholt – bitte nicht erneut kassieren.");
+    } else {
+      setSumupError(result.open
+        ? "Der QR-Code ließ sich nicht sperren. Bezahlt der Gast noch, wird das automatisch gebucht."
+        : note);
+    }
     setLoginState(LS.SUMUP_SELECT);
   };
 
@@ -883,18 +901,14 @@ export default function KasseView() {
         return;
       }
       try {
-        const res = await fetch(
-          `/sumup/checkout/${sumupCheckoutId}/status?type=${sumupCheckoutType}`,
-          { headers: kasseHeaders() },
-        );
-        if (!res.ok) return;
-        const { status } = await res.json();
+        const status = await sumupStatus(sumupCheckoutId);
+        if (!status) return;
         // Wird der QR-Code gerade abgebrochen, entscheidet cancelQr über die Buchung
         if (sumupCheckoutType === "web" && openQrRef.current !== sumupCheckoutId) return;
         if (status === "PAID") {
           clearInterval(interval);
           openQrRef.current = null;
-          bookSumup(sumupCheckoutType);
+          showSumupBooked();
         } else if (status === "FAILED" || status === "EXPIRED") {
           clearInterval(interval);
           openQrRef.current = null;
@@ -1093,10 +1107,13 @@ export default function KasseView() {
     setSumupCheckoutType(type);
     setLoginState(type === "terminal" ? LS.SUMUP_TERMINAL : LS.SUMUP_QR);
     try {
-      const res = await fetch("/sumup/checkout", {
+      const paymentLabel = type === "terminal" ? "SumUp Terminal" : "SumUp QR-Code";
+      const comment = `Kantinenkauf: Gastverkauf – Kartenzahlung (${paymentLabel})${sponsorNote()} ${nowTime()}`;
+      // Der Warenkorb geht vor dem Bezahlen an den Server, damit er auch ohne die Kasse gebucht wird
+      const res = await fetch("/transaction/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...kasseHeaders() },
-        body: JSON.stringify({ amount: total, type, description: `Kantinenkauf ${nowTime()}` }),
+        body: JSON.stringify({ type, sale: saleBody(currentUser, comment, { payment: "karte" }) }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -1114,6 +1131,22 @@ export default function KasseView() {
   const nowTime = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   // meta: { payment: "bar" | "karte", kind: "fuer_andere" } – wird an der Buchung gespeichert
+  const saleBody = (recipient, comment, meta) => ({
+    user_id: recipient.id,
+    total,
+    items: cartItems.flatMap(({ product, qty, freeQty = 0 }) => {
+      const paidQty = qty - freeQty;
+      const result = [];
+      if (freeQty > 0) result.push({ product_id: product.id, product_name: product.name, price: 0, amount: freeQty });
+      if (paidQty > 0) result.push({ product_id: product.id, product_name: product.name, price: product.price, amount: paidQty });
+      return result;
+    }),
+    comment,
+    payment: meta.payment ?? null,
+    kind: meta.kind ?? null,
+    member_price_by: recipient.username === "Gästeverkauf" && guestSponsor ? guestSponsor.id : null,
+  });
+
   const completeTransaction = async (comment = "", targetUser = null, meta = {}) => {
     const recipient = targetUser || currentUser;
     const capturedTotal = total;
@@ -1123,25 +1156,19 @@ export default function KasseView() {
 
     setTxStatus("loading");
     setTxMessage("");
+    const body = saleBody(recipient, comment, meta);
+    // Derselbe Kauf behält bei einem neuen Versuch seine Nummer: Ging nur die Antwort verloren, bucht der Server nicht doppelt
+    const saleKey = JSON.stringify([body.user_id, body.total, body.items, body.payment, body.kind]);
+    let attempt = openSales.current.get(saleKey);
+    if (!attempt || Date.now() - attempt.since > RETRY_WINDOW_MS) {
+      attempt = { id: newClientId(), since: Date.now() };
+      openSales.current.set(saleKey, attempt);
+    }
     try {
       const res = await fetch("/transaction", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...kasseHeaders() },
-        body: JSON.stringify({
-          user_id: recipient.id,
-          total,
-          items: cartItems.flatMap(({ product, qty, freeQty = 0 }) => {
-            const paidQty = qty - freeQty;
-            const result = [];
-            if (freeQty > 0) result.push({ product_id: product.id, product_name: product.name, price: 0, amount: freeQty });
-            if (paidQty > 0) result.push({ product_id: product.id, product_name: product.name, price: product.price, amount: paidQty });
-            return result;
-          }),
-          comment,
-          payment: meta.payment ?? null,
-          kind: meta.kind ?? null,
-          member_price_by: recipient.username === "Gästeverkauf" && guestSponsor ? guestSponsor.id : null,
-        }),
+        body: JSON.stringify({ ...body, client_id: attempt.id }),
       });
       if (!res.ok) {
         let msg = "Buchung fehlgeschlagen – bitte erneut versuchen.";
@@ -1152,15 +1179,15 @@ export default function KasseView() {
         return;
       }
       transactionId = (await res.json().catch(() => ({}))).transaction_id ?? null;
+      openSales.current.delete(saleKey);
     } catch {
-      setTxMessage("Netzwerkfehler – Buchung nicht gespeichert.");
+      setTxMessage("Keine Antwort vom Server. Bitte erneut bestätigen – es wird nicht doppelt gebucht.");
       setTxStatus("error");
       if (loginState === LS.GUEST_RFID || loginState === LS.GUEST_PIN) setLoginState(LS.DONE);
       return;
     }
     await loadFreigetraenke();
-    // Kartenzahlungen lassen sich nur in SumUp zurückbuchen, dort gibt es kein Rückgängig
-    setTxData({ total: capturedTotal, userName: capturedUserName, items: capturedItems, id: meta.payment === "karte" ? null : transactionId });
+    setTxData({ total: capturedTotal, userName: capturedUserName, items: capturedItems, id: transactionId });
     setTxStatus("success");
   };
 

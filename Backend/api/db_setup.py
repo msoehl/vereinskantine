@@ -70,6 +70,9 @@ def _migrate_db(db: Session):
         "ALTER TABLE products ADD COLUMN min_age INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN birthdate TEXT",
         "ALTER TABLE event_items ADD COLUMN min_age INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE transactions ADD COLUMN client_id TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_transactions_client_id ON transactions (client_id)",
+        "ALTER TABLE transaction_items ADD COLUMN salestax REAL",
     ]
     for sql in migrations:
         try:
@@ -80,6 +83,16 @@ def _migrate_db(db: Session):
             msg = str(e).lower()
             if "already exists" not in msg and "duplicate column" not in msg:
                 logger.warning(f"Migration fehlgeschlagen [{sql[:60]}]: {e}")
+    # Ältere Positionen bekommen den heutigen MwSt-Satz des Produkts und behalten ihn dann
+    try:
+        db.execute(text(
+            "UPDATE transaction_items SET salestax = (SELECT salestax FROM products WHERE products.id = transaction_items.product_id) "
+            "WHERE salestax IS NULL"
+        ))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning(f"MwSt-Satz in Buchungen nachtragen fehlgeschlagen: {e}")
     # Benutzernamen in ältere Buchungen nachtragen (für Benutzer, die es noch gibt)
     try:
         db.execute(text(

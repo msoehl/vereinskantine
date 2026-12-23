@@ -5,7 +5,7 @@ import schemas
 from database import get_db
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from models import Product, get_local_now
-from services import sync_articles_from_vereinsflieger
+from services import preview_articles_from_vereinsflieger, sync_articles_from_vereinsflieger
 from sqlalchemy.orm import Session
 from typing import Optional
 from api.core import PRODUCT_IMAGES_DIR, _DEMO_MODE, log_activity
@@ -330,12 +330,21 @@ def delete_product(product_id: int, request: Request, db: Session = Depends(get_
     else:
         raise HTTPException(status_code=404, detail="Produkt nicht gefunden")
 
+@router.get("/sync/articles/vereinsflieger")
+def preview_articles_endpoint(db: Session = Depends(get_db), _: str = Depends(_require_administrator)):
+    if _DEMO_MODE:
+        return {"articles": []}
+    try:
+        return {"articles": preview_articles_from_vereinsflieger(db)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/sync/articles/vereinsflieger")
-def sync_articles_from_vereinsflieger_endpoint(request: Request, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
+def sync_articles_from_vereinsflieger_endpoint(request: Request, body: Optional[schemas.ArticleSelectionIn] = None, db: Session = Depends(get_db), admin_user: str = Depends(_require_administrator)):
     if _DEMO_MODE:
         return {"message": "0 Artikel synchronisiert (Demo-Modus)."}
     try:
-        count = sync_articles_from_vereinsflieger(db)
+        count = sync_articles_from_vereinsflieger(db, body.selected, body.offered) if body else sync_articles_from_vereinsflieger(db)
         log_activity(db, "import", "product", None, None, f'{count} Artikel von Vereinsflieger synchronisiert', user=admin_user)
         manager.broadcast_sync("products_changed")
         return {"message": f"{count} Artikel synchronisiert."}

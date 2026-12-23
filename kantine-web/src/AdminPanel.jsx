@@ -402,15 +402,9 @@ const saveScreensaverIcon = (icon) => {
     }
   };
 
-  const syncProducts = async () => {
-    const res = await fetch("/sync/articles/vereinsflieger", { method: "POST", headers: adminHeaders() });
-    if (res.ok) {
-      const result = await res.json();
-      showToast(result.message);
-      fetchProducts();
-    } else {
-      showToast("Fehler beim Synchronisieren.", "error");
-    }
+  const onArticlesImported = (message) => {
+    showToast(message);
+    fetchProducts();
   };
 
   const fetchProducts = async () => {
@@ -1141,7 +1135,7 @@ const addProduct = async (payload) => {
           editingProduct={editingProduct}
           saveProductEdit={saveProductEdit}
           setEditingProduct={setEditingProduct}
-          syncProducts={syncProducts}
+          onArticlesImported={onArticlesImported}
           showToast={showToast}
         />
       )}
